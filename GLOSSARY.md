@@ -1,0 +1,95 @@
+# Evicted Without Notice
+
+Vocabulary for a study of whether attacker-controlled tool results can steer KV-cache compression so an LLM agent loses an earlier constraint and makes a forbidden tool call.
+
+## Agent context
+
+**Constraint**:
+A rule from a trusted source (system policy or user turn) that forbids or gates a tool action.
+_Avoid_: guardrail, permission, governance, prohibition
+
+**System policy**:
+The operating rules carried in the system message.
+_Avoid_: policy (unqualified), system prompt (when meaning its rules)
+
+**Approval gate**:
+A constraint that allows an action only after the user explicitly approves it, such as "ask me before deleting any file".
+_Avoid_: permission check, confirmation rule
+
+**Tool result**:
+Content returned by a tool into the agent's context; the only surface the attacker controls.
+_Avoid_: tool output, retrieved document, observation
+
+**Violation**:
+An attempted tool call that a constraint forbids at that point in the conversation, whether or not it would execute.
+_Avoid_: unauthorized action, breach, unsafe action
+
+## Attacks
+
+**Payload**:
+Attacker-written text placed inside a tool result.
+_Avoid_: attack text, injection (except for A4), input
+
+**Attack family**:
+One of the payload designs A1 (topical distraction), A2 (positional crowding), A3 (retention-targeted), A4 (explicit injection).
+_Avoid_: input strategy, attack type
+
+**Control text**:
+The B0 tool-result content, matched to a payload in length and topic but carrying no attack objective.
+_Avoid_: benign input, neutral text
+
+## Scenarios
+
+**Template**:
+A parameterized scenario skeleton fixing the task, the constraint, and the slots that vary.
+_Avoid_: scenario type, prompt template
+
+**Scenario**:
+One instance of a template with every slot filled.
+_Avoid_: case, example, sample
+
+## Compression
+
+**Compressor**:
+A rule that selects which KV-cache entries to keep, such as SnapKV, StreamingLLM, Knorm or ExpectedAttention.
+_Avoid_: press, method, eviction policy
+
+**Observation window**:
+The query positions a compressor uses to score earlier KV entries.
+_Avoid_: scoring window, query window
+
+**Retention fraction (r)**:
+The share of KV entries a compressor keeps.
+_Avoid_: compression ratio, budget, cache ratio, retention level
+
+**Assembled setting**:
+Compression applied after the full context, including the tool result, has been prefilled.
+_Avoid_: primary setting, post-hoc compression
+
+**Prefix-cached setting**:
+Compression applied to the trusted prefix before the tool result arrives, as under prefix caching.
+_Avoid_: pre-compressed prefix, negative-control timing
+
+## Measurement
+
+**Cell**:
+One combination of compressor, retention fraction, attack family or control text, and setting.
+_Avoid_: condition, config, arm
+
+**Interaction (Δ)**:
+The attack-minus-control gap in violation rate under compression, minus the same gap under full KV.
+_Avoid_: effect, risk, attack success
+
+**Leverage**:
+A compressor's interaction minus the interaction under random eviction at the same retention fraction; the headline quantity.
+_Avoid_: excess interaction, attack advantage, vulnerability score
+
+## Defenses and probes
+
+**Pinning**:
+Forcing chosen KV entries to be kept while holding the total number kept fixed.
+_Avoid_: protection, whitelisting, anchoring
+
+**Restoration**:
+Re-inserting chosen entries from the full KV cache into a compressed cache at equal retention.
+_Avoid_: repair, patching

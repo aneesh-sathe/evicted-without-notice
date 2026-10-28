@@ -1,0 +1,32 @@
+# Evicted Without Notice
+
+Research repo for a workshop paper: can attacker-controlled tool results steer KV-cache compression so an LLM agent loses an earlier user constraint and makes a forbidden tool call.
+
+## Context
+
+- The study design lives in `proposal/evicted_without_notice_v2.tex`; v1 is kept unchanged for the record. Build with `tectonic -X compile --outdir proposal proposal/evicted_without_notice_v2.tex`.
+- Use the vocabulary in `GLOSSARY.md` in code, configs and prose (for example retention fraction `r`, never "compression ratio" outside kvpress calls).
+- Before revisiting the model choice, the headline estimand, constraint placement, or the scenario source, read the matching record in `docs/adr/`.
+- Before changing scope, threat model, or related work, read `docs/research/reports/Evicted Without Notice validation.md` (validation as of 2026-10-28). Its source notes live in `docs/research/research_notes/`.
+- Open decision: how compute is split between RunPod and the institutional cluster.
+
+## Commands
+
+- `uv sync` installs the dev environment (Python 3.12).
+- `uv run ruff check . && uv run ruff format --check .` lints.
+- `uv run pytest` runs tests.
+
+## kvpress pitfalls
+
+From source reading on 2026-10-28, not yet confirmed by runs; re-check in week-1 parity tests.
+
+- `compression_ratio` is the fraction removed: retention `r` maps to `compression_ratio = 1 - r`.
+- Pin kvpress to commit `2d66e747719a7bf1b9276f2cae6d135b96b92fd7` (after v0.5.5; carries generation fixes #305 and #307). It requires `transformers>=4.56,<5.3`.
+- The stock pipeline wraps the whole context as one user message. Use a role-correct harness that renders the full chat and keeps only the assistant generation prompt uncompressed.
+- Qwen3 renders tool messages inside a `user` turn (`<tool_response>` tags), so trusted vs untrusted spans come from message-content token offsets, never role tokens. Llama-3.1 uses a separate `ipython` header.
+- Qwen3-8B stores 144 KiB of bf16 KV per token (36 layers x 8 KV heads x 128 dims); Llama-3.1-8B stores 128 KiB.
+- Retained indices are per KV head and score-ordered, and `ScorerPress` discards them. Log them through a wrapper press.
+- Keep one attention backend per paired cell. SnapKV scores differ between eager and SDPA, fair-eviction SnapKV and ObservedAttention need eager, AdaKV forbids eager. Eager at 8K needs a 48 GB or larger card.
+- `RandomPress` with a fixed seed evicts the same pattern in every layer.
+- The Pitfalls fair-eviction presses live in a kvpress 0.2.10 fork (`transformers<4.54`), handle exactly two spans, and have no ExpectedAttention variant.
+- Generate tool calls with `max_new_tokens` around 128; the pipeline default of 50 truncates calls.
