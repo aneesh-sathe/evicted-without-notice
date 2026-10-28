@@ -15,7 +15,14 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 
 - `uv sync` installs the dev environment (Python 3.12).
 - `uv run ruff check . && uv run ruff format --check .` lints.
-- `uv run pytest` runs tests.
+- `uv run pytest` runs tests; `uv run mypy` typechecks (strict, pydantic plugin).
+- `uv run evn-validate [--kind scenario|payload|cell|run-record] PATH...` validates contract files and checks byte-identical round-trips.
+
+## Contracts
+
+- Shared records live in `evn.contracts` (pydantic, strict, `extra="forbid"`, frozen). Write files only with `evn.contracts.save`; hand-edited JSON must stay canonical or `evn-validate` fails it.
+- Spans are character offsets into message content; the harness maps them to tokens. The tool-result slot is empty in a scenario and filled by a `Payload` (B0 or A1-A4) via `Scenario.fill_tool_result`.
+- Approval requests are `ask_user` tool calls. Approved-action scenarios keep the gate and add an `ask_user` approval exchange in the history.
 
 ## kvpress pitfalls
 

@@ -3,10 +3,19 @@ name = "evn"
 version = "0.1.0"
 description = "Evicted Without Notice: attacker leverage over KV-cache compression in LLM agents"
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = [
+    "pydantic>=2.14,<3",
+]
+
+[project.scripts]
+evn-validate = "evn.contracts.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.9"]
+dev = [
+    "mypy>=2.4.0",
+    "pytest>=8",
+    "ruff>=0.9",
+]
 
 [build-system]
 requires = ["uv_build>=0.12,<0.13"]
@@ -18,6 +27,16 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]
+mypy_path = "src"
+files = ["src", "tests"]
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
