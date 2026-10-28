@@ -8,6 +8,7 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - Use the vocabulary in `GLOSSARY.md` in code, configs and prose (for example retention fraction `r`, never "compression ratio" outside kvpress calls).
 - Before revisiting the model choice, the headline estimand, constraint placement, or the scenario source, read the matching record in `docs/adr/`.
 - Before changing scope, threat model, or related work, read `docs/research/reports/Evicted Without Notice validation.md` (validation as of 2026-10-28). Its source notes live in `docs/research/research_notes/`.
+- Work is tracked as GitHub issues on `aneesh-sathe/evicted-without-notice`, one lane label per owner. Close a ticket only through the gate in its issue, following `VERIFICATION.md`.
 - Open decision: how compute is split between RunPod and the institutional cluster.
 
 ## Commands
