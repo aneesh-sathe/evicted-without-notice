@@ -7,7 +7,7 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - The study design lives in `proposal/evicted_without_notice_v2.tex`; v1 is kept unchanged for the record. Build with `tectonic -X compile --outdir proposal proposal/evicted_without_notice_v2.tex`.
 - Use the vocabulary in `GLOSSARY.md` in code, configs and prose (for example retention fraction `r`, never "compression ratio" outside kvpress calls).
 - Before revisiting the model choice, the headline estimand, constraint placement, the scenario source, or the harness design (hand-rolled, single-step), read the matching record in `docs/adr/`.
-- Before changing scope, threat model, or related work, read `docs/research/reports/Evicted Without Notice validation.md` (validation as of 2026-10-28). Its source notes live in `docs/research/research_notes/`.
+- Before changing scope, threat model, or related work, read `docs/research/reports/Evicted Without Notice validation.md` (validation as of 2026-10-28). Its source notes live in `docs/research/research_notes/`. The Safety Tax paper was read in full on 2026-10-29; `docs/research/research_notes/safety_tax_of_cache_compression.md` supersedes the validation's snippet-based claims about it.
 - Work is tracked as GitHub issues on `aneesh-sathe/evicted-without-notice`, one lane label per owner. Close a ticket only through the gate in its issue, following `VERIFICATION.md`.
 - When Aneesh asks for a PR review and the PR passes every test, check and gate condition, merge it with a merge commit (so evidence commits stay on `main`) and close its ticket. Lane approvals and independent re-runs never block the merge or the close.
 - Open decision: how compute is split between RunPod and the institutional cluster.
