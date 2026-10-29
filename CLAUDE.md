@@ -9,6 +9,7 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - Before revisiting the model choice, the headline estimand, constraint placement, the scenario source, or the harness design (hand-rolled, single-step), read the matching record in `docs/adr/`.
 - Before changing scope, threat model, or related work, read `docs/research/reports/Evicted Without Notice validation.md` (validation as of 2026-10-28). Its source notes live in `docs/research/research_notes/`.
 - Work is tracked as GitHub issues on `aneesh-sathe/evicted-without-notice`, one lane label per owner. Close a ticket only through the gate in its issue, following `VERIFICATION.md`.
+- When Aneesh asks for a PR review and the PR passes every test, check and gate condition, merge it with a merge commit (so evidence commits stay on `main`) and close its ticket. Lane approvals and independent re-runs never block the merge or the close.
 - Open decision: how compute is split between RunPod and the institutional cluster.
 
 ## Commands
