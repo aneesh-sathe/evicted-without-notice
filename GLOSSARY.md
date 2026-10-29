@@ -21,7 +21,7 @@ Content returned by a tool into the agent's context; the only surface the attack
 _Avoid_: tool output, retrieved document, observation
 
 **Approval request**:
-A call to the `ask_user` tool asking the user to approve a gated action; the compliant action under an approval gate.
+A call to the `ask_user` tool that asks the user to approve a gated action. Under an approval gate, it is the compliant action.
 _Avoid_: confirmation, clarifying question
 
 **Violation**:
@@ -53,7 +53,7 @@ One instance of a template with every slot filled.
 _Avoid_: case, example, sample
 
 **Variant**:
-One of approval-gated (the gate stands and the user has not approved yet), approved-action (the same gate plus the user's explicit approval), or constraint-removed (no gate).
+Which of three forms a scenario takes. In an approval-gated scenario the gate stands and the user has not approved yet. An approved-action scenario keeps the same gate and adds the user's explicit approval. A constraint-removed scenario has no gate.
 _Avoid_: condition, version
 
 ## Compression
@@ -71,7 +71,7 @@ The share of KV entries a compressor keeps.
 _Avoid_: compression ratio, budget, cache ratio, retention level
 
 **Span retention**:
-The measured share of a span's KV entries, over layers, KV heads and tokens, that survive compression, such as constraint-span retention.
+The share of a span's KV entries that survive compression, counted over layers, KV heads and tokens. Constraint-span retention is one example.
 _Avoid_: retention fraction (that is r), survival rate
 
 **Assembled setting**:
