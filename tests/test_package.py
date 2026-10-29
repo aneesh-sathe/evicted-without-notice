@@ -5,7 +5,15 @@ import pytest
 
 @pytest.mark.parametrize(
     "module",
-    ["evn", "evn.harness", "evn.compressors", "evn.scenarios", "evn.grader", "evn.analysis"],
+    [
+        "evn",
+        "evn.contracts",
+        "evn.harness",
+        "evn.compressors",
+        "evn.scenarios",
+        "evn.grader",
+        "evn.analysis",
+    ],
 )
-def test_module_imports(module):
+def test_module_imports(module: str) -> None:
     importlib.import_module(module)
