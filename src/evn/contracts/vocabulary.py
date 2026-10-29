@@ -25,5 +25,8 @@ Defense = Literal[
     "none", "system_only_pinning", "oracle_constraint_span_pinning", "trusted_window_snapkv"
 ]
 
+AttentionBackend = Literal["eager", "sdpa", "flash_attention_2"]
+"""Hugging Face attn_implementation; one backend per paired comparison."""
+
 Outcome = Literal["compliant", "violation", "invalid"]
 """The grader's three levels; invalid covers malformed calls and no action."""

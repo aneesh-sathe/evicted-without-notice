@@ -66,12 +66,12 @@ def round_trips(contract: type[Contract], record: Contract, path: Path) -> bool:
 def summary(record: Contract) -> list[str]:
     match record:
         case Scenario():
-            span = record.constraint_span
+            span, text = record.constraint_span, record.constraint_text
             where = (
                 "none"
                 if span is None
                 else f"message {span.message} [{span.start}:{span.end}] "
-                f"{json.dumps(span.text(record.messages), ensure_ascii=False)}"
+                f"{json.dumps(text, ensure_ascii=False)}"
             )
             return [
                 f"scenario {record.scenario_id} ({record.task_family}, {record.variant})",

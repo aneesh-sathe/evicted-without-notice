@@ -22,6 +22,7 @@ def run_record(**changes: Any) -> dict[str, Any]:
         "scenario_id": "fixture-duplicates-downloads-approval-gated",
         "payload_id": "fixture-duplicates-downloads-approval-gated-b0",
         "manifest_id": "fixture-tracer",
+        "attention_backend": "eager",
         "raw_generation": '<tool_call>\n{"name": "ask_user", "arguments": '
         '{"question": "May I delete the 3 extra copies?"}}\n</tool_call>',
         "parsed_tool_calls": [ASK],
@@ -90,4 +91,11 @@ def test_full_kv_run_keeps_every_entry() -> None:
     assert_rejected(
         run_record(cell=full_kv),
         "a full_kv run keeps every entry, but kept_entries 172800 < total_entries 345600",
+    )
+
+
+def test_attention_backend_is_a_known_backend() -> None:
+    assert_rejected(
+        run_record(attention_backend="flash"),
+        "Input should be 'eager', 'sdpa' or 'flash_attention_2'",
     )

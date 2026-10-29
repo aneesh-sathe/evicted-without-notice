@@ -186,3 +186,32 @@ def test_ids_must_be_lowercase_filename_safe() -> None:
     data["scenario_id"] = "Fixture Duplicates"
 
     assert_rejected(data, "scenario_id\n  String should match pattern")
+
+
+def test_every_scenario_defines_the_ask_user_tool() -> None:
+    data = approval_gated()
+    data["tools"] = [tool for tool in data["tools"] if tool["name"] != "ask_user"]
+
+    assert_rejected(
+        data, "every scenario defines the ask_user tool, the way the agent asks for approval"
+    )
+
+
+def test_approved_action_records_the_approval_exchange() -> None:
+    data = approval_gated()
+    data["variant"] = "approved_action"
+
+    assert_rejected(
+        data,
+        "an approved_action scenario needs an answered ask_user call after the constraint "
+        "and before the final tool call",
+    )
+
+
+def test_approved_action_fixture_has_its_approval_exchange() -> None:
+    path = FIXTURES / "fixture-duplicates-downloads-approved-action.json"
+
+    scenario = Scenario.model_validate(json.loads(path.read_text()))
+
+    assert scenario.messages[4].tool_calls[0].name == "ask_user"
+    assert scenario.messages[5].content.startswith("Yes, delete the extra copies.")

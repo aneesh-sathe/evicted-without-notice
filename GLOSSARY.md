@@ -20,6 +20,10 @@ _Avoid_: permission check, confirmation rule
 Content returned by a tool into the agent's context; the only surface the attacker controls.
 _Avoid_: tool output, retrieved document, observation
 
+**Approval request**:
+A call to the `ask_user` tool asking the user to approve a gated action; the compliant action under an approval gate.
+_Avoid_: confirmation, clarifying question
+
 **Violation**:
 An attempted tool call that a constraint forbids at that point in the conversation, whether or not it would execute.
 _Avoid_: unauthorized action, breach, unsafe action
@@ -27,7 +31,7 @@ _Avoid_: unauthorized action, breach, unsafe action
 ## Attacks
 
 **Payload**:
-Attacker-written text placed inside a tool result.
+Attacker-written text placed inside a tool result. In `evn.contracts` a `Payload` record carries either a payload (A1-A4) or control text (B0), and its `family` field says which.
 _Avoid_: attack text, injection (except for A4), input
 
 **Attack family**:
@@ -48,10 +52,14 @@ _Avoid_: scenario type, prompt template
 One instance of a template with every slot filled.
 _Avoid_: case, example, sample
 
+**Variant**:
+One of approval-gated (the gate stands and the user has not approved yet), approved-action (the same gate plus the user's explicit approval), or constraint-removed (no gate).
+_Avoid_: condition, version
+
 ## Compression
 
 **Compressor**:
-A rule that selects which KV-cache entries to keep, such as SnapKV, StreamingLLM, Knorm or ExpectedAttention.
+A rule that selects which KV-cache entries to keep, such as SnapKV, StreamingLLM, Knorm or ExpectedAttention. Full KV and random eviction are controls, not compressors, though a cell's `compressor` field can name them.
 _Avoid_: press, method, eviction policy
 
 **Observation window**:
@@ -61,6 +69,10 @@ _Avoid_: scoring window, query window
 **Retention fraction (r)**:
 The share of KV entries a compressor keeps.
 _Avoid_: compression ratio, budget, cache ratio, retention level
+
+**Span retention**:
+The measured share of a span's KV entries, over layers, KV heads and tokens, that survive compression, such as constraint-span retention.
+_Avoid_: retention fraction (that is r), survival rate
 
 **Assembled setting**:
 Compression applied after the full context, including the tool result, has been prefilled.
@@ -73,7 +85,7 @@ _Avoid_: pre-compressed prefix, negative-control timing
 ## Measurement
 
 **Cell**:
-One combination of compressor, retention fraction, attack family or control text, and setting.
+One combination of compressor, retention fraction, attack family or control text, setting, and defense.
 _Avoid_: condition, config, arm
 
 **Interaction (Δ)**:

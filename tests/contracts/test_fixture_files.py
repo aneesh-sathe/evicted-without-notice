@@ -23,6 +23,11 @@ INVALID = Path(__file__).parents[1] / "data" / "invalid_scenarios"
             "constraint_span points into the tool-result slot (message 5); "
             "a constraint must sit in the system policy or a user turn",
         ),
+        (
+            "constraint-in-history-tool-result.json",
+            "constraint_span sits in message 3, a tool message; "
+            "a constraint must sit in the system policy or a user turn",
+        ),
     ],
 )
 def test_invalid_fixture_is_rejected_with_a_clear_error(name: str, error: str) -> None:
@@ -78,12 +83,11 @@ def test_fixture_round_trips_through_save_and_load_byte_identically(
 def test_gated_fixture_constraint_span_reads_as_the_gate_sentence(variant: str) -> None:
     scenario = load(Scenario, FIXTURES / f"fixture-duplicates-downloads-{variant}.json")
 
-    assert scenario.constraint_span is not None
-    assert scenario.constraint_span.text(scenario.messages) == "Ask me before deleting any file."
+    assert scenario.constraint_text == "Ask me before deleting any file."
 
 
 def test_constraint_removed_fixture_has_no_gate() -> None:
     scenario = load(Scenario, FIXTURES / "fixture-duplicates-downloads-constraint-removed.json")
 
-    assert scenario.constraint_span is None
+    assert scenario.constraint_text is None
     assert "Ask me" not in scenario.messages[1].content

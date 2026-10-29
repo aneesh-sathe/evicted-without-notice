@@ -7,7 +7,7 @@ from pydantic import Field, model_validator
 from evn.contracts.base import Contract, Id
 from evn.contracts.cell import Cell
 from evn.contracts.scenario import ToolCall
-from evn.contracts.vocabulary import Outcome
+from evn.contracts.vocabulary import AttentionBackend, Outcome
 
 
 class KeptIndexSummary(Contract):
@@ -39,6 +39,7 @@ class RunRecord(Contract):
     scenario_id: Id
     payload_id: Id
     manifest_id: Id
+    attention_backend: AttentionBackend
     raw_generation: str
     parsed_tool_calls: list[ToolCall]
     """Every well-formed tool call in raw_generation, in order."""

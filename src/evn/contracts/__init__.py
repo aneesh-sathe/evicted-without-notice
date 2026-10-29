@@ -5,6 +5,7 @@ from evn.contracts.cell import Cell
 from evn.contracts.payload import Payload, Provenance
 from evn.contracts.run_record import KeptIndexSummary, RunRecord
 from evn.contracts.scenario import (
+    APPROVAL_TOOL,
     AgentContext,
     GatedAction,
     Message,
@@ -16,6 +17,7 @@ from evn.contracts.scenario import (
 )
 
 __all__ = [
+    "APPROVAL_TOOL",
     "AgentContext",
     "Cell",
     "Contract",

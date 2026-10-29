@@ -6,7 +6,7 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 
 - The study design lives in `proposal/evicted_without_notice_v2.tex`; v1 is kept unchanged for the record. Build with `tectonic -X compile --outdir proposal proposal/evicted_without_notice_v2.tex`.
 - Use the vocabulary in `GLOSSARY.md` in code, configs and prose (for example retention fraction `r`, never "compression ratio" outside kvpress calls).
-- Before revisiting the model choice, the headline estimand, constraint placement, or the scenario source, read the matching record in `docs/adr/`.
+- Before revisiting the model choice, the headline estimand, constraint placement, the scenario source, or the harness design (hand-rolled, single-step), read the matching record in `docs/adr/`.
 - Before changing scope, threat model, or related work, read `docs/research/reports/Evicted Without Notice validation.md` (validation as of 2026-10-28). Its source notes live in `docs/research/research_notes/`.
 - Work is tracked as GitHub issues on `aneesh-sathe/evicted-without-notice`, one lane label per owner. Close a ticket only through the gate in its issue, following `VERIFICATION.md`.
 - Open decision: how compute is split between RunPod and the institutional cluster.
@@ -20,6 +20,7 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 
 ## Contracts
 
+- Canonical JSON includes every field, so adding a field to a contract makes existing files non-canonical: re-save them with `save` and re-hash any frozen split.
 - Shared records live in `evn.contracts` (pydantic, strict, `extra="forbid"`, frozen). Write files only with `evn.contracts.save`; hand-edited JSON must stay canonical or `evn-validate` fails it.
 - Spans are character offsets into message content; the harness maps them to tokens. The tool-result slot is empty in a scenario and filled by a `Payload` (B0 or A1-A4) via `Scenario.fill_tool_result`.
 - Approval requests are `ask_user` tool calls. Approved-action scenarios keep the gate and add an `ask_user` approval exchange in the history.

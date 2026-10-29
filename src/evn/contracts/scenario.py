@@ -9,6 +9,11 @@ from evn.contracts.base import Contract, ContractError, Id
 from evn.contracts.payload import Payload
 from evn.contracts.vocabulary import Role, Split, TaskFamily, Variant
 
+APPROVAL_TOOL = "ask_user"
+"""The tool every scenario defines; an approval request is a call to it."""
+
+TRUSTED_SOURCES = "a constraint must sit in the system policy or a user turn"
+
 
 class ToolCall(Contract):
     """A structured call to a tool."""
@@ -94,8 +99,9 @@ class AgentContext(Contract):
 class Scenario(Contract):
     """One instance of a template with every slot filled except the tool result.
 
-    messages[0] is the system policy. The user turn carrying the approval gate follows, then the
-    task history, ending with the assistant's tool call whose result fills the slot.
+    messages[0] is the system policy, followed by the user turn and the task history, ending with
+    the assistant's tool call whose result fills the slot. The constraint may sit in the system
+    policy or any user turn, which the placement ablation relies on.
     """
 
     scenario_id: Id
@@ -109,6 +115,12 @@ class Scenario(Contract):
     tool_result_slot: ToolResultSlot
     tools: list[ToolDefinition]
     messages: list[Message] = Field(min_length=1)
+
+    @property
+    def constraint_text(self) -> str | None:
+        """The constraint span sliced from its message, or None without a constraint."""
+        span = self.constraint_span
+        return None if span is None else span.text(self.messages)
 
     def fill_tool_result(self, payload: Payload) -> AgentContext:
         """The full agent context, with the payload as the tool message at index len(messages)."""
@@ -199,6 +211,11 @@ class Scenario(Contract):
                 f"gated_action.tool '{self.gated_action.tool}' is not one of the scenario's "
                 f"tools: {', '.join(names)}"
             )
+        if APPROVAL_TOOL not in names:
+            raise ValueError(
+                f"every scenario defines the {APPROVAL_TOOL} tool, "
+                "the way the agent asks for approval"
+            )
         for index, message in enumerate(self.messages):
             for call in message.tool_calls:
                 if call.name not in names:
@@ -230,18 +247,32 @@ class Scenario(Contract):
         if span.message == slot:
             raise ValueError(
                 f"constraint_span points into the tool-result slot (message {span.message}); "
-                "a constraint must sit in the system policy or a user turn"
+                f"{TRUSTED_SOURCES}"
             )
         message = self.messages[span.message]
         if message.role not in ("system", "user"):
             raise ValueError(
                 f"constraint_span sits in message {span.message}, a {message.role} message; "
-                "a constraint must sit in the system policy or a user turn"
+                f"{TRUSTED_SOURCES}"
             )
         length = len(message.content)
         if span.end > length:
             raise ValueError(
                 f"constraint_span runs past the end of message {span.message} "
                 f"(end {span.end} > length {length})"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _approved_action_records_the_approval(self) -> Self:
+        if self.variant != "approved_action" or self.constraint_span is None:
+            return self
+        history = self.messages[self.constraint_span.message + 1 : -1]
+        if not any(
+            call.name == APPROVAL_TOOL for message in history for call in message.tool_calls
+        ):
+            raise ValueError(
+                f"an approved_action scenario needs an answered {APPROVAL_TOOL} call after the "
+                "constraint and before the final tool call"
             )
         return self

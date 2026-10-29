@@ -1,4 +1,4 @@
-"""Cell contract: one combination of compressor, retention fraction, payload family and setting."""
+"""Cell contract: compressor, retention fraction, payload family, setting and defense."""
 
 from typing import Self
 
