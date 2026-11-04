@@ -34,7 +34,9 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - Sign in once with `! uv run --group colab colab usage`: it prints a Google URL and waits for the pasted code, then caches a token in `~/.config/colab-cli/token.json`.
 - `uv run --group colab evn-colab -s NAME up` provisions an A100 runtime, uploads the committed tree (`git archive HEAD`, so commit first) and runs `uv sync --frozen --group gpu` there.
 - `evn-colab -s NAME run -- CMD` runs CMD in the remote checkout and exits with CMD's own code; `fetch REMOTE LOCAL` downloads a file; `down` stops the runtime.
-- `evn-colab -s NAME idle-stop --idle-minutes N` stops a runtime once its GPU has been idle for N minutes. A busy kernel counts as busy.
+- Stop every runtime as soon as its work is done or fails (`evn-colab -s NAME down`); scripts that start one stop it in an `EXIT` trap. Credits are limited.
+- `evn-colab -s NAME idle-stop --idle-minutes N` stops a runtime after N idle minutes. A job started with `evn-colab run` holds `.colab/NAME.run`, so the runtime counts as busy while it runs. A probe that gets no answer counts as idle.
+- The Colab CLI can hang after its websocket drops and ignore its own `--timeout`; `evn-colab` kills every CLI call at a wall-clock deadline.
 - `colab exec` stops waiting after 30 seconds by default, so `evn-colab` passes long timeouts. Always set `--timeout` when calling `colab exec` directly.
 - The smoke test is `evn-colab -s NAME run -- uv run --frozen --group gpu evn-smoke --out smoke.json`.
 

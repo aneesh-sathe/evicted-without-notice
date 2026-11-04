@@ -6,20 +6,29 @@
 """
 
 import argparse
+import os
 import re
 import shlex
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import TracebackType
 
 from evn.infra.idle import IdleWatch
 
 REMOTE_ROOT = "/content/evn"
 EXIT_MARKER = "EVN_EXIT="
+LOCKS = Path(".colab")
+"""Run locks for idle-stop, one per session, relative to the repo root."""
+CLI_DEADLINE = 1800
+"""Seconds before a provisioning, upload, download or stop call is killed."""
 BUSY_UTILIZATION = 5
 """GPU utilization (percent) at or above which a runtime counts as busy."""
 
@@ -45,16 +54,108 @@ nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
 """
 
 
+@dataclass(frozen=True)
+class CliResult:
+    code: int | None
+    """None when the call outlived its deadline and was killed."""
+    output: str
+
+
+def colab(
+    *args: str, stdin: str | None = None, deadline: float | None = None, echo: bool = True
+) -> CliResult:
+    """Run the Colab CLI and kill it if it outlives the deadline.
+
+    The CLI can hang after its websocket drops, ignoring its own --timeout, so every call
+    here carries a wall-clock deadline.
+    """
+    process = subprocess.Popen(
+        ["colab", *args],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        start_new_session=True,
+    )
+    assert process.stdin is not None and process.stdout is not None
+    stdout = process.stdout
+    lines: list[str] = []
+
+    def read() -> None:
+        for line in stdout:
+            if echo:
+                print(line, end="", flush=True)
+            lines.append(line)
+
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    process.stdin.write(stdin or "")
+    process.stdin.close()
+    code: int | None
+    try:
+        code = process.wait(timeout=deadline)
+    except subprocess.TimeoutExpired:
+        code = None
+    except BaseException:
+        os.killpg(process.pid, signal.SIGKILL)
+        raise
+    if code is None:
+        os.killpg(process.pid, signal.SIGKILL)
+        process.wait()
+    reader.join(timeout=5)
+    return CliResult(code=code, output="".join(lines))
+
+
+def checked(*args: str) -> str:
+    result = colab(*args, deadline=CLI_DEADLINE)
+    if result.code != 0:
+        reason = "timed out" if result.code is None else f"exited with {result.code}"
+        raise SystemExit(f"evn-colab: colab {args[0]} {reason}")
+    return result.output
+
+
 def remote_exit_code(output: str) -> int:
     """The exit code a remote command reported, or 1 when it never reported one."""
     codes = re.findall(rf"^{EXIT_MARKER}(-?\d+)$", output, flags=re.MULTILINE)
     return int(codes[-1]) if codes else 1
 
 
+class RunLock:
+    """Marks a remote job in flight for idle-stop by holding this process's PID in a file."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def __enter__(self) -> "RunLock":
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(f"{os.getpid()}\n")
+        return self
+
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        self.path.unlink(missing_ok=True)
+
+
+def job_in_flight(lock: Path) -> bool:
+    """True while the process named in the lock file is alive."""
+    try:
+        os.kill(int(lock.read_text().strip()), 0)
+    except PermissionError:
+        return True
+    except (OSError, ValueError):
+        return False
+    return True
+
+
 def stop_when_idle(
     *,
     session: str,
     idle_after: timedelta,
+    exists: Callable[[], bool],
     probe: Callable[[], bool],
     stop: Callable[[], None],
     now: Callable[[], datetime],
@@ -64,6 +165,9 @@ def stop_when_idle(
     """Poll until the runtime has been idle for idle_after, then stop it exactly once."""
     watch = IdleWatch(idle_after=idle_after)
     while True:
+        if not exists():
+            log(f"evn-colab: session {session} is already gone")
+            return
         busy = probe()
         moment = now()
         if watch.should_stop(moment, busy):
@@ -73,31 +177,13 @@ def stop_when_idle(
         sleep()
 
 
-def colab(*args: str, stdin: str | None = None, check: bool = True) -> str:
-    """Run the Colab CLI, echoing its output as it arrives, and return all of it."""
-    process = subprocess.Popen(
-        ["colab", *args],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-    )
-    assert process.stdin is not None and process.stdout is not None
-    process.stdin.write(stdin or "")
-    process.stdin.close()
-    lines = []
-    for line in process.stdout:
-        print(line, end="", flush=True)
-        lines.append(line)
-    if process.wait() and check:
-        raise SystemExit(f"colab {' '.join(args[:1])} failed with exit code {process.returncode}")
-    return "".join(lines)
-
-
 def run_remote(session: str, command: str, timeout: float) -> int:
     script = REMOTE_SCRIPT.format(command=command, marker=EXIT_MARKER)
-    output = colab("exec", "-s", session, "--timeout", str(timeout), stdin=script, check=False)
-    return remote_exit_code(output)
+    with RunLock(LOCKS / f"{session}.run"):
+        result = colab(
+            "exec", "-s", session, "--timeout", str(timeout), stdin=script, deadline=timeout + 120
+        )
+    return remote_exit_code(result.output)
 
 
 def up(session: str, gpu: str, timeout: float) -> int:
@@ -107,28 +193,42 @@ def up(session: str, gpu: str, timeout: float) -> int:
     commit = subprocess.run(
         ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True
     ).stdout.strip()
-    colab("new", "-s", session, "--gpu", gpu)
+    checked("new", "-s", session, "--gpu", gpu)
     with tempfile.TemporaryDirectory() as scratch:
         archive = Path(scratch) / "evn.tar.gz"
         subprocess.run(
             ["git", "archive", "--format=tar.gz", "-o", str(archive), "HEAD"], check=True
         )
-        colab("upload", "-s", session, str(archive), "/content/evn.tar.gz")
+        checked("upload", "-s", session, str(archive), "/content/evn.tar.gz")
     print(f"evn-colab: uploaded commit {commit}; installing the gpu group", flush=True)
     return run_remote(session, SETUP + f"echo {commit} > {REMOTE_ROOT}/COMMIT\n", timeout)
 
 
+def session_exists(session: str) -> bool:
+    """Whether the Colab backend still lists the session; assumes yes if it can't tell."""
+    result = colab("sessions", deadline=120, echo=False)
+    if result.code != 0:
+        return True
+    return f"[{session}] " in result.output
+
+
 def gpu_busy(session: str) -> bool:
-    """Busy when the GPU is in use or the kernel is too occupied to answer the probe."""
+    """Busy while an evn-colab job is in flight or the GPU is in use.
+
+    A probe that gets no answer counts as idle: an unreachable runtime only spends credits.
+    """
+    if job_in_flight(LOCKS / f"{session}.run"):
+        return True
     command = (
         "nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits && "
         "echo PIDS && nvidia-smi --query-compute-apps=pid --format=csv,noheader"
     )
     script = REMOTE_SCRIPT.format(command=command, marker=EXIT_MARKER)
-    output = colab("exec", "-s", session, "--timeout", "60", stdin=script, check=False)
-    if remote_exit_code(output) != 0:
-        return True
-    utilization, _, pids = output.partition("PIDS")
+    result = colab("exec", "-s", session, "--timeout", "60", stdin=script, deadline=120, echo=False)
+    if result.code is None or remote_exit_code(result.output) != 0:
+        print("evn-colab: probe got no answer; counting the runtime as idle", flush=True)
+        return False
+    utilization, _, pids = result.output.partition("PIDS")
     numbers = [int(value) for value in re.findall(r"^\s*(\d+)\s*$", utilization, re.MULTILINE)]
     processes = [line for line in pids.splitlines() if line.strip().isdigit()]
     return bool(processes) or any(value >= BUSY_UTILIZATION for value in numbers)
@@ -161,18 +261,19 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("run needs a command after --")
         return run_remote(args.session, f"cd {REMOTE_ROOT} && {shlex.join(command)}", args.timeout)
     if args.command == "fetch":
-        colab("download", "-s", args.session, f"{REMOTE_ROOT}/{args.remote}", args.local)
+        checked("download", "-s", args.session, f"{REMOTE_ROOT}/{args.remote}", args.local)
         return 0
     if args.command == "down":
-        colab("stop", "-s", args.session)
+        checked("stop", "-s", args.session)
         return 0
 
     def stop() -> None:
-        colab("stop", "-s", args.session)
+        checked("stop", "-s", args.session)
 
     stop_when_idle(
         session=args.session,
         idle_after=timedelta(minutes=args.idle_minutes),
+        exists=lambda: session_exists(args.session),
         probe=lambda: gpu_busy(args.session),
         stop=stop,
         now=lambda: datetime.now(UTC),

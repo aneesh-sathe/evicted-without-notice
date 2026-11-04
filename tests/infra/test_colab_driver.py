@@ -1,6 +1,11 @@
+import os
+import time
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
-from evn.infra.colab import remote_exit_code, stop_when_idle
+import pytest
+
+from evn.infra.colab import RunLock, colab, job_in_flight, remote_exit_code, stop_when_idle
 
 START = datetime(2026, 11, 4, 12, 0, tzinfo=UTC)
 
@@ -25,10 +30,11 @@ class FakeRuntime:
         self.stopped += 1
 
 
-def run(runtime: FakeRuntime, idle_minutes: int) -> None:
+def run(runtime: FakeRuntime, idle_minutes: int, exists: bool = True) -> None:
     stop_when_idle(
         session="evn-dev",
         idle_after=timedelta(minutes=idle_minutes),
+        exists=lambda: exists,
         probe=runtime.probe,
         stop=runtime.stop,
         now=runtime.now,
@@ -55,3 +61,44 @@ def test_remote_exit_code_is_read_from_the_marker_line() -> None:
 
 def test_missing_marker_counts_as_failure() -> None:
     assert remote_exit_code("Traceback (most recent call last):\n") == 1
+
+
+def test_session_that_is_already_gone_is_not_stopped_again() -> None:
+    runtime = FakeRuntime(busy_polls=0)
+
+    run(runtime, idle_minutes=5, exists=False)
+
+    assert runtime.stopped == 0
+    assert runtime.log == ["evn-colab: session evn-dev is already gone"]
+
+
+def test_run_lock_marks_a_job_in_flight_only_while_held(tmp_path: Path) -> None:
+    lock = tmp_path / "evn-dev.run"
+
+    with RunLock(lock):
+        assert job_in_flight(lock)
+
+    assert not job_in_flight(lock)
+
+
+def test_lock_left_by_a_dead_process_is_not_a_job_in_flight(tmp_path: Path) -> None:
+    lock = tmp_path / "evn-dev.run"
+    lock.write_text("4194304\n")
+
+    assert not job_in_flight(lock)
+
+
+def test_hung_cli_call_is_killed_at_its_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = tmp_path / "colab"
+    fake.write_text("#!/bin/sh\necho connecting\nsleep 30\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+
+    started = time.monotonic()
+    result = colab("exec", "-s", "evn-dev", deadline=1)
+
+    assert result.code is None
+    assert result.output == "connecting\n"
+    assert time.monotonic() - started < 10

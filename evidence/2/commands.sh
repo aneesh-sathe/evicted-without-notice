@@ -8,6 +8,10 @@ session="${EVN_GATE_SESSION:-evn-gate-2}"
 idle_minutes="${EVN_IDLE_MINUTES:-3}"
 mkdir -p "$out"
 
+# Never leave a runtime spending credits, whatever happens below.
+stop_runtime() { uv run --frozen --group colab evn-colab -s "$session" down >/dev/null 2>&1 || true; }
+trap stop_runtime EXIT
+
 step() {
   local name="$1"
   shift
