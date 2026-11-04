@@ -12,6 +12,6 @@ Every GPU run, from smoke tests to pilots and confirmatory cells, uses a Colab A
 
 - Colab guarantees neither an A100 nor which A100 (40 GB or 80 GB). Every run records the GPU name and memory, and paired comparisons refuse mixed GPU types (#6).
 - Our kvpress notes say eager attention at 8K needs a card of 48 GB or more. On a 40 GB A100, confirmatory cells use SDPA, with one backend per paired cell.
-- Runs spend Colab compute units. Running `colab usage` before and after a run records its cost.
+- Runs spend Colab compute units, at 6.73 units per hour on an A100 (measured 2026-11-04). The 698 units left buy about 104 A100-hours, which is below the proposal's estimate of 120-215 hours for the full matrix. The confirmatory grid needs more units or a smaller scope.
 - A Colab runtime can be reclaimed, so long grids run as resumable chunks (#6).
 - `evn-colab up` uploads the committed tree, not the working copy, so every remote run maps to a commit.

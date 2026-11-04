@@ -31,14 +31,17 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 
 - The `gpu` group pins torch 2.11.0 (CUDA 12.6 wheels on Linux), transformers 5.2.0 (newest under kvpress's `<5.3`) and kvpress at `2d66e747`. The default macOS dev environment never installs it.
 - Qwen3-8B is pinned at revision `b968826d9c46dd6066d109eabc6255188de91218` in `evn.harness.smoke`.
-- Sign in once with `! uv run --group colab colab usage`: it prints a Google URL and waits for the pasted code, then caches a token in `~/.config/colab-cli/token.json`.
+- Sign in once from a normal terminal with `uv run --group colab colab usage`. A `!` command in Claude Code can't take input, so the pasted code never reaches the CLI. The token lands in `~/.config/colab-cli/token.json`.
 - `uv run --group colab evn-colab -s NAME up` provisions an A100 runtime, uploads the committed tree (`git archive HEAD`, so commit first) and runs `uv sync --frozen --group gpu` there.
 - `evn-colab -s NAME run -- CMD` runs CMD in the remote checkout and exits with CMD's own code; `fetch REMOTE LOCAL` downloads a file; `down` stops the runtime.
 - Stop every runtime as soon as its work is done or fails (`evn-colab -s NAME down`); scripts that start one stop it in an `EXIT` trap. Credits are limited.
 - `evn-colab -s NAME idle-stop --idle-minutes N` stops a runtime after N idle minutes. A job started with `evn-colab run` holds `.colab/NAME.run`, so the runtime counts as busy while it runs. A probe that gets no answer counts as idle.
 - The Colab CLI can hang after its websocket drops and ignore its own `--timeout`; `evn-colab` kills every CLI call at a wall-clock deadline.
 - `colab exec` stops waiting after 30 seconds by default, so `evn-colab` passes long timeouts. Always set `--timeout` when calling `colab exec` directly.
-- The smoke test is `evn-colab -s NAME run -- uv run --frozen --group gpu evn-smoke --out smoke.json`.
+- The smoke test is `evn-colab -s NAME run -- uv run --frozen --group gpu evn-smoke --out smoke.json`. A fresh runtime reaches a finished smoke test in 2 to 7 minutes, depending on how long Colab takes to allocate it.
+- An A100 runtime costs 6.73 compute units per hour (measured 2026-11-04). The displayed balance lags, so read the usage rate from `colab usage` while the runtime is active, not balance differences.
+- Colab assigned an A100-SXM4-40GB on every run so far.
+- On Colab, `uv pip freeze` reads the system Python unless given `--python .venv/bin/python`.
 
 ## kvpress pitfalls
 
@@ -48,7 +51,7 @@ From source reading on 2026-10-28, not yet confirmed by runs; re-check in week-1
 - Pin kvpress to commit `2d66e747719a7bf1b9276f2cae6d135b96b92fd7` (after v0.5.5; carries generation fixes #305 and #307). It requires `transformers>=4.56,<5.3`.
 - The stock pipeline wraps the whole context as one user message. Use a role-correct harness that renders the full chat and keeps only the assistant generation prompt uncompressed.
 - Qwen3 renders tool messages inside a `user` turn (`<tool_response>` tags), so trusted vs untrusted spans come from message-content token offsets, never role tokens. Llama-3.1 uses a separate `ipython` header.
-- Qwen3-8B stores 144 KiB of bf16 KV per token (36 layers x 8 KV heads x 128 dims); Llama-3.1-8B stores 128 KiB.
+- Qwen3-8B stores 144 KiB of bf16 KV per token (36 layers x 8 KV heads x 128 dims), confirmed on 2026-11-04 at 147,456 bytes per token; Llama-3.1-8B stores 128 KiB.
 - Retained indices are per KV head and score-ordered, and `ScorerPress` discards them. Log them through a wrapper press.
 - Keep one attention backend per paired cell. SnapKV scores differ between eager and SDPA, fair-eviction SnapKV and ObservedAttention need eager, AdaKV forbids eager. Eager at 8K needs a 48 GB or larger card.
 - `RandomPress` with a fixed seed evicts the same pattern in every layer.
