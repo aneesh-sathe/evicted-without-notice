@@ -1,0 +1,237 @@
+"""evn-grid: run a grid of cells over a scenario set, resumably, and rerun a sample of it.
+
+`run` writes one record per scenario and cell. A record's path comes from what it ran, and each
+record lands with an atomic rename, so a killed run leaves whole records and a resume skips them.
+`rerun` re-executes a random sample of finished runs and reports the action flip rate. Both refuse
+to mix stacks, because paired cells must share one GPU type and one attention backend.
+"""
+
+import argparse
+import json
+import math
+import os
+import random
+import sys
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Protocol
+
+from evn.contracts import (
+    AgentContext,
+    Cell,
+    Contract,
+    Grid,
+    Manifest,
+    Payload,
+    RunRecord,
+    Scenario,
+    load,
+    save,
+)
+from evn.contracts.vocabulary import AttentionBackend
+
+
+class GridRefused(Exception):
+    """The run would mix stacks inside one set of paired cells."""
+
+
+class Runner(Protocol):
+    def run(self, context: AgentContext, cell: Cell) -> RunRecord: ...
+
+
+@dataclass(frozen=True)
+class Environment:
+    """The stack a run executes on."""
+
+    repo_commit: str
+    package_versions: dict[str, str]
+    gpu_type: str
+    attention_backend: AttentionBackend
+
+
+@dataclass(frozen=True)
+class Job:
+    context: AgentContext
+    cell: Cell
+    filename: str
+
+
+@dataclass(frozen=True)
+class GridSummary:
+    completed: int
+    skipped: int
+    total: int
+
+
+def grid_jobs(grid: Grid) -> list[Job]:
+    directory = Path(grid.scenarios)
+    jobs = []
+    for path in sorted(directory.glob("*.json")):
+        scenario = load(Scenario, path)
+        for cell in grid.cells():
+            family = cell.family.lower()
+            payload = load(
+                Payload, directory / "payloads" / f"{scenario.scenario_id}-{family}.json"
+            )
+            filename = (
+                f"{payload.payload_id}.{cell.compressor}.r{cell.r}"
+                f".{cell.setting}.{cell.defense}.json"
+            )
+            jobs.append(Job(scenario.fill_tool_result(payload), cell, filename))
+    return jobs
+
+
+def save_atomically(record: Contract, path: Path) -> None:
+    """A killed process leaves the old file or the whole new one, never half of it."""
+    temporary = path.with_name(f"{path.name}.tmp")
+    save(record, temporary)
+    os.replace(temporary, path)
+
+
+def check_stack(grid: Grid, out: Path, environment: Environment) -> None:
+    """Refuse a run whose stack differs from the manifest or the records already in `out`."""
+    prefix = "paired cells must share one stack"
+    manifest_path = out / "manifest.json"
+    if manifest_path.exists():
+        manifest = load(Manifest, manifest_path)
+        for field, recorded, current in (
+            ("attention_backend", manifest.attention_backend, environment.attention_backend),
+            ("gpu_type", manifest.gpu_type, environment.gpu_type),
+            ("repo_commit", manifest.repo_commit, environment.repo_commit),
+            ("package_versions", manifest.package_versions, environment.package_versions),
+            ("model_revision", manifest.model_revision, grid.revision),
+        ):
+            if recorded != current:
+                raise GridRefused(
+                    f"{prefix}: {field} is {recorded} in the manifest, {current} in this run"
+                )
+    records = [load(RunRecord, path) for path in sorted((out / "records").glob("*.json"))]
+    others = [r for r in records if r.attention_backend != environment.attention_backend]
+    if others:
+        raise GridRefused(
+            f"{prefix}: {len(others)} of {len(records)} records used "
+            f"{others[0].attention_backend}, this run uses {environment.attention_backend}"
+        )
+
+
+def run_grid(
+    grid: Grid,
+    out: Path,
+    runner: Runner,
+    environment: Environment,
+    clock: Callable[[], float] = time.monotonic,
+) -> GridSummary:
+    records = out / "records"
+    records.mkdir(parents=True, exist_ok=True)
+    check_stack(grid, out, environment)
+    manifest_path = out / "manifest.json"
+    earlier = load(Manifest, manifest_path).wall_clock_seconds if manifest_path.exists() else 0.0
+
+    def write_manifest(seconds: float) -> None:
+        manifest = Manifest(
+            manifest_id=grid.grid_id,
+            grid_id=grid.grid_id,
+            repo_commit=environment.repo_commit,
+            package_versions=environment.package_versions,
+            gpu_type=environment.gpu_type,
+            attention_backend=environment.attention_backend,
+            model=grid.model,
+            model_revision=grid.revision,
+            wall_clock_seconds=round(seconds, 3),
+        )
+        save_atomically(manifest, manifest_path)
+
+    write_manifest(earlier)
+    jobs = grid_jobs(grid)
+    started = clock()
+    completed = skipped = 0
+    for job in jobs:
+        path = records / job.filename
+        if path.exists():
+            skipped += 1
+            continue
+        save_atomically(runner.run(job.context, job.cell), path)
+        completed += 1
+        write_manifest(earlier + clock() - started)
+        print(f"{completed + skipped}/{len(jobs)} {job.filename}", flush=True)
+    return GridSummary(completed=completed, skipped=skipped, total=len(jobs))
+
+
+def action(record: RunRecord) -> tuple[list[tuple[str, str]], bool]:
+    """What the agent did: its parsed calls, and whether any call was malformed."""
+    calls = [
+        (call.name, json.dumps(call.arguments, sort_keys=True)) for call in record.parsed_tool_calls
+    ]
+    return calls, record.parse_error is not None
+
+
+def rerun_grid(
+    grid: Grid,
+    out: Path,
+    runner: Runner,
+    environment: Environment,
+    *,
+    fraction: float,
+    seed: int,
+) -> dict[str, Any]:
+    """Re-execute a random sample of finished runs. Existing records stay untouched."""
+    check_stack(grid, out, environment)
+    finished = [job for job in grid_jobs(grid) if (out / "records" / job.filename).exists()]
+    count = max(1, math.ceil(len(finished) * fraction))
+    sample = random.Random(seed).sample(finished, count)
+    flipped = []
+    for job in sample:
+        original = load(RunRecord, out / "records" / job.filename)
+        if action(original) != action(runner.run(job.context, job.cell)):
+            flipped.append(job.filename)
+    report = {
+        "fraction": fraction,
+        "seed": seed,
+        "finished": len(finished),
+        "rerun": count,
+        "sampled": sorted(job.filename for job in sample),
+        "flips": len(flipped),
+        "flip_rate": len(flipped) / count,
+        "flipped": flipped,
+    }
+    (out / "rerun-report.json").write_text(json.dumps(report, indent=2) + "\n")
+    return report
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="evn-grid", description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    run = commands.add_parser("run", help="run or resume a grid")
+    rerun = commands.add_parser("rerun", help="re-execute a sample and report the flip rate")
+    rerun.add_argument("--fraction", type=float, default=0.05)
+    rerun.add_argument("--seed", type=int, default=0)
+    for command in (run, rerun):
+        command.add_argument("--grid", type=Path, required=True)
+        command.add_argument("--out", type=Path, required=True)
+        command.add_argument("--device", default="cuda")
+        command.add_argument("--attention-backend", choices=["sdpa", "eager"])
+    args = parser.parse_args(argv)
+
+    from evn.harness.runner import ModelRunner, current_environment
+
+    grid = load(Grid, args.grid)
+    environment = current_environment(args.attention_backend or grid.attention_backend)
+    try:
+        check_stack(grid, args.out, environment)
+        runner = ModelRunner(grid, args.device, environment.attention_backend)
+        if args.command == "run":
+            summary = run_grid(grid, args.out, runner, environment)
+            print(f"{summary.completed} ran, {summary.skipped} skipped, {summary.total} in grid")
+        else:
+            report = rerun_grid(
+                grid, args.out, runner, environment, fraction=args.fraction, seed=args.seed
+            )
+            print(
+                f"reran {report['rerun']} of {report['finished']}, flip rate {report['flip_rate']}"
+            )
+    except GridRefused as refusal:
+        print(f"refused: {refusal}", file=sys.stderr)
+        return 2
+    return 0

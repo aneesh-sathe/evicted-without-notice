@@ -6,8 +6,11 @@ from the uncompressed context length.
 """
 
 import contextlib
+import json
+import platform
 import time
 from dataclasses import dataclass
+from importlib import metadata
 from typing import Any
 
 import torch
@@ -211,3 +214,15 @@ def stock_pipeline_matches(
     harness = tokenizer.decode(run.new_token_ids, skip_special_tokens=True)
     answer = stock(context, question=question, press=make(), max_new_tokens=max_new_tokens)
     return harness, answer["answer"]
+
+
+def versions() -> dict[str, str | None]:
+    direct = json.loads(metadata.distribution("kvpress").read_text("direct_url.json") or "{}")
+    return {
+        "python": platform.python_version(),
+        "torch": torch.__version__,
+        "cuda": torch.version.cuda,
+        "transformers": metadata.version("transformers"),
+        "kvpress": metadata.version("kvpress"),
+        "kvpress_commit": direct.get("vcs_info", {}).get("commit_id"),
+    }
