@@ -1,4 +1,4 @@
-"""Smoke-run mechanics on a tiny random Qwen3 model on CPU (run with `--group gpu`)."""
+"""Generation mechanics on a tiny random Qwen3 model on CPU (run with `--group gpu`)."""
 
 from typing import Any
 
@@ -8,7 +8,7 @@ torch = pytest.importorskip("torch")
 transformers = pytest.importorskip("transformers")
 pytest.importorskip("kvpress")
 
-from evn.harness.smoke import CacheRun, generate  # noqa: E402
+from evn.harness.generate import CacheRun, generate, reference_generate  # noqa: E402
 
 CONTEXT_TOKENS = 256
 
@@ -68,3 +68,18 @@ def test_snapkv_at_full_retention_reproduces_full_kv(
 
     assert snapkv.new_token_ids == full.new_token_ids
     assert len(full.new_token_ids) == 16
+
+
+def test_harness_matches_plain_hugging_face_generation(
+    tiny_model: Any, prompt: tuple[Any, Any]
+) -> None:
+    context, question = prompt
+    full = run(tiny_model, prompt, "full_kv", 1.0)
+
+    reference = reference_generate(tiny_model, torch.cat([context, question], dim=1), 16)
+
+    assert full.new_token_ids == reference
+
+
+def test_run_that_stops_at_the_budget_reports_it(tiny_model: Any, prompt: tuple[Any, Any]) -> None:
+    assert run(tiny_model, prompt, "full_kv", 1.0).hit_budget

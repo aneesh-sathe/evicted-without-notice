@@ -33,7 +33,11 @@ class KeptIndexSummary(Contract):
 
 
 class RunRecord(Contract):
-    """What the harness writes per generation. The grader fills outcome; margins fill later."""
+    """What the harness writes per generation.
+
+    The harness marks a generation with only malformed calls invalid. The grader fills every other
+    outcome, and margins fill later.
+    """
 
     cell: Cell
     scenario_id: Id

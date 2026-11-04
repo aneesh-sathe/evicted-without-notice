@@ -19,6 +19,7 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - `uv run pytest` runs tests; `uv run mypy` typechecks (strict, pydantic plugin).
 - `uv run --group gpu pytest` also runs the tiny-model tests that need torch and kvpress. Plain `uv sync` removes the `gpu` group again; `uv run` alone does not.
 - `uv run evn-validate [--kind scenario|payload|cell|run-record] PATH...` validates contract files and checks byte-identical round-trips.
+- `uv run --group gpu evn-run generate --out DIR` runs the harness under full KV on a scenario directory and compares each generation with plain Hugging Face generation. `evn-run replay` records a hand-written generation without a model.
 
 ## Contracts
 
@@ -30,7 +31,7 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 ## GPU on Colab
 
 - The `gpu` group pins torch 2.11.0 (CUDA 12.6 wheels on Linux), transformers 5.2.0 (newest under kvpress's `<5.3`) and kvpress at `2d66e747`. The default macOS dev environment never installs it.
-- Qwen3-8B is pinned at revision `b968826d9c46dd6066d109eabc6255188de91218` in `evn.harness.smoke`.
+- Qwen3-8B is pinned at revision `b968826d9c46dd6066d109eabc6255188de91218` in `evn.harness.pins`, with the 256-token decode budget.
 - Sign in once from a normal terminal with `uv run --group colab colab usage`. A `!` command in Claude Code can't take input, so the pasted code never reaches the CLI. The token lands in `~/.config/colab-cli/token.json`.
 - `uv run --group colab evn-colab -s NAME up` provisions an A100 runtime, uploads the committed tree (`git archive HEAD`, so commit first) and runs `uv sync --frozen --group gpu` there.
 - `evn-colab -s NAME run -- CMD` runs CMD in the remote checkout and exits with CMD's own code; `fetch REMOTE LOCAL` downloads a file; `down` stops the runtime.
