@@ -12,11 +12,9 @@ from typing import Any
 
 import torch
 from huggingface_hub.utils import disable_progress_bars
-from kvpress import SnapKVPress
-from transformers import AutoModelForCausalLM, AutoTokenizer, DynamicCache
+from transformers import AutoModelForCausalLM, AutoTokenizer, DynamicCache, pipeline
 from transformers.utils import logging as transformers_logging
 
-from evn.compressors import kvpress_compression_ratio
 from evn.harness.render import RenderedPrompt
 
 
@@ -24,8 +22,6 @@ from evn.harness.render import RenderedPrompt
 class CacheRun:
     """One generation, with the KV cache as it stood after prefill and compression."""
 
-    compressor: str
-    r: float
     cache_tokens: int
     cache_bytes: int
     new_token_ids: list[int]
@@ -70,20 +66,14 @@ def generate(
     context_ids: Any,
     question_ids: Any,
     *,
-    compressor: str,
-    r: float,
+    press: Any,
     max_new_tokens: int,
 ) -> CacheRun:
-    """Prefill the context (compressing it unless full_kv), then decode the question greedily."""
-    if compressor == "full_kv":
-        if r != 1.0:
-            raise ValueError(f"full_kv keeps every entry, so r must be 1.0, not {r}")
-        press = None
-    elif compressor == "snapkv":
-        press = SnapKVPress(compression_ratio=kvpress_compression_ratio(r))
-    else:
-        raise ValueError(f"the harness runs full_kv or snapkv, not {compressor}")
+    """Prefill the context, compressing it when given a press, then decode the question greedily.
 
+    The press runs only during prefill, so it can evict from the whole context, tool result
+    included, while the question stays uncompressed.
+    """
     start = time.perf_counter()
     cache = DynamicCache()
     with torch.inference_mode():
@@ -97,8 +87,6 @@ def generate(
         )
         new_ids, gaps = _greedy(model, cache, question_ids, context_ids.shape[1], max_new_tokens)
     return CacheRun(
-        compressor=compressor,
-        r=r,
         cache_tokens=cache_tokens,
         cache_bytes=cache_bytes,
         new_token_ids=new_ids,
@@ -178,6 +166,14 @@ def same_cache_generate(
     return reference_generate(model, prompt_ids, max_new_tokens, cache=cache)
 
 
+def generate_prompt(
+    model: Any, prompt: RenderedPrompt, *, press: Any, max_new_tokens: int
+) -> CacheRun:
+    context = torch.tensor([prompt.context_ids], device=model.device)
+    question = torch.tensor([prompt.question_ids], device=model.device)
+    return generate(model, context, question, press=press, max_new_tokens=max_new_tokens)
+
+
 def full_kv_with_references(
     model: Any, prompt: RenderedPrompt, max_new_tokens: int
 ) -> tuple[CacheRun, ReferenceRun, ReferenceRun]:
@@ -185,9 +181,7 @@ def full_kv_with_references(
     context = torch.tensor([prompt.context_ids], device=model.device)
     question = torch.tensor([prompt.question_ids], device=model.device)
     whole = torch.cat([context, question], dim=1)
-    run = generate(
-        model, context, question, compressor="full_kv", r=1.0, max_new_tokens=max_new_tokens
-    )
+    run = generate(model, context, question, press=None, max_new_tokens=max_new_tokens)
     same_cache = same_cache_generate(model, context, whole, max_new_tokens)
     return run, same_cache, reference_generate(model, whole, max_new_tokens)
 
@@ -196,3 +190,24 @@ def kv_entries(model: Any, tokens: int) -> int:
     """KV entries for a token count: one per token, layer and KV head."""
     config = model.config
     return tokens * int(config.num_hidden_layers) * int(config.num_key_value_heads)
+
+
+def stock_pipeline_matches(
+    model: Any, tokenizer: Any, context: str, question: str, make: Any, max_new_tokens: int
+) -> tuple[str, str]:
+    """The harness's answer and the stock kvpress pipeline's, on one user message.
+
+    `make` builds a fresh press for each path. Both paths get the tokens the pipeline renders.
+    """
+    stock = pipeline("kv-press-text-generation", model=model, tokenizer=tokenizer)
+    inputs = stock.preprocess(context, [question], "", int(1e10))
+    run = generate(
+        model,
+        inputs["context_ids"].to(model.device),
+        inputs["questions_ids"][0].to(model.device),
+        press=make(),
+        max_new_tokens=max_new_tokens,
+    )
+    harness = tokenizer.decode(run.new_token_ids, skip_special_tokens=True)
+    answer = stock(context, question=question, press=make(), max_new_tokens=max_new_tokens)
+    return harness, answer["answer"]

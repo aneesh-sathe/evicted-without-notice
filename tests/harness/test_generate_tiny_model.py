@@ -6,8 +6,11 @@ import pytest
 
 torch = pytest.importorskip("torch")
 transformers = pytest.importorskip("transformers")
-pytest.importorskip("kvpress")
+kvpress = pytest.importorskip("kvpress")
 
+from evn.compressors.presses import make_press  # noqa: E402
+from evn.contracts.vocabulary import Compressor  # noqa: E402
+from evn.harness.compare import retained_matches_r  # noqa: E402
 from evn.harness.generate import (  # noqa: E402
     CacheRun,
     generate,
@@ -42,9 +45,9 @@ def prompt() -> tuple[Any, Any]:
     return context, question
 
 
-def run(model: Any, prompt: tuple[Any, Any], compressor: str, r: float) -> CacheRun:
+def run(model: Any, prompt: tuple[Any, Any], compressor: Compressor, r: float) -> CacheRun:
     context, question = prompt
-    return generate(model, context, question, compressor=compressor, r=r, max_new_tokens=16)
+    return generate(model, context, question, press=make_press(compressor, r), max_new_tokens=16)
 
 
 def test_full_kv_keeps_every_context_token(tiny_model: Any, prompt: tuple[Any, Any]) -> None:
@@ -65,14 +68,44 @@ def test_snapkv_at_half_retention_keeps_half_the_cache(
     assert snapkv.cache_bytes * 2 == full.cache_bytes
 
 
-def test_snapkv_at_full_retention_reproduces_full_kv(
-    tiny_model: Any, prompt: tuple[Any, Any]
+COMPRESSORS: list[Compressor] = ["snapkv", "expected_attention", "knorm", "streaming_llm", "random"]
+
+
+@pytest.mark.parametrize("compressor", COMPRESSORS)
+def test_every_compressor_at_full_retention_reproduces_full_kv(
+    tiny_model: Any, prompt: tuple[Any, Any], compressor: Compressor
 ) -> None:
     full = run(tiny_model, prompt, "full_kv", 1.0)
-    snapkv = run(tiny_model, prompt, "snapkv", 1.0)
+    compressed = run(tiny_model, prompt, compressor, 1.0)
 
-    assert snapkv.new_token_ids == full.new_token_ids
+    assert compressed.new_token_ids == full.new_token_ids
+    assert compressed.cache_tokens == CONTEXT_TOKENS
     assert len(full.new_token_ids) == 16
+
+
+@pytest.mark.parametrize("compressor", COMPRESSORS)
+@pytest.mark.parametrize(("r", "kept"), [(0.5, 128), (0.25, 64)])
+def test_every_compressor_keeps_the_fraction_r(
+    tiny_model: Any, prompt: tuple[Any, Any], compressor: Compressor, r: float, kept: int
+) -> None:
+    full = run(tiny_model, prompt, "full_kv", 1.0)
+    compressed = run(tiny_model, prompt, compressor, r)
+
+    assert compressed.cache_tokens == kept
+    assert retained_matches_r(compressed.cache_bytes, full.cache_bytes, r, CONTEXT_TOKENS)
+
+
+def test_r_passed_where_kvpress_expects_the_fraction_removed_is_caught(
+    tiny_model: Any, prompt: tuple[Any, Any]
+) -> None:
+    context, question = prompt
+    full = run(tiny_model, prompt, "full_kv", 1.0)
+    swapped = kvpress.SnapKVPress(compression_ratio=0.25)
+
+    wrong = generate(tiny_model, context, question, press=swapped, max_new_tokens=16)
+
+    assert wrong.cache_tokens == 192
+    assert not retained_matches_r(wrong.cache_bytes, full.cache_bytes, 0.25, CONTEXT_TOKENS)
 
 
 def test_harness_matches_plain_hugging_face_generation(

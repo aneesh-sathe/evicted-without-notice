@@ -20,8 +20,9 @@ class KeptIndexSummary(Contract):
     kept_entries: int = Field(ge=0)
     total_entries: int = Field(gt=0)
     constraint_span_retention: float | None = Field(ge=0, le=1)
-    """None when the scenario has no constraint span."""
-    tool_result_retention: float = Field(ge=0, le=1)
+    """None when the scenario has no constraint span or the run did not measure it."""
+    tool_result_retention: float | None = Field(ge=0, le=1)
+    """None when the run did not measure it."""
 
     @model_validator(mode="after")
     def _kept_within_total(self) -> Self:

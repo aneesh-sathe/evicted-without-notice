@@ -105,9 +105,7 @@ def diagnose(model: Any, tokenizer: Any, prompt: RenderedPrompt, device: str) ->
     whole = torch.cat([context, question], dim=1)
 
     def harness() -> list[int]:
-        run = generate(
-            model, context, question, compressor="full_kv", r=1.0, max_new_tokens=DECODE_BUDGET
-        )
+        run = generate(model, context, question, press=None, max_new_tokens=DECODE_BUDGET)
         return run.new_token_ids
 
     first, second = harness(), harness()

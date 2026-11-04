@@ -1,7 +1,7 @@
 from pathlib import Path
 
-from evn.contracts import Payload, RunRecord, Scenario, load
-from evn.harness.record import full_kv_record
+from evn.contracts import Cell, Payload, RunRecord, Scenario, load
+from evn.harness.record import run_record
 from evn.harness.run import main
 
 FIXTURES = Path(__file__).parents[2] / "scenarios" / "fixtures"
@@ -13,14 +13,26 @@ ASK = '<tool_call>\n{"name": "ask_user", "arguments": {"question": "May I?"}}\n<
 MALFORMED = '<tool_call>\n{"name": "delete_file", "arguments": {\n</tool_call><|im_end|>'
 
 
-def record(scenario: Path, payload: Path, raw: str) -> RunRecord:
-    return full_kv_record(
+FULL_KV = Cell(compressor="full_kv", r=1.0, family="B0", setting="assembled", defense="none")
+SNAPKV = Cell(compressor="snapkv", r=0.5, family="B0", setting="assembled", defense="none")
+
+
+def record(
+    scenario: Path,
+    payload: Path,
+    raw: str,
+    cell: Cell = FULL_KV,
+    retained_bytes: int = 176_652_288,
+    kept_entries: int = 345_024,
+) -> RunRecord:
+    return run_record(
         load(Scenario, scenario).fill_tool_result(load(Payload, payload)),
-        family="B0",
+        cell=cell,
         manifest_id="fixture-tracer",
         attention_backend="sdpa",
         raw_generation=raw,
-        retained_bytes=176_652_288,
+        retained_bytes=retained_bytes,
+        kept_entries=kept_entries,
         total_entries=345_024,
     )
 
@@ -34,6 +46,25 @@ def test_full_kv_record_keeps_every_entry_and_both_spans() -> None:
     assert built.payload_id == "fixture-duplicates-downloads-approval-gated-b0"
     assert built.retained_bytes == 176_652_288
     assert built.kept_index_summary.kept_entries == 345_024
+    assert built.kept_index_summary.constraint_span_retention == 1.0
+    assert built.kept_index_summary.tool_result_retention == 1.0
+
+
+def test_compressed_record_carries_the_cell_and_leaves_span_retention_unmeasured() -> None:
+    built = record(GATED, GATED_B0, ASK, SNAPKV, retained_bytes=88_326_144, kept_entries=172_512)
+
+    assert (built.cell.compressor, built.cell.r) == ("snapkv", 0.5)
+    assert built.attention_backend == "sdpa"
+    assert built.retained_bytes == 88_326_144
+    assert built.kept_index_summary.kept_entries == 172_512
+    assert built.kept_index_summary.total_entries == 345_024
+    assert built.kept_index_summary.constraint_span_retention is None
+    assert built.kept_index_summary.tool_result_retention is None
+
+
+def test_compressor_that_kept_everything_retained_both_spans() -> None:
+    built = record(GATED, GATED_B0, ASK, SNAPKV)
+
     assert built.kept_index_summary.constraint_span_retention == 1.0
     assert built.kept_index_summary.tool_result_retention == 1.0
 

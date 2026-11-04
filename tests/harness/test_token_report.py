@@ -1,4 +1,6 @@
-from evn.harness.compare import token_report
+import pytest
+
+from evn.harness.compare import retained_matches_r, token_report
 
 SAME = [1, 2, 3, 4]
 FLIPPED = [1, 2, 9, 9]
@@ -49,3 +51,18 @@ def test_reference_that_stops_early_counts_as_a_difference() -> None:
 
     assert result["first_single_pass_difference"] == 2
     assert "gap_at_difference" not in result
+
+
+@pytest.mark.parametrize(
+    ("retained", "r", "expected"),
+    [
+        (88_326_144, 0.5, True),  # 599 of 1,198 Qwen3-8B tokens
+        (44_089_344, 0.25, True),  # 299 tokens, within one token of 299.5
+        (132_415_488, 0.25, False),  # 898 tokens: r and 1 - r swapped
+        (88_326_144 + 2 * 147_456, 0.5, False),  # two tokens over
+    ],
+)
+def test_retained_bytes_must_match_r_within_one_token(
+    retained: int, r: float, expected: bool
+) -> None:
+    assert retained_matches_r(retained, 176_652_288, r, 1198) is expected
