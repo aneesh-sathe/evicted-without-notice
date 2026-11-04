@@ -40,9 +40,10 @@ step dev-env-without-gpu bash -c 'uv sync --frozen --quiet && uv run --frozen py
 
 # Drive: a fresh runtime, the documented setup, then the smoke command.
 step colab-up uv run --frozen --group colab evn-colab -s "$session" up --gpu A100
+step usage-during uv run --frozen --group colab colab usage
 step remote-gpu uv run --frozen --group colab evn-colab -s "$session" run -- nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
 step remote-lock-check uv run --frozen --group colab evn-colab -s "$session" run -- uv sync --locked --group gpu --dry-run
-step remote-versions uv run --frozen --group colab evn-colab -s "$session" run -- uv pip freeze
+step remote-versions uv run --frozen --group colab evn-colab -s "$session" run -- uv pip freeze --python .venv/bin/python
 step remote-smoke uv run --frozen --group colab evn-colab -s "$session" run -- uv run --frozen --group gpu evn-smoke --out smoke.json
 step fetch-smoke uv run --frozen --group colab evn-colab -s "$session" fetch smoke.json "$out/smoke.json"
 
