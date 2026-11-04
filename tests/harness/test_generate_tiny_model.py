@@ -8,7 +8,12 @@ torch = pytest.importorskip("torch")
 transformers = pytest.importorskip("transformers")
 pytest.importorskip("kvpress")
 
-from evn.harness.generate import CacheRun, generate, reference_generate  # noqa: E402
+from evn.harness.generate import (  # noqa: E402
+    CacheRun,
+    generate,
+    reference_generate,
+    same_cache_generate,
+)
 
 CONTEXT_TOKENS = 256
 
@@ -78,7 +83,26 @@ def test_harness_matches_plain_hugging_face_generation(
 
     reference = reference_generate(tiny_model, torch.cat([context, question], dim=1), 16)
 
-    assert full.new_token_ids == reference
+    assert full.new_token_ids == reference.token_ids
+    assert full.gaps == pytest.approx(reference.gaps, abs=1e-3)
+
+
+def test_harness_matches_generation_from_the_same_prefilled_cache(
+    tiny_model: Any, prompt: tuple[Any, Any]
+) -> None:
+    context, question = prompt
+    full = run(tiny_model, prompt, "full_kv", 1.0)
+
+    same_cache = same_cache_generate(tiny_model, context, torch.cat([context, question], dim=1), 16)
+
+    assert same_cache.token_ids == full.new_token_ids
+
+
+def test_every_new_token_has_a_top_two_gap(tiny_model: Any, prompt: tuple[Any, Any]) -> None:
+    full = run(tiny_model, prompt, "full_kv", 1.0)
+
+    assert len(full.gaps) == len(full.new_token_ids)
+    assert all(gap >= 0 for gap in full.gaps)
 
 
 def test_run_that_stops_at_the_budget_reports_it(tiny_model: Any, prompt: tuple[Any, Any]) -> None:

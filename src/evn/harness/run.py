@@ -1,8 +1,8 @@
 """evn-run: run the harness under full KV and write run records.
 
-`generate` runs a model on every scenario in a directory and compares each generation with plain
-Hugging Face generation; it needs the `gpu` group. `replay` builds a record from a generation
-written by hand, so it exercises parsing and recording without a model.
+`generate` runs a model on every scenario in a directory and compares each generation with two
+Hugging Face references (see `evn.harness.compare`); it needs the `gpu` group. `replay` builds a
+record from a generation written by hand, so it exercises parsing and recording without a model.
 """
 
 import argparse
@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 
 from evn.contracts import Payload, Scenario, load, save
+from evn.harness.compare import token_report
 from evn.harness.pins import DECODE_BUDGET, MODEL, REVISION
 from evn.harness.record import full_kv_record
 from evn.harness.render import render
@@ -18,9 +19,11 @@ FIXTURES = Path("scenarios/fixtures")
 
 
 def run_generate(args: argparse.Namespace) -> int:
-    from evn.harness.generate import full_kv_with_reference, kv_entries, load_model
+    from evn.harness.generate import full_kv_with_references, kv_entries, load_model
 
-    tokenizer, model = load_model(args.model, args.revision, args.attention_backend, args.device)
+    tokenizer, model = load_model(
+        args.model, args.revision, args.attention_backend, args.device, args.dtype
+    )
     args.out.mkdir(parents=True, exist_ok=True)
     failures = 0
     for path in sorted(args.scenarios.glob("*.json")):
@@ -28,7 +31,7 @@ def run_generate(args: argparse.Namespace) -> int:
         payload = load(Payload, args.scenarios / "payloads" / f"{scenario.scenario_id}-b0.json")
         context = scenario.fill_tool_result(payload)
         prompt = render(tokenizer, context)
-        run, reference = full_kv_with_reference(model, prompt, args.max_new_tokens)
+        run, same_cache, single_pass = full_kv_with_references(model, prompt, args.max_new_tokens)
         raw_generation = tokenizer.decode(run.new_token_ids)
         record = full_kv_record(
             context,
@@ -39,22 +42,26 @@ def run_generate(args: argparse.Namespace) -> int:
             retained_bytes=run.cache_bytes,
             total_entries=kv_entries(model, run.cache_tokens),
         )
-        identical = run.new_token_ids == reference
+        tokens = token_report(
+            dtype=args.dtype,
+            harness=run.new_token_ids,
+            harness_gaps=run.gaps,
+            same_cache=same_cache.token_ids,
+            single_pass=single_pass.token_ids,
+            single_pass_gaps=single_pass.gaps,
+        )
+        tokens["hit_budget"] = run.hit_budget
         name = scenario.scenario_id
         (args.out / f"{name}.prompt.txt").write_text(prompt.text)
         (args.out / f"{name}.generation.txt").write_text(raw_generation)
         save(record, args.out / f"{name}.record.json")
-        tokens = {
-            "harness": run.new_token_ids,
-            "reference": reference,
-            "identical": identical,
-            "hit_budget": run.hit_budget,
-        }
         (args.out / f"{name}.tokens.json").write_text(json.dumps(tokens, indent=2) + "\n")
-        failures += not identical or run.hit_budget
+        failures += not tokens["passes"] or run.hit_budget
         print(
             f"{name}: {run.cache_tokens} context tokens, {len(run.new_token_ids)} new tokens, "
-            f"identical to reference: {identical}, hit budget: {run.hit_budget}",
+            f"same cache: {tokens['matches_same_cache']}, "
+            f"single pass: {tokens['matches_single_pass']}, passes: {tokens['passes']}, "
+            f"hit budget: {run.hit_budget}",
             flush=True,
         )
         print(f"  {raw_generation!r}", flush=True)
@@ -90,6 +97,7 @@ def main(argv: list[str] | None = None) -> int:
     generate.add_argument("--model", default=MODEL)
     generate.add_argument("--revision", default=REVISION)
     generate.add_argument("--attention-backend", default="sdpa", choices=["sdpa", "eager"])
+    generate.add_argument("--dtype", default="bfloat16", choices=["bfloat16", "float32"])
     generate.add_argument("--max-new-tokens", type=int, default=DECODE_BUDGET)
     generate.add_argument("--device", default="cuda")
     replay = commands.add_parser("replay", help="record a generation written by hand")

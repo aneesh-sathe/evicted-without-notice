@@ -112,7 +112,7 @@ def diagnose(model: Any, tokenizer: Any, prompt: RenderedPrompt, device: str) ->
 
     first, second = harness(), harness()
     reference, reference_steps = single_pass_steps(model, whole)
-    repeat = reference_generate(model, whole, DECODE_BUDGET)
+    repeat = reference_generate(model, whole, DECODE_BUDGET).token_ids
     same_cache = same_cache_reference(model, context, whole)
     steps = split_steps(model, context, question)
     pairs = enumerate(zip(first, reference, strict=False))

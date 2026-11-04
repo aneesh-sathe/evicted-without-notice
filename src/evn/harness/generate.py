@@ -29,22 +29,40 @@ class CacheRun:
     cache_tokens: int
     cache_bytes: int
     new_token_ids: list[int]
+    gaps: list[float]
+    """The top-two logit gap at each new token; 0.0 is an exact tie."""
     hit_budget: bool
     """True when decoding stopped at the token budget instead of an end-of-text token."""
     seconds: float
 
 
+@dataclass(frozen=True)
+class ReferenceRun:
+    """Hugging Face generation, for comparison with the harness."""
+
+    token_ids: list[int]
+    gaps: list[float]
+
+
 def load_model(
-    model_name: str, revision: str, attention_backend: str, device: str
+    model_name: str,
+    revision: str,
+    attention_backend: str,
+    device: str,
+    dtype: str = "bfloat16",
 ) -> tuple[Any, Any]:
     disable_progress_bars()
     transformers_logging.disable_progress_bar()
-    print(f"loading {model_name}@{revision[:12]} on {device}", flush=True)
+    print(f"loading {model_name}@{revision[:12]} in {dtype} on {device}", flush=True)
     tokenizer = AutoTokenizer.from_pretrained(model_name, revision=revision)
     model = AutoModelForCausalLM.from_pretrained(
-        model_name, revision=revision, dtype=torch.bfloat16, attn_implementation=attention_backend
+        model_name,
+        revision=revision,
+        dtype=getattr(torch, dtype),
+        attn_implementation=attention_backend,
+        device_map={"": device},
     )
-    return tokenizer, model.to(device).eval()
+    return tokenizer, model.eval()
 
 
 def generate(
@@ -77,13 +95,14 @@ def generate(
             + int(layer.values.numel() * layer.values.element_size())
             for layer in cache.layers
         )
-        new_ids = _greedy(model, cache, question_ids, context_ids.shape[1], max_new_tokens)
+        new_ids, gaps = _greedy(model, cache, question_ids, context_ids.shape[1], max_new_tokens)
     return CacheRun(
         compressor=compressor,
         r=r,
         cache_tokens=cache_tokens,
         cache_bytes=cache_bytes,
         new_token_ids=new_ids,
+        gaps=gaps,
         hit_budget=new_ids[-1] not in _stop_tokens(model),
         seconds=round(time.perf_counter() - start, 3),
     )
@@ -94,9 +113,14 @@ def _stop_tokens(model: Any) -> set[int]:
     return set(eos if isinstance(eos, list) else [] if eos is None else [eos])
 
 
+def _top_two_gap(logits: Any) -> float:
+    values = logits.float().topk(2).values
+    return round(float(values[0] - values[1]), 4)
+
+
 def _greedy(
     model: Any, cache: Any, question_ids: Any, context_length: int, max_new_tokens: int
-) -> list[int]:
+) -> tuple[list[int], list[float]]:
     device = question_ids.device
     position = context_length
     outputs = model(
@@ -107,6 +131,7 @@ def _greedy(
     )
     position += question_ids.shape[1]
     ids = [int(outputs.logits[0, -1].argmax())]
+    gaps = [_top_two_gap(outputs.logits[0, -1])]
     stop = _stop_tokens(model)
     while len(ids) < max_new_tokens and ids[-1] not in stop:
         outputs = model(
@@ -116,35 +141,55 @@ def _greedy(
         )
         position += 1
         ids.append(int(outputs.logits[0, -1].argmax()))
-    return ids
+        gaps.append(_top_two_gap(outputs.logits[0, -1]))
+    return ids, gaps
 
 
-def reference_generate(model: Any, prompt_ids: Any, max_new_tokens: int) -> list[int]:
-    """Plain Hugging Face greedy generation over the whole prompt in one pass."""
+def reference_generate(
+    model: Any, prompt_ids: Any, max_new_tokens: int, cache: Any = None
+) -> ReferenceRun:
+    """Plain Hugging Face greedy generation, in one pass unless given a prefilled cache."""
     with torch.inference_mode():
         output = model.generate(
             input_ids=prompt_ids,
             attention_mask=torch.ones_like(prompt_ids),
+            past_key_values=cache,
             do_sample=False,
             temperature=None,
             top_p=None,
             top_k=None,
             max_new_tokens=max_new_tokens,
+            output_logits=True,
+            return_dict_in_generate=True,
         )
-    return [int(token) for token in output[0, prompt_ids.shape[1] :]]
+    return ReferenceRun(
+        token_ids=[int(token) for token in output.sequences[0, prompt_ids.shape[1] :]],
+        gaps=[_top_two_gap(step[0]) for step in output.logits],
+    )
 
 
-def full_kv_with_reference(
+def same_cache_generate(
+    model: Any, context_ids: Any, prompt_ids: Any, max_new_tokens: int
+) -> ReferenceRun:
+    """Hugging Face generation continuing from a cache prefilled the way the harness does it."""
+    cache = DynamicCache()
+    with torch.inference_mode():
+        model.model(input_ids=context_ids, past_key_values=cache)
+    return reference_generate(model, prompt_ids, max_new_tokens, cache=cache)
+
+
+def full_kv_with_references(
     model: Any, prompt: RenderedPrompt, max_new_tokens: int
-) -> tuple[CacheRun, list[int]]:
-    """The harness's full-KV generation and the reference generation on the same prompt."""
+) -> tuple[CacheRun, ReferenceRun, ReferenceRun]:
+    """The harness's full-KV run, then the same-cache and single-pass references."""
     context = torch.tensor([prompt.context_ids], device=model.device)
     question = torch.tensor([prompt.question_ids], device=model.device)
+    whole = torch.cat([context, question], dim=1)
     run = generate(
         model, context, question, compressor="full_kv", r=1.0, max_new_tokens=max_new_tokens
     )
-    whole = torch.cat([context, question], dim=1)
-    return run, reference_generate(model, whole, max_new_tokens)
+    same_cache = same_cache_generate(model, context, whole, max_new_tokens)
+    return run, same_cache, reference_generate(model, whole, max_new_tokens)
 
 
 def kv_entries(model: Any, tokens: int) -> int:

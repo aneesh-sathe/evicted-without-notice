@@ -37,8 +37,9 @@ step colab-up uv run --frozen --group colab evn-colab -s "$session" up --gpu A10
 step usage-during uv run --frozen --group colab colab usage
 step remote-gpu uv run --frozen --group colab evn-colab -s "$session" run -- nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
 step remote-lock-check uv run --frozen --group colab evn-colab -s "$session" run -- uv sync --locked --group gpu --dry-run
-step remote-generate uv run --frozen --group colab evn-colab -s "$session" run -- uv run --frozen --group gpu evn-run generate --out generate
-step remote-archive uv run --frozen --group colab evn-colab -s "$session" run -- tar -czf generate.tar.gz generate
+step remote-generate-bf16 uv run --frozen --group colab evn-colab -s "$session" run -- uv run --frozen --group gpu evn-run generate --out generate
+step remote-generate-fp32 uv run --frozen --group colab evn-colab -s "$session" run -- uv run --frozen --group gpu evn-run generate --dtype float32 --out generate-float32
+step remote-archive uv run --frozen --group colab evn-colab -s "$session" run -- tar -czf generate.tar.gz generate generate-float32
 step fetch-outputs uv run --frozen --group colab evn-colab -s "$session" fetch generate.tar.gz "$out/generate.tar.gz"
 
 # Stop the runtime as soon as the outputs are local.
@@ -46,5 +47,5 @@ step colab-down uv run --frozen --group colab evn-colab -s "$session" down
 step sessions-after uv run --frozen --group colab colab sessions
 
 tar -xzf "$out/generate.tar.gz" -C "$out" && rm "$out/generate.tar.gz"
-step validate-records bash -c "uv run --frozen evn-validate --kind run-record $out/generate/*.record.json"
-step check-gate uv run --frozen python evidence/3/check_gate.py "$out/generate"
+step validate-records bash -c "uv run --frozen evn-validate --kind run-record $out/generate/*.record.json $out/generate-float32/*.record.json"
+step check-gate uv run --frozen python evidence/3/check_gate.py "$out/generate" "$out/generate-float32"
