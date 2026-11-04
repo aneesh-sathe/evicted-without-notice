@@ -115,7 +115,8 @@ def diagnose(model: Any, tokenizer: Any, prompt: RenderedPrompt, device: str) ->
     repeat = reference_generate(model, whole, DECODE_BUDGET)
     same_cache = same_cache_reference(model, context, whole)
     steps = split_steps(model, context, question)
-    split_at = next((i for i, (a, b) in enumerate(zip(first, reference)) if a != b), None)
+    pairs = enumerate(zip(first, reference, strict=False))
+    split_at = next((i for i, (a, b) in pairs if a != b), None)
     report: dict[str, Any] = {
         "harness_repeats": first == second,
         "reference_repeats": reference == repeat,

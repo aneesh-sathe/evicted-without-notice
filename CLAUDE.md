@@ -44,6 +44,13 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - Colab assigned an A100-SXM4-40GB on every run so far.
 - On Colab, `uv pip freeze` reads the system Python unless given `--python .venv/bin/python`.
 
+## Harness pitfalls
+
+Measured on Qwen3-8B on 2026-11-04 (`evidence/3/`).
+
+- bf16 logits can tie exactly, and `argmax` then takes the lower token id. Prefilling the context and the question separately rounds differently from one pass, so a near-tie can flip against single-pass generation. In float32 the two paths agree.
+- Compare the harness in bf16 only against generation from the same prefilled cache. Every cell uses the harness path, so paired comparisons stay consistent.
+
 ## kvpress pitfalls
 
 From source reading on 2026-10-28, not yet confirmed by runs; re-check in week-1 parity tests.
