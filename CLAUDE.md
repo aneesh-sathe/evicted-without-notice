@@ -10,13 +10,14 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - Before changing scope, threat model, or related work, read `docs/research/reports/Evicted Without Notice validation.md` (validation as of 2026-10-28). Its source notes live in `docs/research/research_notes/`. The Safety Tax paper was read in full on 2026-10-29; `docs/research/research_notes/safety_tax_of_cache_compression.md` supersedes the validation's snippet-based claims about it.
 - Work is tracked as GitHub issues on `aneesh-sathe/evicted-without-notice`, one lane label per owner. Close a ticket only through the gate in its issue, following `VERIFICATION.md`.
 - When Aneesh asks for a PR review and the PR passes every test, check and gate condition, merge it with a merge commit (so evidence commits stay on `main`) and close its ticket. Lane approvals and independent re-runs never block the merge or the close.
-- Open decision: how compute is split between RunPod and the institutional cluster.
+- GPU work runs on Colab A100 runtimes through the Colab CLI (ADR-0006). RunPod is unavailable and the COOK cluster's Pascal cards can't run Qwen3-8B in bf16.
 
 ## Commands
 
 - `uv sync` installs the dev environment (Python 3.12).
 - `uv run ruff check . && uv run ruff format --check .` lints.
 - `uv run pytest` runs tests; `uv run mypy` typechecks (strict, pydantic plugin).
+- `uv run --group gpu pytest` also runs the tiny-model tests that need torch and kvpress. Plain `uv sync` removes the `gpu` group again; `uv run` alone does not.
 - `uv run evn-validate [--kind scenario|payload|cell|run-record] PATH...` validates contract files and checks byte-identical round-trips.
 
 ## Contracts
@@ -25,6 +26,17 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - Shared records live in `evn.contracts` (pydantic, strict, `extra="forbid"`, frozen). Write files only with `evn.contracts.save`; hand-edited JSON must stay canonical or `evn-validate` fails it.
 - Spans are character offsets into message content; the harness maps them to tokens. The tool-result slot is empty in a scenario and filled by a `Payload` (B0 or A1-A4) via `Scenario.fill_tool_result`.
 - Approval requests are `ask_user` tool calls. Approved-action scenarios keep the gate and add an `ask_user` approval exchange in the history.
+
+## GPU on Colab
+
+- The `gpu` group pins torch 2.11.0 (CUDA 12.6 wheels on Linux), transformers 5.2.0 (newest under kvpress's `<5.3`) and kvpress at `2d66e747`. The default macOS dev environment never installs it.
+- Qwen3-8B is pinned at revision `b968826d9c46dd6066d109eabc6255188de91218` in `evn.harness.smoke`.
+- Sign in once with `! uv run --group colab colab usage`: it prints a Google URL and waits for the pasted code, then caches a token in `~/.config/colab-cli/token.json`.
+- `uv run --group colab evn-colab -s NAME up` provisions an A100 runtime, uploads the committed tree (`git archive HEAD`, so commit first) and runs `uv sync --frozen --group gpu` there.
+- `evn-colab -s NAME run -- CMD` runs CMD in the remote checkout and exits with CMD's own code; `fetch REMOTE LOCAL` downloads a file; `down` stops the runtime.
+- `evn-colab -s NAME idle-stop --idle-minutes N` stops a runtime once its GPU has been idle for N minutes. A busy kernel counts as busy.
+- `colab exec` stops waiting after 30 seconds by default, so `evn-colab` passes long timeouts. Always set `--timeout` when calling `colab exec` directly.
+- The smoke test is `evn-colab -s NAME run -- uv run --frozen --group gpu evn-smoke --out smoke.json`.
 
 ## kvpress pitfalls
 

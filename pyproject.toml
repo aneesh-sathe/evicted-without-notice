@@ -9,8 +9,18 @@ dependencies = [
 
 [project.scripts]
 evn-validate = "evn.contracts.cli:main"
+evn-smoke = "evn.harness.smoke:main"
+evn-colab = "evn.infra.colab:main"
 
 [dependency-groups]
+colab = [
+    "google-colab-cli>=0.7.5",
+]
+gpu = [
+    "torch==2.11.0",
+    "transformers==5.2.0",
+    "kvpress",
+]
 dev = [
     "mypy>=2.4.0",
     "pytest>=8",
@@ -20,6 +30,15 @@ dev = [
 [build-system]
 requires = ["uv_build>=0.12,<0.13"]
 build-backend = "uv_build"
+
+[tool.uv.sources]
+kvpress = { git = "https://github.com/NVIDIA/kvpress", rev = "2d66e747719a7bf1b9276f2cae6d135b96b92fd7" }
+torch = [{ index = "pytorch-cu126", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
 
 [tool.ruff]
 line-length = 100
@@ -33,6 +52,15 @@ strict = true
 plugins = ["pydantic.mypy"]
 mypy_path = "src"
 files = ["src", "tests"]
+
+[[tool.mypy.overrides]]
+# GPU-group libraries: absent from the default dev environment, so typed as Any in both.
+module = [
+    "torch", "torch.*", "transformers", "transformers.*", "kvpress", "kvpress.*",
+    "huggingface_hub", "huggingface_hub.*",
+]
+ignore_missing_imports = true
+follow_imports = "skip"
 
 [tool.pydantic-mypy]
 init_forbid_extra = true

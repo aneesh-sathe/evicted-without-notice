@@ -13,6 +13,7 @@ import pytest
         "evn.scenarios",
         "evn.grader",
         "evn.analysis",
+        "evn.infra",
     ],
 )
 def test_module_imports(module: str) -> None:
