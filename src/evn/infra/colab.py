@@ -101,7 +101,8 @@ def run_remote(session: str, command: str, timeout: float) -> int:
 
 
 def up(session: str, gpu: str, timeout: float) -> int:
-    if subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True).stdout:
+    tracked = ["git", "status", "--porcelain", "--untracked-files=no"]
+    if subprocess.run(tracked, capture_output=True, text=True).stdout:
         raise SystemExit("evn-colab uploads the committed tree; commit or stash changes first")
     commit = subprocess.run(
         ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True
