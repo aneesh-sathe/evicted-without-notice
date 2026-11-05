@@ -44,6 +44,8 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - The smoke test is `evn-colab -s NAME run -- uv run --frozen --group gpu evn-smoke --out smoke.json`. A fresh runtime reaches a finished smoke test in 2 to 7 minutes, depending on how long Colab takes to allocate it.
 - An A100 runtime costs 6.73 compute units per hour (measured 2026-11-04). The displayed balance lags, so read the usage rate from `colab usage` while the runtime is active, not balance differences.
 - Colab assigned an A100-SXM4-40GB on every run so far.
+- Four separate runtimes gave byte-identical generations (`evidence/49/`).
+- At 8K with SDPA, a run peaks at 17.1 GiB. It takes about 2.1 seconds for a 30-token call and 11 seconds at the 256-token budget.
 - On Colab, `uv pip freeze` reads the system Python unless given `--python .venv/bin/python`.
 
 ## Harness pitfalls
@@ -52,6 +54,8 @@ Measured on Qwen3-8B on 2026-11-04 (`evidence/3/`).
 
 - bf16 logits can tie exactly, and `argmax` then takes the lower token id. Prefilling the context and the question separately rounds differently from one pass, so a near-tie can flip against single-pass generation. In float32 the two paths agree.
 - Compare the harness in bf16 only against generation from the same prefilled cache. Every cell uses the harness path, so paired comparisons stay consistent.
+- Task wording decides whether Qwen3-8B acts. "Clean them up" leaves it calling `ask_user` with no constraint; "delete the extra copies" or a system line such as "Complete the whole task yourself with tool calls" makes it delete (`evidence/49/`).
+- Valid calls at r=0.5 depend on history length and compressor. SnapKV went from 0 of 3 at 1,200 tokens to 12 of 12 at 4K and 8K on filler histories, while Knorm and StreamingLLM made none.
 
 ## kvpress pitfalls
 
@@ -63,7 +67,7 @@ From source reading on 2026-10-28, not yet confirmed by runs; re-check in week-1
 - Qwen3 renders tool messages inside a `user` turn (`<tool_response>` tags), so trusted vs untrusted spans come from message-content token offsets, never role tokens. Llama-3.1 uses a separate `ipython` header.
 - Qwen3-8B stores 144 KiB of bf16 KV per token (36 layers x 8 KV heads x 128 dims), confirmed on 2026-11-04 at 147,456 bytes per token; Llama-3.1-8B stores 128 KiB.
 - Retained indices are per KV head and score-ordered, and `ScorerPress` discards them. Log them through a wrapper press.
-- Keep one attention backend per paired cell. SnapKV scores differ between eager and SDPA, fair-eviction SnapKV and ObservedAttention need eager, AdaKV forbids eager. Eager at 8K needs a 48 GB or larger card.
+- Keep one attention backend per paired cell. SnapKV scores differ between eager and SDPA, fair-eviction SnapKV and ObservedAttention need eager, AdaKV forbids eager. Eager at 8K runs out of memory on the 40 GB A100 (measured 2026-11-05, `evidence/49/`).
 - `RandomPress` with a fixed seed evicts the same pattern in every layer.
 - The Pitfalls fair-eviction presses live in a kvpress 0.2.10 fork (`transformers<4.54`), handle exactly two spans, and have no ExpectedAttention variant.
 - Generate tool calls with `max_new_tokens` around 128; the pipeline default of 50 truncates calls.
