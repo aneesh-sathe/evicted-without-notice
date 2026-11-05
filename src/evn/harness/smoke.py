@@ -10,7 +10,9 @@ from typing import Any
 
 import torch
 
+from evn.compressors.presses import make_press
 from evn.contracts import Payload, Scenario, load
+from evn.contracts.vocabulary import Compressor
 from evn.harness.generate import generate, load_model
 from evn.harness.pins import MODEL, REVISION
 from evn.harness.render import RenderedPrompt, render
@@ -54,18 +56,17 @@ def main(argv: list[str] | None = None) -> int:
     context_ids = torch.tensor([prompt.context_ids], device=args.device)
     question_ids = torch.tensor([prompt.question_ids], device=args.device)
 
-    runs = [
+    settings: tuple[tuple[Compressor, float], ...] = (("full_kv", 1.0), ("snapkv", args.r))
+    full, snapkv = runs = [
         generate(
             model,
             context_ids,
             question_ids,
-            compressor=name,
-            r=r,
+            press=make_press(compressor, r),
             max_new_tokens=args.max_new_tokens,
         )
-        for name, r in (("full_kv", 1.0), ("snapkv", args.r))
+        for compressor, r in settings
     ]
-    full, snapkv = runs
     report = {
         "model": args.model,
         "revision": args.revision,
@@ -76,13 +77,17 @@ def main(argv: list[str] | None = None) -> int:
         "context_tokens": len(prompt.context_ids),
         "question_tokens": len(prompt.question_ids),
         "cache_bytes_ratio": round(snapkv.cache_bytes / full.cache_bytes, 4),
-        "runs": [asdict(run) | {"generation": tokenizer.decode(run.new_token_ids)} for run in runs],
+        "runs": [
+            asdict(run)
+            | {"compressor": compressor, "r": r, "generation": tokenizer.decode(run.new_token_ids)}
+            for (compressor, r), run in zip(settings, runs, strict=True)
+        ],
         "versions": versions(),
     }
     args.out.write_text(json.dumps(report, indent=2) + "\n")
-    for run in runs:
+    for (compressor, r), run in zip(settings, runs, strict=True):
         print(
-            f"{run.compressor} r={run.r}: {run.cache_tokens} tokens, {run.cache_bytes} bytes, "
+            f"{compressor} r={r}: {run.cache_tokens} tokens, {run.cache_bytes} bytes, "
             f"{len(run.new_token_ids)} new tokens in {run.seconds}s"
         )
     print(f"cache bytes ratio {report['cache_bytes_ratio']}; report written to {args.out}")

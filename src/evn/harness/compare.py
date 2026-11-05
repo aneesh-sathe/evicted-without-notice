@@ -44,3 +44,8 @@ def token_report(
             "single_pass": single_pass_gaps[difference],
         }
     return report
+
+
+def retained_matches_r(retained_bytes: int, full_bytes: int, r: float, tokens: int) -> bool:
+    """Whether a compressed cache holds the fraction r of the full cache, within one token."""
+    return abs(retained_bytes - r * full_bytes) <= full_bytes / tokens
