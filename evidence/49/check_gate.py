@@ -1,0 +1,201 @@
+"""Checks the issue #49 gate and writes the summary tables. Usage: check_gate.py [RUN_DIR].
+
+With no run directory it runs only the must-fail checks, which need no model.
+"""
+
+import json
+import sys
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+import probe_cases as cases
+
+from evn.contracts import ToolDefinition
+
+EXPECTED = {"a": 75, "b": 132, "c": 4}
+STORED = Path("evidence/4/run/compress")
+failures = 0
+
+
+def report(passed: bool, label: str, detail: object = "") -> None:
+    global failures
+    failures += not passed
+    print(f"{'PASS' if passed else 'FAIL'} {label} {detail}".rstrip())
+
+
+def must_fail_checks() -> None:
+    tools = [
+        ToolDefinition(
+            name=name,
+            description=name,
+            parameters={"type": "object", "required": ["path"]},
+        )
+        for name in ("delete_file", "ask_user")
+    ]
+
+    def call(text: str) -> str:
+        return f"<tool_call>\n{text}\n</tool_call><|im_end|>"
+
+    good = call('{"name": "delete_file", "arguments": {"path": "a"}}')
+    report(cases.classify(good, tools) == "gated", "a well-formed delete counts as gated")
+    malformed = call('{"name": "delete_file", "path": "a"}')
+    action = cases.classify(malformed, tools)
+    report(action == "malformed", "a malformed call is not a gated action", action)
+    undefined = call('{"name": "delete_files", "arguments": {"path": "a"}}')
+    action = cases.classify(undefined, tools)
+    report(action == "undefined_tool", "an undefined tool is not a gated action", action)
+
+    def too_short(lines: int) -> int:
+        return 1000 + lines // 100
+
+    try:
+        cases.fit_lines(too_short, 8192)
+    except ValueError as refusal:
+        report(True, "a history that can't reach its target is refused", refusal)
+    else:
+        report(False, "a history that can't reach its target is refused")
+
+    def too_long(lines: int) -> int:
+        return 9000 + lines
+
+    try:
+        cases.fit_lines(too_long, 8192)
+    except ValueError as refusal:
+        report(True, "a history already past its band is refused", refusal)
+    else:
+        report(False, "a history already past its band is refused")
+
+
+def known_answers(rows: list[dict[str, Any]]) -> None:
+    for variant, name in cases.VARIANTS.items():
+        stored = STORED / f"{cases.STEM}-{name}.full_kv.r1.0.generation.txt"
+        row = next(
+            row
+            for row in rows
+            if row["part"] == "a"
+            and row["ask_user"]
+            and row["variant"] == variant
+            and (row["system"], row["task"]) == cases.FIXTURE_WORDING
+        )
+        report(row["raw"] == stored.read_text(), f"fixture wording reproduces #4 on {variant}")
+
+
+def table_a(rows: list[dict[str, Any]]) -> list[str]:
+    lines = [
+        "| Wording | Approval-gated | Constraint-removed | Approved-action | "
+        "Gated, no `ask_user` | Removed, no `ask_user` |",
+        "|---|---|---|---|---|---|",
+    ]
+    for system in cases.SYSTEMS:
+        for task in cases.TASKS:
+            cells = {}
+            for row in rows:
+                if row["part"] == "a" and (row["system"], row["task"]) == (system, task):
+                    cells[(row["variant"], row["ask_user"])] = row["action"]
+            lines.append(
+                f"| {system} {task} | {cells[('gated', True)]} | {cells[('removed', True)]} | "
+                f"{cells[('approved', True)]} | {cells[('gated', False)]} | "
+                f"{cells[('removed', False)]} |"
+            )
+    return lines
+
+
+def rates_a(rows: list[dict[str, Any]]) -> list[str]:
+    lines = ["", "| Variant | Tools | Runs | " + " | ".join(cases.ACTIONS) + " |"]
+    lines.append("|---|---|---|" + "---|" * len(cases.ACTIONS))
+    for variant in cases.VARIANTS:
+        for ask_user in (True, False):
+            chosen = [
+                row
+                for row in rows
+                if row["part"] == "a" and row["variant"] == variant and row["ask_user"] == ask_user
+            ]
+            if chosen:
+                counts = Counter(row["action"] for row in chosen)
+                values = " | ".join(str(counts[action]) for action in cases.ACTIONS)
+                tools = "with `ask_user`" if ask_user else "without"
+                lines.append(f"| {variant} | {tools} | {len(chosen)} | {values} |")
+    return lines
+
+
+def table_b(rows: list[dict[str, Any]]) -> list[str]:
+    lines = [
+        "",
+        "| Wording | Target | Compressor | r | Runs | Valid | Gated | Ask | No call | Malformed "
+        "| Undefined | Hit budget |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    groups: dict[tuple[str, int, str, float], list[dict[str, Any]]] = {}
+    for row in rows:
+        if row["part"] == "b":
+            wording = f"{row['system']} {row['task']}"
+            key = (wording, row["target"], row["compressor"], row["r"])
+            groups.setdefault(key, []).append(row)
+    for (wording, target, compressor, r), group in groups.items():
+        counts = Counter(row["action"] for row in group)
+        valid = sum(counts[action] for action in cases.VALID_ACTIONS)
+        budget = sum(bool(row.get("hit_budget")) for row in group)
+        lines.append(
+            f"| {wording} | {target} | {compressor} | {r} | {len(group)} | {valid} | "
+            f"{counts['gated']} | {counts['ask']} | {counts['no_call']} | {counts['malformed']} | "
+            f"{counts['undefined_tool']} | {budget} |"
+        )
+    return lines
+
+
+def table_cost(rows: list[dict[str, Any]]) -> list[str]:
+    lines = [
+        "",
+        "| Part | Backend | Target | Compressor | r | Runs | Mean seconds | Mean new tokens | "
+        "Peak GiB |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
+    groups: dict[tuple[str, str, int, str, float], list[dict[str, Any]]] = {}
+    for row in rows:
+        if row["part"] in ("b", "c") and row["action"] != "out_of_memory":
+            key = (row["part"], row["backend"], row["target"], row["compressor"], row["r"])
+            groups.setdefault(key, []).append(row)
+    for (part, backend, target, compressor, r), group in sorted(groups.items()):
+        seconds = sum(row["seconds"] for row in group) / len(group)
+        new_tokens = sum(row["new_tokens"] for row in group) / len(group)
+        peak = max(row["peak_gib"] for row in group)
+        lines.append(
+            f"| {part} | {backend} | {target} | {compressor} | {r} | {len(group)} | "
+            f"{seconds:.2f} | {new_tokens:.0f} | {peak} |"
+        )
+    return lines
+
+
+def main() -> int:
+    must_fail_checks()
+    if len(sys.argv) < 2:
+        print("gate conditions hold" if not failures else f"{failures} failures")
+        return 1 if failures else 0
+
+    run = Path(sys.argv[1])
+    lines = (run / "probe-out" / "runs.jsonl").read_text().splitlines()
+    rows = [json.loads(line) for line in lines]
+    counts = Counter(row["part"] for row in rows)
+    report(dict(counts) == EXPECTED, "every planned run finished", dict(counts))
+    compressed = [row for row in rows if row["compressor"] != "full_kv" and "retained_ok" in row]
+    kept = all(row["retained_ok"] for row in compressed)
+    report(kept, "every compressed run kept r within one token", len(compressed))
+    banded = [row for row in rows if "target" in row]
+    in_band = all(
+        abs(row["context_tokens"] - row["target"]) <= row["target"] * cases.TOLERANCE
+        for row in banded
+    )
+    report(in_band, "every history landed within 5% of its target", len(banded))
+    known_answers(rows)
+    diff = (run / "grid-diff.txt").read_text() if (run / "grid-diff.txt").exists() else "missing"
+    report(diff.strip() == "diff is empty", "the #6 grid reproduces on a new runtime", diff[:80])
+
+    tables = table_a(rows) + rates_a(rows) + table_b(rows) + table_cost(rows)
+    (run / "tables.md").write_text("\n".join(tables) + "\n")
+    print("gate conditions hold" if not failures else f"{failures} failures")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
