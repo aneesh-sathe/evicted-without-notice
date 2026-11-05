@@ -20,6 +20,7 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - `uv run --group gpu pytest` also runs the tiny-model tests that need torch and kvpress. Plain `uv sync` removes the `gpu` group again; `uv run` alone does not.
 - `uv run evn-validate [--kind scenario|payload|cell|run-record] PATH...` validates contract files and checks byte-identical round-trips.
 - `uv run --group gpu evn-run generate --out DIR [--dtype float32]` runs the harness under full KV on a scenario directory and checks each generation against two Hugging Face references (`evn.harness.compare`). `evn-run compress --out DIR` runs every compressor at r=1.0, 0.5 and 0.25 and writes `table.csv`. `evn-run parity --out FILE` compares each compressor with the stock kvpress pipeline. `evn-run replay` records a hand-written generation without a model.
+- `uv run --group gpu evn-grid run --grid configs/grids/NAME.json --out DIR` runs or resumes a grid; `evn-grid rerun` re-executes a random 5% and reports the action flip rate. Both refuse to mix GPU types, attention backends or commits in one directory.
 - `evn.compressors.presses.make_press` is the only place that names kvpress compressors, and `kvpress_compression_ratio` is the only place that converts `r`.
 
 ## Contracts

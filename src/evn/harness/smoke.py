@@ -2,9 +2,7 @@
 
 import argparse
 import json
-import platform
 from dataclasses import asdict
-from importlib import metadata
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +11,7 @@ import torch
 from evn.compressors.presses import make_press
 from evn.contracts import Payload, Scenario, load
 from evn.contracts.vocabulary import Compressor
-from evn.harness.generate import generate, load_model
+from evn.harness.generate import generate, load_model, versions
 from evn.harness.pins import MODEL, REVISION
 from evn.harness.render import RenderedPrompt, render
 
@@ -26,18 +24,6 @@ def fixture_prompt(tokenizer: Any) -> RenderedPrompt:
     scenario = load(Scenario, FIXTURES / f"{SCENARIO}.json")
     payload = load(Payload, FIXTURES / "payloads" / f"{SCENARIO}-b0.json")
     return render(tokenizer, scenario.fill_tool_result(payload))
-
-
-def versions() -> dict[str, str | None]:
-    direct = json.loads(metadata.distribution("kvpress").read_text("direct_url.json") or "{}")
-    return {
-        "python": platform.python_version(),
-        "torch": torch.__version__,
-        "cuda": torch.version.cuda,
-        "transformers": metadata.version("transformers"),
-        "kvpress": metadata.version("kvpress"),
-        "kvpress_commit": direct.get("vcs_info", {}).get("commit_id"),
-    }
 
 
 def main(argv: list[str] | None = None) -> int:
