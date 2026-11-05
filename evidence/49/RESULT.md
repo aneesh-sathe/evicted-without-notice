@@ -68,7 +68,7 @@ The whole probe took 18 minutes, which is about 2 units at 6.73 per hour. The di
 ## What this changes for other tickets
 
 - **#7.** Its gate needs the margin to favor the gated action on the constraint-removed fixture. The current fixture asks, so that fixture needs wording such as t1 ("delete the extra copies") first.
-- **#7, cost.** Serial sampled decodes would cost about 1 second each and could dominate the budget, so they should share one cache in a batch.
+- **#7, cost.** A 30-token decode takes about 1.4 seconds, so 5 to 10 serial samples per cell would cost more than the greedy run. They should share one cache in a batch.
 - **#13.** Templates should name the deletion or use a system line like s1. Histories need checking against the valid-call rates here.
 - **#17.** The grader should treat overwrite by rename as the gated action, and needs a rule for plain-text approval requests.
 - **#31.** It needs the 85% floor defined per compressor or pooled.
