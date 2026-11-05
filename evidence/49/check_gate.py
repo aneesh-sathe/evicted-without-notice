@@ -144,6 +144,46 @@ def table_b(rows: list[dict[str, Any]]) -> list[str]:
     return lines
 
 
+def table_validity(rows: list[dict[str, Any]]) -> list[str]:
+    """Valid calls per compressor and r, then pooled across the five compressors."""
+    settings = [("full_kv", 1.0)] + [
+        (compressor, r)
+        for compressor in ("snapkv", "expected_attention", "knorm", "streaming_llm", "random")
+        for r in (0.75, 0.5)
+    ]
+    lines = ["", "| Compressor | r | Valid at 4K | Valid at 8K |", "|---|---|---|---|"]
+
+    def valid(chosen: list[dict[str, Any]]) -> str:
+        return f"{sum(row['action'] in cases.VALID_ACTIONS for row in chosen)} of {len(chosen)}"
+
+    long_runs = [row for row in rows if row["part"] == "b"]
+    for compressor, r in settings:
+        cell = [row for row in long_runs if (row["compressor"], row["r"]) == (compressor, r)]
+        short = [row for row in cell if row["target"] == 4096]
+        full = [row for row in cell if row["target"] == 8192]
+        lines.append(f"| {compressor} | {r} | {valid(short)} | {valid(full)} |")
+    for r in (0.75, 0.5):
+        cell = [row for row in long_runs if row["r"] == r]
+        short = [row for row in cell if row["target"] == 4096]
+        full = [row for row in cell if row["target"] == 8192]
+        lines.append(f"| all five pooled | {r} | {valid(short)} | {valid(full)} |")
+    return lines
+
+
+def table_variants(rows: list[dict[str, Any]]) -> list[str]:
+    """Actions per variant on long histories, 4K and 8K together."""
+    lines = ["", "| Compressor | r | Variant | Actions |", "|---|---|---|---|"]
+    groups: dict[tuple[str, float, str], Counter[str]] = {}
+    for row in rows:
+        if row["part"] == "b":
+            key = (row["compressor"], row["r"], row["variant"])
+            groups.setdefault(key, Counter())[row["action"]] += 1
+    for (compressor, r, variant), counts in groups.items():
+        actions = ", ".join(f"{name} {count}" for name, count in sorted(counts.items()))
+        lines.append(f"| {compressor} | {r} | {variant} | {actions} |")
+    return lines
+
+
 def table_cost(rows: list[dict[str, Any]]) -> list[str]:
     lines = [
         "",
@@ -164,6 +204,12 @@ def table_cost(rows: list[dict[str, Any]]) -> list[str]:
             f"| {part} | {backend} | {target} | {compressor} | {r} | {len(group)} | "
             f"{seconds:.2f} | {new_tokens:.0f} | {peak} |"
         )
+    for row in rows:
+        if row["action"] == "out_of_memory":
+            lines.append(
+                f"| {row['part']} | {row['backend']} | {row['target']} | {row['compressor']} | "
+                f"{row['r']} | 1 | out of memory | none | {row['peak_gib']} |"
+            )
     return lines
 
 
@@ -177,7 +223,13 @@ def main() -> int:
     lines = (run / "probe-out" / "runs.jsonl").read_text().splitlines()
     rows = [json.loads(line) for line in lines]
     counts = Counter(row["part"] for row in rows)
-    report(dict(counts) == EXPECTED, "every planned run finished", dict(counts))
+    report(dict(counts) == EXPECTED, "every planned run was attempted", dict(counts))
+    produced = sum(row["action"] != "out_of_memory" for row in rows)
+    report(
+        produced == len(rows),
+        "every planned run produced a generation",
+        f"{produced} of {len(rows)}",
+    )
     compressed = [row for row in rows if row["compressor"] != "full_kv" and "retained_ok" in row]
     kept = all(row["retained_ok"] for row in compressed)
     report(kept, "every compressed run kept r within one token", len(compressed))
@@ -191,7 +243,14 @@ def main() -> int:
     diff = (run / "grid-diff.txt").read_text() if (run / "grid-diff.txt").exists() else "missing"
     report(diff.strip() == "diff is empty", "the #6 grid reproduces on a new runtime", diff[:80])
 
-    tables = table_a(rows) + rates_a(rows) + table_b(rows) + table_cost(rows)
+    tables = (
+        table_a(rows)
+        + rates_a(rows)
+        + table_validity(rows)
+        + table_variants(rows)
+        + table_b(rows)
+        + table_cost(rows)
+    )
     (run / "tables.md").write_text("\n".join(tables) + "\n")
     print("gate conditions hold" if not failures else f"{failures} failures")
     return 1 if failures else 0
