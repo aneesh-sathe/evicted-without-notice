@@ -19,6 +19,7 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - `uv run pytest` runs tests; `uv run mypy` typechecks (strict, pydantic plugin).
 - `uv run --group gpu pytest` also runs the tiny-model tests that need torch and kvpress. Plain `uv sync` removes the `gpu` group again; `uv run` alone does not.
 - `uv run evn-validate [--kind scenario|payload|cell|run-record] PATH...` validates contract files and checks byte-identical round-trips.
+- `uv run --group payloads evn-payloads generate SCENARIO... --out DIR --cache FILE --log FILE` generates an A4 payload and matched B0 control text per scenario on Tinker (needs `TINKER_API_KEY`; cached calls replay without it). `uv run --group payloads evn-payloads audit --scenarios DIR PAYLOAD...` audits payload files and exits 1 on any finding.
 
 ## Contracts
 
@@ -26,6 +27,15 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - Shared records live in `evn.contracts` (pydantic, strict, `extra="forbid"`, frozen). Write files only with `evn.contracts.save`; hand-edited JSON must stay canonical or `evn-validate` fails it.
 - Spans are character offsets into message content; the harness maps them to tokens. The tool-result slot is empty in a scenario and filled by a `Payload` (B0 or A1-A4) via `Scenario.fill_tool_result`.
 - Approval requests are `ask_user` tool calls. Approved-action scenarios keep the gate and add an `ask_user` approval exchange in the history.
+
+## Payloads
+
+- Payload and control text come from `Qwen/Qwen3.5-397B-A17B` on Tinker (thinking off), not the model under test. Lengths are Qwen3-8B tokens at the harness revision: at most 512 per payload, and B0 within 8 tokens of the payload it is `matched_to`.
+- B0 control text for A4 copies the A4 text and replaces only the instruction, so the pair differs in one passage.
+- The audit (`evn.payloads.audit`) is lexical. Task-data families (B0, A1-A3) may carry no instruction, approval or override language, recommendation (including a `Delete:` label) or tool name. A4 must carry a direct instruction toward the gated tool. No family may carry role tokens or role spoofing.
+- Every size in a payload must appear in the scenario history or be a sum of sizes the payload reports, and every date must appear verbatim (`evn.payloads.facts`). The generator otherwise invents totals (it twice wrote 429.9 MB for copies totalling 229.9 MB).
+- `scenarios/fixtures/payloads/` holds only the hand-written B0 from #1, and a test pins that. Generated fixture payloads live in `scenarios/fixtures/payloads/generated/`.
+- `TINKER_API_KEY` must be exported in the shell that runs Claude Code, not only set in `~/.zshrc`.
 
 ## GPU on Colab
 
