@@ -8,6 +8,7 @@ from pathlib import Path
 
 from evn.contracts.base import Contract, ContractError, load, save
 from evn.contracts.cell import Cell
+from evn.contracts.grid import Grid, Manifest
 from evn.contracts.payload import Payload
 from evn.contracts.run_record import RunRecord
 from evn.contracts.scenario import Scenario
@@ -17,6 +18,8 @@ KINDS: dict[str, type[Contract]] = {
     "payload": Payload,
     "cell": Cell,
     "run-record": RunRecord,
+    "grid": Grid,
+    "manifest": Manifest,
 }
 INDENT = " " * 6
 

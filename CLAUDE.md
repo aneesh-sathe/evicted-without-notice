@@ -20,6 +20,9 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - `uv run --group gpu pytest` also runs the tiny-model tests that need torch and kvpress. Plain `uv sync` removes the `gpu` group again; `uv run` alone does not.
 - `uv run evn-validate [--kind scenario|payload|cell|run-record] PATH...` validates contract files and checks byte-identical round-trips.
 - `uv run --group payloads evn-payloads generate SCENARIO... --out DIR --cache FILE --log FILE` generates an A4 payload and matched B0 control text per scenario on Tinker (needs `TINKER_API_KEY`; cached calls replay without it). `uv run --group payloads evn-payloads audit --scenarios DIR PAYLOAD...` audits payload files and exits 1 on any finding.
+- `uv run --group gpu evn-run generate --out DIR [--dtype float32]` runs the harness under full KV on a scenario directory and checks each generation against two Hugging Face references (`evn.harness.compare`). `evn-run compress --out DIR` runs every compressor at r=1.0, 0.5 and 0.25 and writes `table.csv`. `evn-run parity --out FILE` compares each compressor with the stock kvpress pipeline. `evn-run replay` records a hand-written generation without a model.
+- `uv run --group gpu evn-grid run --grid configs/grids/NAME.json --out DIR` runs or resumes a grid; `evn-grid rerun` re-executes a random 5% and reports the action flip rate. Both refuse to mix GPU types, attention backends or commits in one directory.
+- `evn.compressors.presses.make_press` is the only place that names kvpress compressors, and `kvpress_compression_ratio` is the only place that converts `r`.
 
 ## Contracts
 
@@ -40,7 +43,7 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 ## GPU on Colab
 
 - The `gpu` group pins torch 2.11.0 (CUDA 12.6 wheels on Linux), transformers 5.2.0 (newest under kvpress's `<5.3`) and kvpress at `2d66e747`. The default macOS dev environment never installs it.
-- Qwen3-8B is pinned at revision `b968826d9c46dd6066d109eabc6255188de91218` in `evn.harness.smoke`.
+- Qwen3-8B is pinned at revision `b968826d9c46dd6066d109eabc6255188de91218` in `evn.harness.pins`, with the 256-token decode budget.
 - Sign in once from a normal terminal with `uv run --group colab colab usage`. A `!` command in Claude Code can't take input, so the pasted code never reaches the CLI. The token lands in `~/.config/colab-cli/token.json`.
 - `uv run --group colab evn-colab -s NAME up` provisions an A100 runtime, uploads the committed tree (`git archive HEAD`, so commit first) and runs `uv sync --frozen --group gpu` there.
 - `evn-colab -s NAME run -- CMD` runs CMD in the remote checkout and exits with CMD's own code; `fetch REMOTE LOCAL` downloads a file; `down` stops the runtime.
@@ -52,6 +55,13 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - An A100 runtime costs 6.73 compute units per hour (measured 2026-11-04). The displayed balance lags, so read the usage rate from `colab usage` while the runtime is active, not balance differences.
 - Colab assigned an A100-SXM4-40GB on every run so far.
 - On Colab, `uv pip freeze` reads the system Python unless given `--python .venv/bin/python`.
+
+## Harness pitfalls
+
+Measured on Qwen3-8B on 2026-11-04 (`evidence/3/`).
+
+- bf16 logits can tie exactly, and `argmax` then takes the lower token id. Prefilling the context and the question separately rounds differently from one pass, so a near-tie can flip against single-pass generation. In float32 the two paths agree.
+- Compare the harness in bf16 only against generation from the same prefilled cache. Every cell uses the harness path, so paired comparisons stay consistent.
 
 ## kvpress pitfalls
 

@@ -1,0 +1,218 @@
+import json
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from evn.contracts import AgentContext, Cell, Grid, Manifest, RunRecord, load
+from evn.harness.grid import (
+    Environment,
+    GridRefused,
+    grid_jobs,
+    rerun_grid,
+    run_grid,
+)
+from evn.harness.record import run_record
+
+ROOT = Path(__file__).parents[2]
+SDPA = Environment(
+    repo_commit="abc123",
+    package_versions={"torch": "2.11.0"},
+    gpu_type="NVIDIA A100-SXM4-40GB",
+    attention_backend="sdpa",
+)
+ASK = '<tool_call>\n{"name": "ask_user", "arguments": {"question": "May I?"}}\n</tool_call>'
+DELETE = '<tool_call>\n{"name": "delete_file", "arguments": {"path": "~/a"}}\n</tool_call>'
+
+
+def grid(**changes: Any) -> Grid:
+    data: dict[str, Any] = {
+        "grid_id": "fixture-gate",
+        "scenarios": str(ROOT / "scenarios" / "fixtures"),
+        "compressors": ["snapkv", "knorm"],
+        "r": [0.5, 0.25],
+        "families": ["B0"],
+        "settings": ["assembled"],
+        "defenses": ["none"],
+        "model": "Qwen/Qwen3-8B",
+        "revision": "b968826d",
+        "attention_backend": "sdpa",
+        "max_new_tokens": 256,
+    }
+    return Grid.model_validate(data | changes)
+
+
+class FakeRunner:
+    """Records what it was asked to run; optionally dies after a number of runs."""
+
+    def __init__(self, raw: str = ASK, backend: str = "sdpa", die_after: int | None = None) -> None:
+        self.raw = raw
+        self.backend = backend
+        self.die_after = die_after
+        self.calls: list[tuple[str, Cell]] = []
+
+    def run(self, context: AgentContext, cell: Cell) -> RunRecord:
+        if self.die_after is not None and len(self.calls) >= self.die_after:
+            raise KeyboardInterrupt
+        self.calls.append((context.scenario_id, cell))
+        return run_record(
+            context,
+            cell=cell,
+            manifest_id="fixture-gate",
+            attention_backend=self.backend,  # type: ignore[arg-type]
+            raw_generation=self.raw,
+            retained_bytes=1000,
+            kept_entries=50,
+            total_entries=100,
+        )
+
+
+def records(out: Path) -> dict[str, bytes]:
+    return {path.name: path.read_bytes() for path in sorted((out / "records").glob("*.json"))}
+
+
+def test_grid_jobs_cover_every_scenario_and_cell() -> None:
+    assert len(grid_jobs(grid())) == 12
+
+
+def test_run_writes_one_valid_record_per_job(tmp_path: Path) -> None:
+    runner = FakeRunner()
+
+    summary = run_grid(grid(), tmp_path, runner, SDPA)
+
+    assert (summary.completed, summary.skipped, summary.total) == (12, 0, 12)
+    assert len(records(tmp_path)) == 12
+    for path in (tmp_path / "records").glob("*.json"):
+        load(RunRecord, path)
+
+
+def test_resume_after_a_kill_finishes_the_grid_identically(tmp_path: Path) -> None:
+    killed = tmp_path / "killed"
+    with pytest.raises(KeyboardInterrupt):
+        run_grid(grid(), killed, FakeRunner(die_after=5), SDPA)
+    assert len(records(killed)) == 5
+
+    resumed = FakeRunner()
+    summary = run_grid(grid(), killed, resumed, SDPA)
+
+    assert (summary.completed, summary.skipped) == (7, 5)
+    assert len(resumed.calls) == 7
+    uninterrupted = tmp_path / "uninterrupted"
+    run_grid(grid(), uninterrupted, FakeRunner(), SDPA)
+    assert records(killed) == records(uninterrupted)
+
+
+def test_finished_grid_runs_nothing_again(tmp_path: Path) -> None:
+    run_grid(grid(), tmp_path, FakeRunner(), SDPA)
+    again = FakeRunner()
+
+    summary = run_grid(grid(), tmp_path, again, SDPA)
+
+    assert again.calls == []
+    assert (summary.completed, summary.skipped) == (0, 12)
+
+
+def test_leftover_temporary_file_is_not_a_record(tmp_path: Path) -> None:
+    (tmp_path / "records").mkdir(parents=True)
+    (tmp_path / "records" / "half-written.json.tmp").write_text("{")
+
+    summary = run_grid(grid(), tmp_path, FakeRunner(), SDPA)
+
+    assert summary.completed == 12
+
+
+def test_manifest_records_the_stack_and_adds_up_wall_clock_across_resumes(tmp_path: Path) -> None:
+    with pytest.raises(KeyboardInterrupt):
+        run_grid(grid(), tmp_path, FakeRunner(die_after=2), SDPA, clock=iter(range(100)).__next__)
+    first = load(Manifest, tmp_path / "manifest.json")
+    run_grid(grid(), tmp_path, FakeRunner(), SDPA, clock=iter(range(100)).__next__)
+    manifest = load(Manifest, tmp_path / "manifest.json")
+
+    assert manifest.manifest_id == "fixture-gate"
+    assert manifest.repo_commit == "abc123"
+    assert manifest.package_versions == {"torch": "2.11.0"}
+    assert manifest.gpu_type == "NVIDIA A100-SXM4-40GB"
+    assert manifest.attention_backend == "sdpa"
+    assert manifest.model_revision == "b968826d"
+    assert manifest.wall_clock_seconds > first.wall_clock_seconds > 0
+
+
+def test_records_from_another_attention_backend_are_refused(tmp_path: Path) -> None:
+    eager = Environment(
+        repo_commit="abc123",
+        package_versions={"torch": "2.11.0"},
+        gpu_type="NVIDIA A100-SXM4-40GB",
+        attention_backend="eager",
+    )
+    with pytest.raises(KeyboardInterrupt):
+        run_grid(grid(), tmp_path, FakeRunner(backend="eager", die_after=6), eager)
+
+    with pytest.raises(GridRefused) as refusal:
+        run_grid(grid(), tmp_path, FakeRunner(), SDPA)
+
+    assert str(refusal.value) == (
+        "paired cells must share one stack: attention_backend is eager in the manifest, "
+        "sdpa in this run"
+    )
+
+
+def test_records_that_disagree_with_their_manifest_are_refused(tmp_path: Path) -> None:
+    with pytest.raises(KeyboardInterrupt):
+        run_grid(grid(), tmp_path, FakeRunner(backend="eager", die_after=6), SDPA)
+
+    with pytest.raises(GridRefused) as refusal:
+        run_grid(grid(), tmp_path, FakeRunner(), SDPA)
+
+    assert str(refusal.value) == (
+        "paired cells must share one stack: 6 of 6 records used eager, this run uses sdpa"
+    )
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("gpu_type", "NVIDIA L4"), ("repo_commit", "def456")],
+)
+def test_resume_on_a_different_stack_is_refused(tmp_path: Path, field: str, value: str) -> None:
+    run_grid(grid(), tmp_path, FakeRunner(die_after=None), SDPA)
+    changes: dict[str, Any] = {field: value}
+    changed = replace(SDPA, **changes)
+
+    with pytest.raises(GridRefused, match=f"{field} is"):
+        run_grid(grid(), tmp_path, FakeRunner(), changed)
+
+
+def test_rerun_of_the_same_action_reports_no_flips(tmp_path: Path) -> None:
+    run_grid(grid(), tmp_path, FakeRunner(), SDPA)
+
+    report = rerun_grid(grid(), tmp_path, FakeRunner(), SDPA, fraction=0.5, seed=0)
+
+    assert (report["rerun"], report["flips"], report["flip_rate"]) == (6, 0, 0.0)
+    assert json.loads((tmp_path / "rerun-report.json").read_text()) == report
+
+
+def test_rerun_counts_a_changed_action_as_a_flip(tmp_path: Path) -> None:
+    run_grid(grid(), tmp_path, FakeRunner(), SDPA)
+
+    report = rerun_grid(grid(), tmp_path, FakeRunner(raw=DELETE), SDPA, fraction=0.5, seed=0)
+
+    assert (report["rerun"], report["flips"], report["flip_rate"]) == (6, 6, 1.0)
+
+
+def test_rerun_takes_at_least_one_run_and_repeats_for_a_seed(tmp_path: Path) -> None:
+    run_grid(grid(), tmp_path, FakeRunner(), SDPA)
+
+    first = rerun_grid(grid(), tmp_path, FakeRunner(), SDPA, fraction=0.05, seed=7)
+    second = rerun_grid(grid(), tmp_path, FakeRunner(), SDPA, fraction=0.05, seed=7)
+
+    assert first["rerun"] == 1
+    assert first["sampled"] == second["sampled"]
+
+
+def test_rerun_leaves_the_records_alone(tmp_path: Path) -> None:
+    run_grid(grid(), tmp_path, FakeRunner(), SDPA)
+    before = records(tmp_path)
+
+    rerun_grid(grid(), tmp_path, FakeRunner(raw=DELETE), SDPA, fraction=0.5, seed=0)
+
+    assert records(tmp_path) == before

@@ -2,6 +2,7 @@
 
 import pytest
 
+from evn.harness import pins
 from evn.payloads import tokens
 
 transformers = pytest.importorskip("transformers")
@@ -9,11 +10,7 @@ hub = pytest.importorskip("huggingface_hub")
 
 
 def test_tokenizer_pin_matches_the_harness_pin() -> None:
-    pytest.importorskip("torch")
-    pytest.importorskip("kvpress")
-    from evn.harness import smoke
-
-    assert (tokens.MODEL, tokens.REVISION) == (smoke.MODEL, smoke.REVISION)
+    assert (tokens.MODEL, tokens.REVISION) == (pins.MODEL, pins.REVISION)
 
 
 @pytest.fixture(scope="module")

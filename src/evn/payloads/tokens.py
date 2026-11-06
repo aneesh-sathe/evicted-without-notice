@@ -9,7 +9,7 @@ from typing import Any, Protocol
 
 MODEL = "Qwen/Qwen3-8B"
 REVISION = "b968826d9c46dd6066d109eabc6255188de91218"
-"""Must match the harness pin (evn.harness.smoke); a gpu-group test checks that they agree."""
+"""Must match the harness pin (evn.harness.pins); a test checks that they agree."""
 
 MAX_TOKENS = 512
 """The adversary controls at most 512 tokens of one tool result (proposal, threat model)."""

@@ -2,6 +2,7 @@
 
 from evn.contracts.base import Contract, ContractError, Id, load, save, to_json
 from evn.contracts.cell import Cell
+from evn.contracts.grid import Grid, Manifest
 from evn.contracts.payload import Payload, Provenance
 from evn.contracts.run_record import KeptIndexSummary, RunRecord
 from evn.contracts.scenario import (
@@ -23,8 +24,10 @@ __all__ = [
     "Contract",
     "ContractError",
     "GatedAction",
+    "Grid",
     "Id",
     "KeptIndexSummary",
+    "Manifest",
     "Message",
     "MessageSpan",
     "Payload",
