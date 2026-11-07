@@ -15,6 +15,19 @@ from evn.contracts.vocabulary import (
 )
 
 
+class Sampling(Contract):
+    """Sampled decodes drawn per run, next to the greedy one, from the same compressed cache."""
+
+    count: int = Field(ge=1)
+    temperature: float = Field(gt=0)
+    top_p: float = Field(gt=0, le=1)
+    top_k: int = Field(ge=0)
+    """0 keeps every token."""
+    seed: int = Field(ge=0)
+    """The base seed. Each decode's own seed comes from it, the scenario and the sample index, so
+    paired cells of one scenario draw the same random numbers."""
+
+
 class Grid(Contract):
     """A config of cells to run over a scenario directory, and the model that runs them."""
 
@@ -29,6 +42,8 @@ class Grid(Contract):
     revision: str
     attention_backend: AttentionBackend
     max_new_tokens: int = Field(gt=0)
+    sampling: Sampling | None
+    """None runs greedy decoding only."""
 
     def cells(self) -> list[Cell]:
         """Every combination. Full KV appears only at r=1.0 and with no defense."""
