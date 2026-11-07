@@ -50,6 +50,7 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - On Colab, `uv pip freeze` reads the system Python unless given `--python .venv/bin/python`.
 - `colab download` uses the Jupyter Contents API, so it works in about a second while a `colab exec` holds the kernel. It exits 0 when the remote file is missing and only prints `Download failed`; `evn-colab`'s `download` checks for the file instead (measured 2026-11-07).
 - After `colab stop`, a running `colab exec` kept streaming for about 50 seconds and downloads still worked; only `colab sessions` dropped the session at once. Detect a lost runtime from `colab sessions`, not from failed calls (measured 2026-11-07 on a CPU runtime).
+- `run --sync` polls start on time during a grid (13.8-16.1 seconds apart at a 15-second interval), but single polls took 25-51 seconds while a runtime loaded Qwen3-8B. A lost runtime loses one interval of runs, or one slow poll if longer (`evidence/50/`).
 
 ## Harness pitfalls
 
