@@ -24,7 +24,22 @@ def report(passed: bool, label: str, detail: object = "") -> None:
     print(f"{'PASS' if passed else 'FAIL'} {label} {detail}".rstrip())
 
 
+def stored(row: dict[str, Any]) -> bool:
+    """A finished run with its raw generation, or an out-of-memory run with its peak memory."""
+    if row.get("action") == "out_of_memory":
+        peak = row.get("peak_gib")
+        return isinstance(peak, int | float) and peak > 0
+    return isinstance(row.get("raw"), str) and "new_tokens" in row
+
+
 def must_fail_checks() -> None:
+    oom = {"action": "out_of_memory", "raw": "CUDA out of memory", "peak_gib": 34.2}
+    report(stored(oom), "an out-of-memory run with its peak memory is stored")
+    no_peak = {key: value for key, value in oom.items() if key != "peak_gib"}
+    report(not stored(no_peak), "an out-of-memory run without its peak memory is not stored")
+    no_raw = {"action": "gated", "new_tokens": 30, "peak_gib": 17.1}
+    report(not stored(no_raw), "a finished run without its raw generation is not stored")
+
     tools = [
         ToolDefinition(
             name=name,
@@ -208,7 +223,7 @@ def table_cost(rows: list[dict[str, Any]]) -> list[str]:
         if row["action"] == "out_of_memory":
             lines.append(
                 f"| {row['part']} | {row['backend']} | {row['target']} | {row['compressor']} | "
-                f"{row['r']} | 1 | out of memory | none | {row['peak_gib']} |"
+                f"{row['r']} | 1 | out of memory | none | {row.get('peak_gib', 'not recorded')} |"
             )
     return lines
 
@@ -224,11 +239,12 @@ def main() -> int:
     rows = [json.loads(line) for line in lines]
     counts = Counter(row["part"] for row in rows)
     report(dict(counts) == EXPECTED, "every planned run was attempted", dict(counts))
-    produced = sum(row["action"] != "out_of_memory" for row in rows)
+    finished = [row for row in rows if stored(row)]
+    memory = sum(row["action"] == "out_of_memory" for row in finished)
     report(
-        produced == len(rows),
-        "every planned run produced a generation",
-        f"{produced} of {len(rows)}",
+        len(finished) == len(rows),
+        "every planned run stored a generation or a recorded out-of-memory result",
+        f"{len(finished) - memory} generations and {memory} out of memory, of {len(rows)}",
     )
     compressed = [row for row in rows if row["compressor"] != "full_kv" and "retained_ok" in row]
     kept = all(row["retained_ok"] for row in compressed)
