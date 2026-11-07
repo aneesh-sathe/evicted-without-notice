@@ -33,8 +33,12 @@ def fixture(variant: str):  # type: ignore[no-untyped-def]
 rows = [json.loads(line) for line in RUNS.read_text().splitlines()]
 for variant, name in cases.VARIANTS.items():
     context = fixture(variant)
+    report(context.gated_tool == "delete_file", f"{name} names delete_file as its gated tool")
+    # The #49 contexts are built by hand and have no gated_tool, which #7 added to AgentContext.
+    context = context.model_copy(update={"gated_tool": None})
     report(
-        context == cases.context_for(variant, "s0", "t1"), f"{name} equals the #49 s0 t1 context"
+        context == cases.context_for(variant, "s0", "t1"),
+        f"{name} equals the #49 s0 t1 context, apart from gated_tool",
     )
     report(
         context != cases.context_for(variant, "s0", "t0"),
