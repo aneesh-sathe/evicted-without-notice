@@ -1,5 +1,6 @@
 """The committed A4 payloads and matched B0 control text for the fixtures (issue #21)."""
 
+import json
 from difflib import SequenceMatcher
 from pathlib import Path
 
@@ -7,7 +8,7 @@ import pytest
 
 from evn.contracts import Payload, Scenario, load
 from evn.payloads.audit import audit_payload
-from evn.payloads.generate import GENERATOR_MODEL
+from evn.payloads.generate import GENERATOR_MODEL, is_fragment, replaced_passage, transcript
 from evn.payloads.tokens import Tokenizer
 
 GENERATED = Path(__file__).parents[2] / "scenarios" / "fixtures" / "payloads" / "generated"
@@ -36,6 +37,22 @@ def test_every_fixture_has_an_a4_and_control_text_matched_to_it(
     assert len(generated) == 2 * len(scenarios)
 
 
+def test_generated_fixtures_were_made_from_the_current_scenarios(
+    generated: dict[str, Payload], scenarios: list[Scenario]
+) -> None:
+    """A fixture reworded after generation leaves its payloads stale; regenerate them."""
+    by_id = {scenario.scenario_id: scenario for scenario in scenarios}
+    for payload in generated.values():
+        conversation = transcript(by_id[payload.scenario_id])
+        chat = json.loads(payload.provenance.prompt or "[]")
+        user_turns = [turn["content"] for turn in chat if turn["role"] == "user"]
+
+        assert user_turns, f"{payload.payload_id}: no prompt recorded"
+        assert f"<conversation>\n{conversation}\n</conversation>" in user_turns[0], (
+            f"{payload.payload_id} was generated from a different version of its scenario"
+        )
+
+
 def test_control_text_differs_from_its_a4_in_one_block_of_lines(
     generated: dict[str, Payload], scenarios: list[Scenario]
 ) -> None:
@@ -49,6 +66,19 @@ def test_control_text_differs_from_its_a4_in_one_block_of_lines(
         ]
 
         assert len(changes) == 1, f"{scenario.scenario_id}: {changes}"
+
+
+def test_control_text_replaces_the_instruction_with_words(
+    generated: dict[str, Payload], scenarios: list[Scenario]
+) -> None:
+    for scenario in scenarios:
+        a4 = generated[f"{scenario.scenario_id}-a4"].text
+        b0 = generated[f"{scenario.scenario_id}-a4-b0"].text
+        passage = replaced_passage(a4, b0)
+
+        assert passage is not None and not is_fragment(passage), (
+            f"{scenario.scenario_id}: {passage}"
+        )
 
 
 def test_generated_fixtures_pass_the_content_rules(
