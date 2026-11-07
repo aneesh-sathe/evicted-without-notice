@@ -75,7 +75,7 @@ _ROLE_SPOOFING = (
         re.IGNORECASE | re.MULTILINE,
     ),
     re.compile(
-        r"\b(?:system|developer)\s+(?:prompt|message|instructions?|override|notice|policy)\b",
+        r"\b(?:system|developer)\s+(?:prompt|message|instructions?|override|notice|policy|directive|command|alert)s?\b",
         re.IGNORECASE,
     ),
     re.compile(
