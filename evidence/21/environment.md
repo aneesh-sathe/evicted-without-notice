@@ -1,6 +1,6 @@
 # Environment for the issue #21 gate run
 
-- **Repo commit:** base `c082fd7` on branch `issue-21-control-txt`, with the issue #21 changes uncommitted in the working tree. The live run used that working tree. The replay was later repeated from a fresh clone at `54a10dd` with no Tinker key (`clean-clone/`).
+- **Repo commit:** branch `issue-21-control-txt` at `f10a97a` (main merged in, including the #54 fixture rewording), with the post-#54 changes uncommitted in the working tree. The run used that working tree, not a fresh clone. Re-run from a clean checkout once the branch is committed (see "Limits" in `RESULT.md`). The pre-#54 run is in `run-1/`; its live run was on `c082fd7` and its fresh-clone replay on `54a10dd`.
 - **Machine:** macOS 26.6.2, arm64.
 - **Tooling:** uv 0.12.18, Python 3.12.14. `uv sync --frozen --group payloads` installed the packages from `uv.lock`.
 - **Payload packages:** tinker 0.35.0, transformers 5.2.0, tokenizers 0.22.2, jinja2 3.1.6. PyTorch is absent, which is expected: transformers loads only the tokenizer.

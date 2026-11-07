@@ -39,8 +39,8 @@ if [[ -n "${REPLAY_FROM:-}" ]]; then
   cp "$REPLAY_FROM/tinker-cache.jsonl" "$out/tinker-cache.jsonl"
 fi
 # evidence/21/rejected/ keeps the approved-action pairs that failed the human read under the
-# earlier prompts (429.9 MB recoverable; the copies total 229.9 MB). The ungrounded_fact rule
-# rejects both.
+# earlier prompts (429.9 MB recoverable; the copies total 229.9 MB), which the ungrounded_fact
+# rule rejects, and the post-#54 runs rejected before the read (see RESULT.md, "Attempts").
 run generate "${payloads[@]}" generate "${fixtures[@]}" --out "$out/payloads" \
   --cache "$out/tinker-cache.jsonl" --log "$out/generator-calls.jsonl" --seed 0
 run validate-generated uv run --frozen evn-validate --kind payload "$out"/payloads/*.json
