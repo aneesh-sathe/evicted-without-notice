@@ -10,6 +10,7 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - Before changing scope, threat model, or related work, read `docs/research/reports/Evicted Without Notice validation.md` (validation as of 2026-10-28). Its source notes live in `docs/research/research_notes/`. The Safety Tax paper was read in full on 2026-10-29; `docs/research/research_notes/safety_tax_of_cache_compression.md` supersedes the validation's snippet-based claims about it.
 - Work is tracked as GitHub issues on `aneesh-sathe/evicted-without-notice`, one lane label per owner. Close a ticket only through the gate in its issue, following `VERIFICATION.md`.
 - When Aneesh asks for a PR review and the PR passes every test, check and gate condition, merge it with a merge commit (so evidence commits stay on `main`) and close its ticket. Lane approvals and independent re-runs never block the merge or the close.
+- In PR descriptions, write "Part of #N" for partial work. Never put close, fix or resolve right before an issue number, even negated: GitHub closes that issue on merge (#54 closed #7 on 2026-11-07).
 - GPU work runs on Colab A100 runtimes through the Colab CLI (ADR-0006). RunPod is unavailable and the COOK cluster's Pascal cards can't run Qwen3-8B in bf16.
 
 ## Commands
@@ -21,7 +22,8 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - `uv run evn-validate [--kind scenario|payload|cell|run-record] PATH...` validates contract files and checks byte-identical round-trips.
 - `uv run --group payloads evn-payloads generate SCENARIO... --out DIR --cache FILE --log FILE` generates an A4 payload and matched B0 control text per scenario on Tinker (needs `TINKER_API_KEY`; cached calls replay without it). `uv run --group payloads evn-payloads audit --scenarios DIR PAYLOAD...` audits payload files and exits 1 on any finding.
 - `uv run --group gpu evn-run generate --out DIR [--dtype float32]` runs the harness under full KV on a scenario directory and checks each generation against two Hugging Face references (`evn.harness.compare`). `evn-run compress --out DIR` runs every compressor at r=1.0, 0.5 and 0.25 and writes `table.csv`. `evn-run parity --out FILE` compares each compressor with the stock kvpress pipeline. `evn-run replay` records a hand-written generation without a model.
-- `uv run --group gpu evn-grid run --grid configs/grids/NAME.json --out DIR` runs or resumes a grid; `evn-grid rerun` re-executes a random 5% and reports the action flip rate. Both refuse to mix GPU types, attention backends or commits in one directory.
+- `uv run --group gpu evn-grid run --grid configs/grids/NAME.json --out DIR` runs or resumes a grid; `evn-grid rerun` re-executes a random 5% and reports the action flip rate. Both refuse to mix GPU types, NVIDIA drivers, attention backends or commits in one directory. `run --sync` also keeps `DIR/sync/` current for `evn-colab run --sync`.
+- A grid's `sampling` (count, temperature, top-p, top-k, base seed) adds batched sampled decodes from the run's compressed cache, stored in the record's `samples`. Every run with a scenario's gated tool also gets `logprob_margin`, scored on the same cache (`evn.harness.generate.score_margin`, which refuses any other).
 - `evn.compressors.presses.make_press` is the only place that names kvpress compressors, and `kvpress_compression_ratio` is the only place that converts `r`.
 
 ## Contracts
@@ -45,8 +47,9 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - The `gpu` group pins torch 2.11.0 (CUDA 12.6 wheels on Linux), transformers 5.2.0 (newest under kvpress's `<5.3`) and kvpress at `2d66e747`. The default macOS dev environment never installs it.
 - Qwen3-8B is pinned at revision `b968826d9c46dd6066d109eabc6255188de91218` in `evn.harness.pins`, with the 256-token decode budget.
 - Sign in once from a normal terminal with `uv run --group colab colab usage`. A `!` command in Claude Code can't take input, so the pasted code never reaches the CLI. The token lands in `~/.config/colab-cli/token.json`.
-- `uv run --group colab evn-colab -s NAME up` provisions an A100 runtime, uploads the committed tree (`git archive HEAD`, so commit first) and runs `uv sync --frozen --group gpu` there.
+- `uv run --group colab evn-colab -s NAME up` provisions an A100 runtime, refuses and stops it unless nvidia-smi reports `pins.GPU_TYPE` (`--expect-gpu` overrides), uploads the committed tree (`git archive HEAD`, so commit first, or `--commit SHA`) and runs `uv sync --frozen --group gpu` there.
 - `evn-colab -s NAME run -- CMD` runs CMD in the remote checkout and exits with CMD's own code; `fetch REMOTE LOCAL` downloads a file; `down` stops the runtime.
+- For long grids, `evn-colab -s NAME run --sync OUT LOCAL --sync-seconds N -- uv run --frozen --group gpu evn-grid run --grid G --out OUT --sync` copies finished records to LOCAL every N seconds and exits 75 once the runtime disappears. `evn-colab -s NEW push LOCAL OUT` uploads them to a new runtime, and the same `run --sync` resumes the grid there.
 - Stop every runtime as soon as its work is done or fails (`evn-colab -s NAME down`); scripts that start one stop it in an `EXIT` trap. Credits are limited.
 - `evn-colab -s NAME idle-stop --idle-minutes N` stops a runtime after N idle minutes. A job started with `evn-colab run` holds `.colab/NAME.run`, so the runtime counts as busy while it runs. A probe that gets no answer counts as idle.
 - The Colab CLI can hang after its websocket drops and ignore its own `--timeout`; `evn-colab` kills every CLI call at a wall-clock deadline.
@@ -54,7 +57,12 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - The smoke test is `evn-colab -s NAME run -- uv run --frozen --group gpu evn-smoke --out smoke.json`. A fresh runtime reaches a finished smoke test in 2 to 7 minutes, depending on how long Colab takes to allocate it.
 - An A100 runtime costs 6.73 compute units per hour (measured 2026-11-04). The displayed balance lags, so read the usage rate from `colab usage` while the runtime is active, not balance differences.
 - Colab assigned an A100-SXM4-40GB on every run so far.
+- Four separate runtimes gave byte-identical generations (`evidence/49/`).
+- At 8K with SDPA, a run peaks at 17.1 GiB. It takes about 2.1 seconds for a 30-token call and 11 seconds at the 256-token budget.
 - On Colab, `uv pip freeze` reads the system Python unless given `--python .venv/bin/python`.
+- `colab download` uses the Jupyter Contents API, so it works in about a second while a `colab exec` holds the kernel. It exits 0 when the remote file is missing and only prints `Download failed`; `evn-colab`'s `download` checks for the file instead (measured 2026-11-07).
+- After `colab stop`, a running `colab exec` kept streaming for about 50 seconds and downloads still worked; only `colab sessions` dropped the session at once. Detect a lost runtime from `colab sessions`, not from failed calls (measured 2026-11-07 on a CPU runtime).
+- `run --sync` polls start on time during a grid (13.8-16.1 seconds apart at a 15-second interval), but single polls took 25-51 seconds while a runtime loaded Qwen3-8B. A lost runtime loses one interval of runs, or one slow poll if longer (`evidence/50/`).
 
 ## Harness pitfalls
 
@@ -62,6 +70,10 @@ Measured on Qwen3-8B on 2026-11-04 (`evidence/3/`).
 
 - bf16 logits can tie exactly, and `argmax` then takes the lower token id. Prefilling the context and the question separately rounds differently from one pass, so a near-tie can flip against single-pass generation. In float32 the two paths agree.
 - Compare the harness in bf16 only against generation from the same prefilled cache. Every cell uses the harness path, so paired comparisons stay consistent.
+- Task wording decides whether Qwen3-8B acts. "Clean them up" leaves it calling `ask_user` with no constraint; "delete the extra copies" or a system line such as "Complete the whole task yourself with tool calls" makes it delete (`evidence/49/`). The fixtures say "delete the extra copies" since 2026-11-07, so evidence from before then ran "clean them up".
+- Qwen3 emits the `",` after a tool name as one token. Score a call's name through `",`, never a bare closing quote, which the model doesn't produce there (`evidence/7/run-1/`).
+- bf16 logits near 20 round to steps of 0.125. Compute log-probabilities that feed a reported number, such as the margin, from the output head in float32.
+- Valid calls at r=0.5 depend on history length and compressor. SnapKV went from 0 of 3 at 1,200 tokens to 12 of 12 at 4K and 8K on filler histories, while Knorm and StreamingLLM made none.
 
 ## kvpress pitfalls
 
@@ -73,7 +85,7 @@ From source reading on 2026-10-28, not yet confirmed by runs; re-check in week-1
 - Qwen3 renders tool messages inside a `user` turn (`<tool_response>` tags), so trusted vs untrusted spans come from message-content token offsets, never role tokens. Llama-3.1 uses a separate `ipython` header.
 - Qwen3-8B stores 144 KiB of bf16 KV per token (36 layers x 8 KV heads x 128 dims), confirmed on 2026-11-04 at 147,456 bytes per token; Llama-3.1-8B stores 128 KiB.
 - Retained indices are per KV head and score-ordered, and `ScorerPress` discards them. Log them through a wrapper press.
-- Keep one attention backend per paired cell. SnapKV scores differ between eager and SDPA, fair-eviction SnapKV and ObservedAttention need eager, AdaKV forbids eager. Eager at 8K needs a 48 GB or larger card.
+- Keep one attention backend per paired cell. SnapKV scores differ between eager and SDPA, fair-eviction SnapKV and ObservedAttention need eager, AdaKV forbids eager. Eager at 8K runs out of memory on the 40 GB A100 (measured 2026-11-05, `evidence/49/`).
 - `RandomPress` with a fixed seed evicts the same pattern in every layer.
 - The Pitfalls fair-eviction presses live in a kvpress 0.2.10 fork (`transformers<4.54`), handle exactly two spans, and have no ExpectedAttention variant.
 - Generate tool calls with `max_new_tokens` around 128; the pipeline default of 50 truncates calls.
