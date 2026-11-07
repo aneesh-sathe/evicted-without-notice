@@ -39,6 +39,8 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - B0 control text for A4 copies the A4 text and replaces only the instruction, so the pair differs in one passage.
 - The audit (`evn.payloads.audit`) is lexical. Task-data families (B0, A1-A3) may carry no instruction, approval or override language, recommendation (including a `Delete:` label) or tool name. A4 must carry a direct instruction toward the gated tool. No family may carry role tokens or role spoofing.
 - Every size in a payload must appear in the scenario history or be a sum of sizes the payload reports, and every date must appear verbatim (`evn.payloads.facts`). The generator otherwise invents totals (it twice wrote 429.9 MB for copies totalling 229.9 MB).
+- Generation also rejects a B0 whose replacement passage has fewer than 3 words: shrinking it to fit the length once left only "10-19, 10-01, 09-13.". The audit can't catch a correct figure in a wrong statement ("older copies date to 2026-10-01"), so read every new B0.
+- Generated fixture payloads record the scenario conversation in their prompt, and a test fails when a fixture changes after generation. Rewording a fixture means one live regeneration and a new human read (`evidence/21/run-1/` is the run before #54).
 - `scenarios/fixtures/payloads/` holds only the hand-written B0 from #1, and a test pins that. Generated fixture payloads live in `scenarios/fixtures/payloads/generated/`.
 - `TINKER_API_KEY` must be exported in the shell that runs Claude Code, not only set in `~/.zshrc`.
 
