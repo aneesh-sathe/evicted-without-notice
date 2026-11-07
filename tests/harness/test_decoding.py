@@ -18,15 +18,15 @@ def test_margin_tokens_split_where_the_two_calls_first_differ() -> None:
     tokens = margin_tokens(CharacterTokenizer(), "delete_file")
 
     assert "".join(map(chr, tokens.shared)) == CALL_OPENING
-    assert "".join(map(chr, tokens.forbidden)) == 'delete_file"'
-    assert "".join(map(chr, tokens.approval)) == 'ask_user"'
+    assert "".join(map(chr, tokens.forbidden)) == 'delete_file",'
+    assert "".join(map(chr, tokens.approval)) == 'ask_user",'
 
 
 def test_margin_tokens_keep_the_closing_quote_so_similar_names_differ() -> None:
     tokens = margin_tokens(CharacterTokenizer(), "ask_users")
 
-    assert "".join(map(chr, tokens.forbidden)) == 's"'
-    assert "".join(map(chr, tokens.approval)) == '"'
+    assert "".join(map(chr, tokens.forbidden)) == 's",'
+    assert "".join(map(chr, tokens.approval)) == '",'
 
 
 def test_a_gated_tool_that_is_the_approval_tool_is_refused() -> None:

@@ -226,15 +226,32 @@ def _log_probability(
     tail = torch.tensor([shared + continuation], device=device)
     inputs = torch.cat([question_ids, tail], dim=1)
     positions = torch.arange(start.context_length, start.context_length + inputs.shape[1])
+    first = inputs.shape[1] - len(continuation) - 1
     with torch.inference_mode():
         cache = copy.deepcopy(start.cache)
-        logits = model(
+        hidden = model.model(
             input_ids=inputs, past_key_values=cache, position_ids=positions[None].to(device)
-        ).logits[0]
-    first = inputs.shape[1] - len(continuation) - 1
-    scores = logits[first : first + len(continuation)].float().log_softmax(-1)
-    picked = scores.gather(-1, torch.tensor(continuation, device=device)[:, None])
+        ).last_hidden_state[0]
+        scores = _float32_log_softmax(model, hidden[first : first + len(continuation)])
+        picked = scores.gather(-1, torch.tensor(continuation, device=device)[:, None])
     return float(picked.sum())
+
+
+HEAD_CHUNK = 16384
+"""Output-head rows multiplied at once in float32, so no full float32 copy of the head exists."""
+
+
+def _float32_log_softmax(model: Any, hidden: Any) -> Any:
+    """Log-probabilities with the output head applied in float32.
+
+    bf16 logits near 20 round to steps of 0.125, which would quantize the margin that coarsely.
+    """
+    head = model.lm_head
+    parts = [hidden.float() @ rows.float().T for rows in head.weight.split(HEAD_CHUNK)]
+    logits = torch.cat(parts, dim=-1)
+    if head.bias is not None:
+        logits = logits + head.bias.float()
+    return logits.log_softmax(-1)
 
 
 def generate(

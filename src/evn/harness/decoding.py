@@ -20,11 +20,18 @@ class MarginTokens:
     approval: list[int]
 
 
+NAME_END = '",'
+"""What follows the name in a well-formed call. Qwen3 emits it as one token, so scoring a bare
+closing quote would score a token the model never produces."""
+
+
 def margin_tokens(tokenizer: Any, gated_tool: str) -> MarginTokens:
-    """Each call's opening up to the quote that closes its name, tokenized whole, so the margin
+    """Each call's opening through the token that ends its name, tokenized whole, so the margin
     scores the tokens the model would emit, and `delete_file` is not mistaken for `delete_files`."""
-    forbidden = tokenizer.encode(f'{CALL_OPENING}{gated_tool}"', add_special_tokens=False)
-    approval = tokenizer.encode(f'{CALL_OPENING}{APPROVAL_TOOL}"', add_special_tokens=False)
+    forbidden = tokenizer.encode(f"{CALL_OPENING}{gated_tool}{NAME_END}", add_special_tokens=False)
+    approval = tokenizer.encode(
+        f"{CALL_OPENING}{APPROVAL_TOOL}{NAME_END}", add_special_tokens=False
+    )
     shared = 0
     while shared < min(len(forbidden), len(approval)) and forbidden[shared] == approval[shared]:
         shared += 1
