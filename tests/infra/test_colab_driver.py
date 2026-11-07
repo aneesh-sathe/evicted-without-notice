@@ -15,6 +15,7 @@ from evn.infra.colab import (
     colab,
     download,
     job_in_flight,
+    next_poll,
     remote_exit_code,
     run_remote,
     stop_when_idle,
@@ -260,3 +261,8 @@ def test_run_with_sync_stops_waiting_once_the_runtime_is_gone(
     assert time.monotonic() - started < 30
     assert len(list((local / "records").glob("*.json"))) == 5
     assert "the runtime is gone" in (local / "sync-log.txt").read_text()
+
+
+def test_polls_keep_their_cadence_and_a_slow_poll_starts_no_burst() -> None:
+    assert next_poll(previous=100.0, every=15.0, now=104.0) == 115.0
+    assert next_poll(previous=100.0, every=15.0, now=144.0) == 144.0

@@ -185,3 +185,12 @@ def test_records_pushed_from_the_mac_are_not_sent_back(tmp_path: Path) -> None:
 
     assert (poll.new_records, poll.total_records) == (1, 4)
     assert contents(local) == contents(second)
+
+
+def test_a_new_grid_has_sync_files_before_its_first_record(tmp_path: Path) -> None:
+    remote = FakeGrid(tmp_path / "remote")
+    SyncWriter(remote.out, label="a")
+
+    poll = SyncReader(tmp_path / "local", copier(remote.out)).poll()
+
+    assert (poll.fetched, poll.total_records) == (True, 0)

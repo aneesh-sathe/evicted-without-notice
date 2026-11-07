@@ -9,6 +9,7 @@ from pathlib import Path
 TOTAL = 48
 LOST = 75
 PROGRESS = re.compile(r"^(\d{4}-\d\d-\d\dT[\d:.]+\+00:00) (\d+)/(\d+) (\S+\.json)$")
+POLL = re.compile(r"^(\S+) poll: \d+ new, (\d+) records")
 SUMMARY = re.compile(r"^(\d+) ran, (\d+) skipped, (\d+) in grid$", re.MULTILINE)
 failures = 0
 
@@ -79,6 +80,24 @@ def main() -> int:
         not late,
         f"every run repeated after the loss finished in the last {every:g} seconds before the stop",
         f"{len(repeated)} repeated, {after_stop} more finished after the stop",
+    )
+    # Downloads kept working for a moment after `colab stop`, so the poll after the stop can still
+    # bring records. Had the runtime died at the stop, only the polls that ended before it count.
+    polls = []
+    for line in (run / "synced" / "sync-log.txt").read_text().splitlines():
+        match = POLL.match(line)
+        if match:
+            polls.append((datetime.fromisoformat(match[1]), int(match[2])))
+    synced_by_stop = max((total for moment, total in polls if moment <= stopped), default=0)
+    report(
+        {name for _, name in before_stop[:synced_by_stop]} <= at_loss,
+        "the polls brought records in the order the first runtime finished them",
+    )
+    hard_loss = before_stop[synced_by_stop:]
+    report(
+        all(moment > window for moment, _ in hard_loss),
+        f"had the runtime died at the stop, each repeated run finished in its last {every:g} s",
+        f"{len(hard_loss)} would have been repeated",
     )
     summary = SUMMARY.findall((run / "second-grid.txt").read_text())
     ran, skipped, total = map(int, summary[-1]) if summary else (0, 0, 0)

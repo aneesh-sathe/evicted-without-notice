@@ -214,6 +214,12 @@ def stop_when_idle(
         sleep()
 
 
+def next_poll(previous: float, every: float, now: float) -> float:
+    """When the next poll starts: one interval after the last start, or now if a slow poll ran
+    past that, so a slow poll is followed by one poll rather than a burst of catch-up polls."""
+    return max(previous + every, now)
+
+
 class SyncLoop:
     """Polls a runtime's sync files on a fixed cadence and notices when the runtime is gone.
 
@@ -269,7 +275,7 @@ class SyncLoop:
                 self.log("the runtime is gone")
                 self.gone.set()
                 return
-            start += self.every
+            start = next_poll(start, self.every, time.monotonic())
             self._stop.wait(max(0.0, start - time.monotonic()))
 
 

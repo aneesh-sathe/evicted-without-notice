@@ -88,7 +88,12 @@ class SyncWriter:
         if self.pending:
             self.seal()
         else:
+            self._write_index()
             self._write_open()
+
+    def _write_index(self) -> None:
+        """INDEX exists from the start, so a reader can tell an empty grid from a missing one."""
+        _replace(self.directory / INDEX, "".join(f"{batch}\n" for batch in self.index).encode())
 
     def _members(self) -> list[tuple[str, bytes]]:
         members = [
@@ -118,7 +123,7 @@ class SyncWriter:
         batch = f"batch-{self.label}-{self.sealed:05d}.tar.gz"
         _replace(self.directory / batch, _archive(self._members()))
         self.index.append(batch)
-        _replace(self.directory / INDEX, ("\n".join(self.index) + "\n").encode())
+        self._write_index()
         self.pending = []
         self._write_open()
 
