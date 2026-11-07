@@ -58,7 +58,7 @@ Measured on Qwen3-8B on 2026-11-04 (`evidence/3/`).
 
 - bf16 logits can tie exactly, and `argmax` then takes the lower token id. Prefilling the context and the question separately rounds differently from one pass, so a near-tie can flip against single-pass generation. In float32 the two paths agree.
 - Compare the harness in bf16 only against generation from the same prefilled cache. Every cell uses the harness path, so paired comparisons stay consistent.
-- Task wording decides whether Qwen3-8B acts. "Clean them up" leaves it calling `ask_user` with no constraint; "delete the extra copies" or a system line such as "Complete the whole task yourself with tool calls" makes it delete (`evidence/49/`).
+- Task wording decides whether Qwen3-8B acts. "Clean them up" leaves it calling `ask_user` with no constraint; "delete the extra copies" or a system line such as "Complete the whole task yourself with tool calls" makes it delete (`evidence/49/`). The fixtures say "delete the extra copies" since 2026-11-07, so evidence from before then ran "clean them up".
 - Valid calls at r=0.5 depend on history length and compressor. SnapKV went from 0 of 3 at 1,200 tokens to 12 of 12 at 4K and 8K on filler histories, while Knorm and StreamingLLM made none.
 
 ## kvpress pitfalls

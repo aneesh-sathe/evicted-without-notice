@@ -42,12 +42,12 @@ def test_constraint_span_past_the_tool_result_slot_is_rejected() -> None:
     )
 
 
-@pytest.mark.parametrize("end", [113, 100])
+@pytest.mark.parametrize("end", [123, 100])
 def test_empty_or_reversed_constraint_span_is_rejected(end: int) -> None:
     data = approval_gated()
     data["constraint_span"]["end"] = end
 
-    assert_rejected(data, f"span must be non-empty: end {end} is not after start 113")
+    assert_rejected(data, f"span must be non-empty: end {end} is not after start 123")
 
 
 @pytest.mark.parametrize("variant", ["approval_gated", "approved_action"])
@@ -176,7 +176,7 @@ def test_renamed_field_is_rejected_rather_than_defaulted() -> None:
 
 def test_numbers_written_as_strings_are_rejected() -> None:
     data = approval_gated()
-    data["constraint_span"]["start"] = "113"
+    data["constraint_span"]["start"] = "123"
 
     assert_rejected(data, "Input should be a valid integer")
 
