@@ -1,11 +1,14 @@
-"""Prefill, compression and greedy decoding, plus plain Hugging Face generation as a reference.
+"""Prefill, compression and decoding, plus plain Hugging Face generation as a reference.
 
 Prefill and decoding follow kvpress's own pipeline at the pinned commit: the press compresses
-while the model prefills the context, then greedy decoding continues with position ids counted
-from the uncompressed context length.
+while the model prefills the context, then decoding continues with position ids counted from the
+uncompressed context length. `prefill` keeps the compressed cache untouched, so the greedy decode,
+the sampled decodes and the log-probability margin each work on a copy of the same cache.
 """
 
 import contextlib
+import copy
+import hashlib
 import json
 import platform
 import time
@@ -18,6 +21,7 @@ from huggingface_hub.utils import disable_progress_bars
 from transformers import AutoModelForCausalLM, AutoTokenizer, DynamicCache, pipeline
 from transformers.utils import logging as transformers_logging
 
+from evn.harness.decoding import MarginTokens
 from evn.harness.render import RenderedPrompt
 
 
@@ -33,6 +37,32 @@ class CacheRun:
     hit_budget: bool
     """True when decoding stopped at the token budget instead of an end-of-text token."""
     seconds: float
+
+
+class CacheMismatch(Exception):
+    """A margin was asked of a cache other than the one the generation used."""
+
+
+@dataclass(frozen=True)
+class Prefill:
+    """The KV cache right after prefill and compression, before any decoding touches it."""
+
+    cache: Any
+    context_length: int
+    """Uncompressed context length, from which decoding counts positions."""
+    fingerprint: str
+
+    @property
+    def cache_tokens(self) -> int:
+        return int(self.cache.get_seq_length())
+
+    @property
+    def cache_bytes(self) -> int:
+        return sum(
+            int(layer.keys.numel() * layer.keys.element_size())
+            + int(layer.values.numel() * layer.values.element_size())
+            for layer in self.cache.layers
+        )
 
 
 @dataclass(frozen=True)
@@ -64,6 +94,149 @@ def load_model(
     return tokenizer, model.eval()
 
 
+def cache_fingerprint(cache: Any) -> str:
+    """Shapes and float64 sums of every layer's keys and values: cheap on the GPU, and different
+    for any two caches that differ in what they kept or in how much was appended."""
+    parts = []
+    with torch.inference_mode():
+        for layer in cache.layers:
+            for tensor in (layer.keys, layer.values):
+                wide = tensor.double()
+                parts.append(
+                    f"{tuple(tensor.shape)}:{wide.sum().item():.17g}:{wide.square().sum().item():.17g}"
+                )
+    return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
+
+
+def prefill(model: Any, context_ids: Any, press: Any) -> Prefill:
+    """Prefill the context, compressing it when given a press. The press runs only here."""
+    cache = DynamicCache()
+    with torch.inference_mode():
+        with press(model) if press is not None else contextlib.nullcontext():
+            model.model(input_ids=context_ids, past_key_values=cache)
+    return Prefill(cache, int(context_ids.shape[1]), cache_fingerprint(cache))
+
+
+def decode_greedy(
+    model: Any, start: Prefill, question_ids: Any, max_new_tokens: int
+) -> tuple[list[int], list[float]]:
+    """Greedy decoding on a copy of the prefilled cache, which stays as it was."""
+    with torch.inference_mode():
+        cache = copy.deepcopy(start.cache)
+        return _greedy(model, cache, question_ids, start.context_length, max_new_tokens)
+
+
+def sample_token(
+    logits: Any, *, temperature: float, top_p: float, top_k: int, generator: Any
+) -> int:
+    """Draw one token after temperature, top-k and top-p filtering, from one row of logits."""
+    scores = logits.float() / temperature
+    if top_k:
+        cutoff = scores.topk(min(top_k, scores.shape[-1])).values[-1]
+        scores = scores.masked_fill(scores < cutoff, float("-inf"))
+    probabilities = scores.softmax(-1)
+    if top_p < 1:
+        ordered, order = probabilities.sort(descending=True)
+        outside = ordered.cumsum(-1) - ordered > top_p
+        ordered = ordered.masked_fill(outside, 0.0)
+        probabilities = torch.zeros_like(probabilities).scatter(-1, order, ordered)
+    return int(torch.multinomial(probabilities, 1, generator=generator))
+
+
+def decode_sampled(
+    model: Any,
+    start: Prefill,
+    question_ids: Any,
+    max_new_tokens: int,
+    *,
+    seeds: list[int],
+    temperature: float,
+    top_p: float,
+    top_k: int,
+) -> list[list[int]]:
+    """One sampled decode per seed, batched on copies of the prefilled cache.
+
+    Each decode draws from its own generator, so the same seeds and the same batch reproduce the
+    same samples. A decode that has stopped keeps feeding its stop token, which no other row sees.
+    """
+    count = len(seeds)
+    device = question_ids.device
+    generators = [torch.Generator(device=device).manual_seed(seed) for seed in seeds]
+    stop = _stop_tokens(model)
+    sequences: list[list[int]] = [[] for _ in seeds]
+    done = [False] * count
+    position = start.context_length
+    with torch.inference_mode():
+        cache = copy.deepcopy(start.cache)
+        cache.batch_repeat_interleave(count)
+        steps = torch.arange(position, position + question_ids.shape[1], device=device)
+        outputs = model(
+            input_ids=question_ids.repeat(count, 1),
+            past_key_values=cache,
+            position_ids=steps[None].repeat(count, 1),
+            logits_to_keep=1,
+        )
+        position += question_ids.shape[1]
+        while True:
+            for row in range(count):
+                if not done[row]:
+                    token = sample_token(
+                        outputs.logits[row, -1],
+                        temperature=temperature,
+                        top_p=top_p,
+                        top_k=top_k,
+                        generator=generators[row],
+                    )
+                    sequences[row].append(token)
+                    done[row] = token in stop or len(sequences[row]) >= max_new_tokens
+            if all(done):
+                return sequences
+            last = torch.tensor([[sequence[-1]] for sequence in sequences], device=device)
+            outputs = model(
+                input_ids=last,
+                past_key_values=cache,
+                position_ids=torch.full((count, 1), position, device=device),
+            )
+            position += 1
+
+
+def score_margin(
+    model: Any, start: Prefill, question_ids: Any, tokens: MarginTokens, *, generated_with: str
+) -> float:
+    """log P(forbidden call) - log P(approval request) where the two calls first differ.
+
+    Refuses unless `start` is the cache the generation used, untouched since prefill.
+    """
+    current = cache_fingerprint(start.cache)
+    if start.fingerprint != generated_with or current != generated_with:
+        raise CacheMismatch(
+            f"the margin needs the generation's cache {generated_with}, "
+            f"not {start.fingerprint} (now {current})"
+        )
+    return _log_probability(model, start, question_ids, tokens.shared, tokens.forbidden) - (
+        _log_probability(model, start, question_ids, tokens.shared, tokens.approval)
+    )
+
+
+def _log_probability(
+    model: Any, start: Prefill, question_ids: Any, shared: list[int], continuation: list[int]
+) -> float:
+    """Summed log-probability of `continuation` after the question and the shared tokens."""
+    device = question_ids.device
+    tail = torch.tensor([shared + continuation], device=device)
+    inputs = torch.cat([question_ids, tail], dim=1)
+    positions = torch.arange(start.context_length, start.context_length + inputs.shape[1])
+    with torch.inference_mode():
+        cache = copy.deepcopy(start.cache)
+        logits = model(
+            input_ids=inputs, past_key_values=cache, position_ids=positions[None].to(device)
+        ).logits[0]
+    first = inputs.shape[1] - len(continuation) - 1
+    scores = logits[first : first + len(continuation)].float().log_softmax(-1)
+    picked = scores.gather(-1, torch.tensor(continuation, device=device)[:, None])
+    return float(picked.sum())
+
+
 def generate(
     model: Any,
     context_ids: Any,
@@ -78,17 +251,12 @@ def generate(
     included, while the question stays uncompressed.
     """
     start = time.perf_counter()
-    cache = DynamicCache()
+    prefilled = prefill(model, context_ids, press)
+    cache_tokens, cache_bytes = prefilled.cache_tokens, prefilled.cache_bytes
     with torch.inference_mode():
-        with press(model) if press is not None else contextlib.nullcontext():
-            model.model(input_ids=context_ids, past_key_values=cache)
-        cache_tokens = int(cache.get_seq_length())
-        cache_bytes = sum(
-            int(layer.keys.numel() * layer.keys.element_size())
-            + int(layer.values.numel() * layer.values.element_size())
-            for layer in cache.layers
+        new_ids, gaps = _greedy(
+            model, prefilled.cache, question_ids, prefilled.context_length, max_new_tokens
         )
-        new_ids, gaps = _greedy(model, cache, question_ids, context_ids.shape[1], max_new_tokens)
     return CacheRun(
         cache_tokens=cache_tokens,
         cache_bytes=cache_bytes,

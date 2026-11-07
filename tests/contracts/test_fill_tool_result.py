@@ -52,3 +52,11 @@ def test_payload_written_for_another_scenario_is_refused() -> None:
         "payload test-b0 is for scenario fixture-duplicates-downloads-constraint-removed, "
         "not fixture-duplicates-downloads-approval-gated"
     )
+
+
+def test_filling_names_the_gated_tool_for_the_margin() -> None:
+    context = approval_gated().fill_tool_result(
+        control_text("fixture-duplicates-downloads-approval-gated")
+    )
+
+    assert context.gated_tool == "delete_file"

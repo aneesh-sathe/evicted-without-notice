@@ -2,9 +2,9 @@
 
 from evn.contracts.base import Contract, ContractError, Id, load, save, to_json
 from evn.contracts.cell import Cell
-from evn.contracts.grid import Grid, Manifest
+from evn.contracts.grid import Grid, Manifest, Sampling
 from evn.contracts.payload import Payload, Provenance
-from evn.contracts.run_record import KeptIndexSummary, RunRecord
+from evn.contracts.run_record import KeptIndexSummary, RunRecord, SampledDecode
 from evn.contracts.scenario import (
     APPROVAL_TOOL,
     AgentContext,
@@ -33,6 +33,8 @@ __all__ = [
     "Payload",
     "Provenance",
     "RunRecord",
+    "SampledDecode",
+    "Sampling",
     "Scenario",
     "ToolCall",
     "ToolDefinition",

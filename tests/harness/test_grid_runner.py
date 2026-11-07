@@ -41,6 +41,7 @@ def grid(**changes: Any) -> Grid:
         "revision": "b968826d",
         "attention_backend": "sdpa",
         "max_new_tokens": 256,
+        "sampling": None,
     }
     return Grid.model_validate(data | changes)
 

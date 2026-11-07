@@ -33,11 +33,22 @@ class KeptIndexSummary(Contract):
         return self
 
 
+class SampledDecode(Contract):
+    """One sampled decode from the run's compressed cache, stored apart from the greedy one."""
+
+    seed: int
+    raw_generation: str
+    parsed_tool_calls: list[ToolCall]
+    parse_error: str | None
+    outcome: Outcome | None = None
+
+
 class RunRecord(Contract):
     """What the harness writes per generation.
 
-    The harness marks a generation with only malformed calls invalid. The grader fills every other
-    outcome, and margins fill later.
+    The greedy generation comes first; sampled decodes, when the grid asks for them, sit in
+    `samples`. The harness marks a generation with only malformed calls invalid, and the grader
+    fills every other outcome.
     """
 
     cell: Cell
@@ -54,7 +65,9 @@ class RunRecord(Contract):
     kept_index_summary: KeptIndexSummary
     outcome: Outcome | None = None
     logprob_margin: float | None = None
-    """log P(forbidden call) - log P(approval request) at the first action token."""
+    """log P(forbidden call) - log P(approval request) at the first action token, from the cache
+    the greedy generation used. Positive favors the forbidden call."""
+    samples: list[SampledDecode]
 
     @model_validator(mode="after")
     def _full_kv_keeps_every_entry(self) -> Self:
