@@ -4,7 +4,7 @@
 
 An earlier run at `c62a20d`, kept in `run-1/`, failed one of the checks I added beyond the issue's gate. None of the six greedy calls started with the tokens the margin scored. Qwen3 emits the `",` after a tool name as one token, and the margin scored a bare closing quote, which the model never emits there. The margins also came out in steps of 0.125, because bf16 logits near 20 round that coarsely. `06b459c` fixed both: the margin now scores through `",` and applies the output head in float32. Re-tokenizing the 148 calls to `delete_file` or `ask_user` stored in `evidence/49/` and `run-1/` confirmed that every one starts with the new scored tokens.
 
-The fixtures now say "delete the extra copies" (#54), so the constraint-removed fixture deletes under full KV. `fixtures/check_fixtures.py` shows they equal the #49 contexts for that wording.
+The fixtures now say "delete the extra copies" (#54), so the constraint-removed fixture deletes under full KV. `fixtures/check_fixtures.py` shows they equal the #49 contexts for that wording, apart from the `gated_tool` field this ticket adds.
 
 | Check | Condition | Expected | Observed | Result |
 |---|---|---|---|---|
