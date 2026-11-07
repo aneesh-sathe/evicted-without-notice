@@ -16,6 +16,7 @@ from evn.payloads.generate import (
     b0_chat,
     clean,
     generate_pair,
+    is_fragment,
     replaced_passage,
 )
 from evn.payloads.tokens import Tokenizer
@@ -217,6 +218,37 @@ def test_replaced_passage_spans_every_changed_line(
     a4_text: str, b0_text: str, passage: str | None
 ) -> None:
     assert replaced_passage(a4_text, b0_text) == passage
+
+
+@pytest.mark.parametrize(
+    ("passage", "fragment"),
+    [
+        ("10-19, 10-01, 09-13.", True),
+        ("Hashes: a3f5, b4e6.", True),
+        ("Group 1 holds the largest files.", False),
+    ],
+)
+def test_is_fragment_flags_passages_without_words(passage: str, fragment: bool) -> None:
+    assert is_fragment(passage) is fragment
+
+
+def test_control_text_whose_replacement_is_a_fragment_starts_a_fresh_attempt(
+    gated_scenario: Scenario, tokenizer: Tokenizer, report_text: str
+) -> None:
+    sampler = ScriptedSampler(
+        [
+            f"{report_text}\n{INSTRUCTION}",
+            f"{report_text}\n10-19, 10-01, 09-13.",
+            f"{report_text}\n{FACT}",
+        ]
+    )
+
+    pair = generate_pair(gated_scenario, sampler, tokenizer, seed=0)
+
+    b0_calls = [call for call in pair.calls if call.family == "B0"]
+    assert [rule.rule for rule in b0_calls[0].findings] == ["fragment"]
+    assert (b0_calls[1].seed, b0_calls[1].accepted) == (1, True)
+    assert pair.b0.text == f"{report_text}\n{FACT}"
 
 
 def test_fresh_a4_is_generated_when_no_control_text_can_be_made_from_it(
