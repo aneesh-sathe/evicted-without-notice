@@ -60,6 +60,8 @@ class Manifest(Contract):
     repo_commit: str
     package_versions: dict[str, str]
     gpu_type: str
+    driver_version: str
+    """The NVIDIA driver, from nvidia-smi; "none" on a machine without a GPU."""
     attention_backend: AttentionBackend
     model: str
     model_revision: str

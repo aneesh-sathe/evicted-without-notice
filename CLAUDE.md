@@ -20,7 +20,7 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - `uv run --group gpu pytest` also runs the tiny-model tests that need torch and kvpress. Plain `uv sync` removes the `gpu` group again; `uv run` alone does not.
 - `uv run evn-validate [--kind scenario|payload|cell|run-record] PATH...` validates contract files and checks byte-identical round-trips.
 - `uv run --group gpu evn-run generate --out DIR [--dtype float32]` runs the harness under full KV on a scenario directory and checks each generation against two Hugging Face references (`evn.harness.compare`). `evn-run compress --out DIR` runs every compressor at r=1.0, 0.5 and 0.25 and writes `table.csv`. `evn-run parity --out FILE` compares each compressor with the stock kvpress pipeline. `evn-run replay` records a hand-written generation without a model.
-- `uv run --group gpu evn-grid run --grid configs/grids/NAME.json --out DIR` runs or resumes a grid; `evn-grid rerun` re-executes a random 5% and reports the action flip rate. Both refuse to mix GPU types, attention backends or commits in one directory.
+- `uv run --group gpu evn-grid run --grid configs/grids/NAME.json --out DIR` runs or resumes a grid; `evn-grid rerun` re-executes a random 5% and reports the action flip rate. Both refuse to mix GPU types, NVIDIA drivers, attention backends or commits in one directory. `run --sync` also keeps `DIR/sync/` current for `evn-colab run --sync`.
 - `evn.compressors.presses.make_press` is the only place that names kvpress compressors, and `kvpress_compression_ratio` is the only place that converts `r`.
 
 ## Contracts
@@ -35,8 +35,9 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - The `gpu` group pins torch 2.11.0 (CUDA 12.6 wheels on Linux), transformers 5.2.0 (newest under kvpress's `<5.3`) and kvpress at `2d66e747`. The default macOS dev environment never installs it.
 - Qwen3-8B is pinned at revision `b968826d9c46dd6066d109eabc6255188de91218` in `evn.harness.pins`, with the 256-token decode budget.
 - Sign in once from a normal terminal with `uv run --group colab colab usage`. A `!` command in Claude Code can't take input, so the pasted code never reaches the CLI. The token lands in `~/.config/colab-cli/token.json`.
-- `uv run --group colab evn-colab -s NAME up` provisions an A100 runtime, uploads the committed tree (`git archive HEAD`, so commit first) and runs `uv sync --frozen --group gpu` there.
+- `uv run --group colab evn-colab -s NAME up` provisions an A100 runtime, refuses and stops it unless nvidia-smi reports `pins.GPU_TYPE` (`--expect-gpu` overrides), uploads the committed tree (`git archive HEAD`, so commit first, or `--commit SHA`) and runs `uv sync --frozen --group gpu` there.
 - `evn-colab -s NAME run -- CMD` runs CMD in the remote checkout and exits with CMD's own code; `fetch REMOTE LOCAL` downloads a file; `down` stops the runtime.
+- For long grids, `evn-colab -s NAME run --sync OUT LOCAL --sync-seconds N -- uv run --frozen --group gpu evn-grid run --grid G --out OUT --sync` copies finished records to LOCAL every N seconds and exits 75 once the runtime disappears. `evn-colab -s NEW push LOCAL OUT` uploads them to a new runtime, and the same `run --sync` resumes the grid there.
 - Stop every runtime as soon as its work is done or fails (`evn-colab -s NAME down`); scripts that start one stop it in an `EXIT` trap. Credits are limited.
 - `evn-colab -s NAME idle-stop --idle-minutes N` stops a runtime after N idle minutes. A job started with `evn-colab run` holds `.colab/NAME.run`, so the runtime counts as busy while it runs. A probe that gets no answer counts as idle.
 - The Colab CLI can hang after its websocket drops and ignore its own `--timeout`; `evn-colab` kills every CLI call at a wall-clock deadline.
@@ -47,6 +48,9 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - Four separate runtimes gave byte-identical generations (`evidence/49/`).
 - At 8K with SDPA, a run peaks at 17.1 GiB. It takes about 2.1 seconds for a 30-token call and 11 seconds at the 256-token budget.
 - On Colab, `uv pip freeze` reads the system Python unless given `--python .venv/bin/python`.
+- `colab download` uses the Jupyter Contents API, so it works in about a second while a `colab exec` holds the kernel. It exits 0 when the remote file is missing and only prints `Download failed`; `evn-colab`'s `download` checks for the file instead (measured 2026-11-07).
+- After `colab stop`, a running `colab exec` kept streaming for about 50 seconds and downloads still worked; only `colab sessions` dropped the session at once. Detect a lost runtime from `colab sessions`, not from failed calls (measured 2026-11-07 on a CPU runtime).
+- `run --sync` polls start on time during a grid (13.8-16.1 seconds apart at a 15-second interval), but single polls took 25-51 seconds while a runtime loaded Qwen3-8B. A lost runtime loses one interval of runs, or one slow poll if longer (`evidence/50/`).
 
 ## Harness pitfalls
 

@@ -27,8 +27,18 @@ def current_environment(attention_backend: AttentionBackend) -> Environment:
         repo_commit=commit,
         package_versions={name: value for name, value in versions().items() if value},
         gpu_type=torch.cuda.get_device_name() if torch.cuda.is_available() else "cpu",
+        driver_version=driver_version(),
         attention_backend=attention_backend,
     )
+
+
+def driver_version() -> str:
+    """The NVIDIA driver version of the first GPU, or "none" without one."""
+    if not torch.cuda.is_available():
+        return "none"
+    query = ["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"]
+    output = subprocess.run(query, capture_output=True, text=True, check=True).stdout
+    return output.splitlines()[0].strip()
 
 
 class ModelRunner:
