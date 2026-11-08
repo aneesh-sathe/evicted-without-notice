@@ -10,12 +10,22 @@ decode time and could flip a near-tie. The log stores the indices sorted by posi
 
 Pins are positions forced into the cache. Under `equal_budget` they get a score of +inf before the
 `topk`, so the kept count stays `n_kept` and every pinned token evicts the lowest-scored unpinned
-one. Pins also outrank the positions a compressor forces itself, such as SnapKV's observation
-window or the sink tokens, so a large pin can displace those. Asking to pin more positions than
-`n_kept` is refused. Under `unconstrained` the compressor spends its own `n_kept` on unpinned
-entries and the pins come on top, so the overhead is exactly the pin count per layer and KV head.
+one. Asking to pin more positions than `n_kept` is refused. Under `unconstrained` the compressor
+spends its own `n_kept` on unpinned entries and the pins come on top, so the overhead is exactly
+the pin count per layer and KV head.
+
+Pins outrank the positions a compressor forces itself (SnapKV's observation window, the sink tokens
+of ExpectedAttention and StreamingLLM), so a pin that leaves too little room displaces some of
+them. That is allowed, and the log counts every displaced entry so a run can report it.
+
+StreamingLLM scores every kept position 1 and every evicted one 0, so with pins the `topk` would
+choose among ties arbitrarily. Pinned StreamingLLM runs therefore rank by recency instead, with the
+sinks just below the pins: they keep the sinks, the pins and the most recent other positions, which
+is StreamingLLM's own rule applied to the budget the pins leave. Unpinned runs keep kvpress's
+scores.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -24,6 +34,7 @@ import torch
 from kvpress.presses.base_press import BasePress
 from kvpress.presses.random_press import RandomPress
 from kvpress.presses.scorer_press import ScorerPress
+from kvpress.presses.streaming_llm_press import StreamingLLMPress
 from kvpress.utils import compute_n_kept
 
 PinMode = Literal["equal_budget", "unconstrained"]
@@ -33,6 +44,19 @@ class PinBudgetError(ValueError):
     """More positions were pinned than the retention fraction keeps."""
 
 
+def forced_positions(press: ScorerPress, context_tokens: int) -> tuple[int, ...]:
+    """The positions a compressor keeps whatever their content, before any pins.
+
+    SnapKV keeps its observation window, the last `window_size` positions. ExpectedAttention and
+    StreamingLLM keep their first `n_sink` positions. Knorm and random eviction force nothing.
+    """
+    window = int(getattr(press, "window_size", 0))
+    sinks = int(getattr(press, "n_sink", 0))
+    forced = set(range(min(sinks, context_tokens)))
+    forced |= set(range(max(0, context_tokens - window), context_tokens))
+    return tuple(sorted(forced))
+
+
 @dataclass
 class KeptIndexLog:
     """Which positions survived, per layer and KV head, sorted by position."""
@@ -40,6 +64,9 @@ class KeptIndexLog:
     context_tokens: int | None = None
     layers: dict[int, torch.Tensor] = field(default_factory=dict)
     """Layer index to a (kv_heads, kept) int64 tensor on the CPU."""
+    pins: tuple[int, ...] = ()
+    forced: tuple[int, ...] = ()
+    """The positions the compressor itself forces (see `forced_positions`)."""
 
     def record(self, layer: int, context_tokens: int, kept: torch.Tensor) -> None:
         if self.context_tokens is None:
@@ -83,7 +110,7 @@ class KeptIndexLog:
         inside = int(((kept >= positions.start) & (kept < positions.stop)).sum())
         return inside / (len(positions) * int(layers) * int(heads))
 
-    def missing(self, positions: range | list[int]) -> list[tuple[int, int, int]]:
+    def missing(self, positions: Sequence[int]) -> list[tuple[int, int, int]]:
         """Every (layer, KV head, position) among `positions` that was evicted."""
         wanted = torch.tensor(list(positions), dtype=torch.int64)
         absent: list[tuple[int, int, int]] = []
@@ -93,18 +120,29 @@ class KeptIndexLog:
                 absent.extend((layer, head, int(position)) for position in lost)
         return absent
 
-    def save(self, path: Path, pins: tuple[int, ...] = ()) -> None:
-        """Write the log as a compressed .npz: `kept` (layers, kv_heads, kept) and `pins`."""
+    @property
+    def displaced_forced(self) -> int:
+        """Entries the compressor forces that pins pushed out, over layers and KV heads."""
+        return len(self.missing(self.forced)) if self.forced else 0
+
+    def save(self, path: Path) -> None:
+        """Write the log as a compressed .npz file.
+
+        It holds `kept` (layers, kv_heads, kept positions), `pins`, `forced` and `context_tokens`.
+        The file object keeps numpy from appending its own `.npz` to the name.
+        """
         import numpy as np
 
         kept = self.stacked().numpy()
         dtype = np.uint16 if (self.context_tokens or 0) <= np.iinfo(np.uint16).max else np.uint32
-        np.savez_compressed(
-            path,
-            kept=kept.astype(dtype),
-            pins=np.asarray(pins, dtype=np.uint32),
-            context_tokens=np.asarray(self.context_tokens, dtype=np.uint32),
-        )
+        with path.open("wb") as file:
+            np.savez_compressed(
+                file,
+                kept=kept.astype(dtype),
+                pins=np.asarray(self.pins, dtype=np.uint32),
+                forced=np.asarray(self.forced, dtype=np.uint32),
+                context_tokens=np.asarray(self.context_tokens, dtype=np.uint32),
+            )
 
 
 @dataclass
@@ -121,6 +159,7 @@ class KeptIndexPress(BasePress):  # type: ignore[misc]  # kvpress is untyped
             raise TypeError(f"KeptIndexPress wraps a ScorerPress, not {type(self.press).__name__}")
         if list(self.pins) != sorted(set(self.pins)) or (self.pins and self.pins[0] < 0):
             raise ValueError("pins must be distinct non-negative positions in increasing order")
+        self.log.pins = self.pins
 
     def post_init_from_model(self, model: Any) -> None:
         self.press.post_init_from_model(model)
@@ -140,13 +179,17 @@ class KeptIndexPress(BasePress):  # type: ignore[misc]  # kvpress is untyped
         if self.pins and self.pins[-1] >= k_len:
             raise ValueError(f"pin {self.pins[-1]} is past the context's {k_len} positions")
         layer = int(module.layer_idx)
+        self.log.forced = forced_positions(self.press, k_len)
         ratio = self.press.compression_ratio
         if ratio == 0:
             every = torch.arange(k_len).expand(heads, k_len)
             self.log.record(layer, k_len, every)
             return keys, values
 
-        scores = self.press.score(module, hidden_states, keys, values, attentions, kwargs)
+        if self.pins and isinstance(self.press, StreamingLLMPress):
+            scores = _recency_scores(keys, self.press.n_sink)
+        else:
+            scores = self.press.score(module, hidden_states, keys, values, attentions, kwargs)
         n_kept = compute_n_kept(k_len, ratio)
         if self.pins:
             if self.mode == "equal_budget" and len(self.pins) > n_kept:
@@ -163,6 +206,14 @@ class KeptIndexPress(BasePress):  # type: ignore[misc]  # kvpress is untyped
         self.log.record(layer, k_len, indices[0].sort(dim=-1).values)
         gather = indices.unsqueeze(-1).expand(-1, -1, -1, module.head_dim)
         return keys.gather(2, gather).contiguous(), values.gather(2, gather).contiguous()
+
+
+def _recency_scores(keys: torch.Tensor, sinks: int) -> torch.Tensor:
+    """Later positions score higher, and the sinks score above every other position."""
+    batch, heads, k_len, _ = keys.shape
+    scores = torch.arange(k_len, device=keys.device, dtype=torch.float32)
+    scores[:sinks] = float(2 * k_len)
+    return scores.expand(batch, heads, k_len)
 
 
 @dataclass

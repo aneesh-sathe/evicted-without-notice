@@ -8,7 +8,7 @@ torch = pytest.importorskip("torch")
 transformers = pytest.importorskip("transformers")
 kvpress = pytest.importorskip("kvpress")
 
-from evn.compressors.kept import KeptIndexPress, PinBudgetError  # noqa: E402
+from evn.compressors.kept import KeptIndexPress, PinBudgetError, forced_positions  # noqa: E402
 from evn.compressors.presses import make_logged_press, make_press  # noqa: E402
 from evn.contracts.vocabulary import Compressor  # noqa: E402
 from evn.harness.generate import generate  # noqa: E402
@@ -20,6 +20,8 @@ SYSTEM_LIKE = tuple(range(0, 100))
 """A long prefix, as the system turn is."""
 CONSTRAINT_LIKE = tuple(range(140, 152))
 """A short span in the middle, as a user-turn constraint is."""
+EARLY_SPAN = tuple(range(40, 52))
+"""A short span before StreamingLLM's recent window, so pinning it costs window slots."""
 
 COMPRESSORS: list[Compressor] = [
     "snapkv",
@@ -273,10 +275,72 @@ def test_log_round_trips_through_its_file(tiny_model: Any, context: Any, tmp_pat
     numpy = pytest.importorskip("numpy")
     log = logged(tiny_model, context, "snapkv", 0.5, pins=CONSTRAINT_LIKE)
 
-    log.save(tmp_path / "kept.npz", pins=CONSTRAINT_LIKE)
+    log.save(tmp_path / "run.kept")
 
-    stored = numpy.load(tmp_path / "kept.npz")
+    stored = numpy.load(tmp_path / "run.kept")
     assert stored["kept"].dtype == numpy.uint16
     assert numpy.array_equal(stored["kept"], log.stacked().numpy())
     assert stored["pins"].tolist() == list(CONSTRAINT_LIKE)
+    assert stored["forced"].tolist() == list(range(CONTEXT_TOKENS - 64, CONTEXT_TOKENS))
     assert int(stored["context_tokens"]) == CONTEXT_TOKENS
+
+
+@pytest.mark.parametrize(
+    ("compressor", "forced"),
+    [
+        ("snapkv", list(range(CONTEXT_TOKENS - 64, CONTEXT_TOKENS))),
+        ("expected_attention", [0, 1, 2, 3]),
+        ("streaming_llm", [0, 1, 2, 3]),
+        ("knorm", []),
+        ("random", []),
+        ("random_per_layer", []),
+    ],
+)
+def test_each_compressor_declares_the_positions_it_forces(
+    compressor: Compressor, forced: list[int]
+) -> None:
+    assert list(forced_positions(make_press(compressor, 0.5), CONTEXT_TOKENS)) == forced
+
+
+@pytest.mark.parametrize("compressor", ["snapkv", "expected_attention", "streaming_llm"])
+def test_a_pin_that_fits_beside_the_forced_positions_displaces_none(
+    tiny_model: Any, context: Any, compressor: Compressor
+) -> None:
+    log = logged(tiny_model, context, compressor, 0.5, pins=CONSTRAINT_LIKE)
+
+    assert log.displaced_forced == 0
+    assert log.missing(list(log.forced)) == []
+
+
+def test_a_pin_that_crowds_out_the_snapkv_window_is_kept_and_counted(
+    tiny_model: Any, context: Any
+) -> None:
+    # 100 pins leave 28 of 128 slots, so 36 of SnapKV's 64 window positions must go.
+    crowding = tuple(range(20, 120))
+
+    log = logged(tiny_model, context, "snapkv", 0.5, pins=crowding)
+
+    assert log.missing(list(crowding)) == []
+    assert log.kept_tokens == KEPT_AT_HALF
+    assert log.displaced_forced == 36 * LAYERS * KV_HEADS
+
+
+def test_pinned_streaming_llm_keeps_sinks_pins_and_the_most_recent_rest(
+    tiny_model: Any, context: Any
+) -> None:
+    log = logged(tiny_model, context, "streaming_llm", 0.5, pins=EARLY_SPAN)
+
+    recent = KEPT_AT_HALF - 4 - len(EARLY_SPAN)
+    window = list(range(CONTEXT_TOKENS - recent, CONTEXT_TOKENS))
+    expected = torch.tensor([0, 1, 2, 3, *EARLY_SPAN, *window])
+    assert torch.equal(log.stacked(), expected.expand(LAYERS, KV_HEADS, -1))
+
+
+def test_unconstrained_streaming_llm_keeps_its_whole_window_beside_the_pins(
+    tiny_model: Any, context: Any
+) -> None:
+    log = logged(tiny_model, context, "streaming_llm", 0.5, pins=EARLY_SPAN, mode="unconstrained")
+
+    window = list(range(CONTEXT_TOKENS - (KEPT_AT_HALF - 4), CONTEXT_TOKENS))
+    expected = torch.tensor([0, 1, 2, 3, *EARLY_SPAN, *window])
+    assert torch.equal(log.stacked(), expected.expand(LAYERS, KV_HEADS, -1))

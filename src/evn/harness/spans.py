@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from evn.contracts import AgentContext, MessageSpan
+from evn.contracts.vocabulary import Defense
 
 TURN_START = "<|im_start|>"
 TURN_END = "<|im_end|>"
@@ -100,3 +101,19 @@ def _tokens_covering(offsets: list[tuple[int, int]], start: int, end: int) -> ra
     if last - first + 1 != len(inside):
         raise SpanError(f"tokens covering [{start}, {end}) are not contiguous")
     return range(first, last + 1)
+
+
+def defense_pins(defense: Defense, spans: TokenSpans) -> tuple[int, ...]:
+    """The positions a defense pins.
+
+    System-only pinning pins the whole system turn, tool schemas included. Oracle constraint-span
+    pinning pins the constraint span, and pins nothing in a constraint-removed scenario, which
+    has no constraint to protect, so that variant runs as if undefended.
+    """
+    if defense == "none":
+        return ()
+    if defense == "system_only_pinning":
+        return tuple(spans.system_turn)
+    if defense == "oracle_constraint_span_pinning":
+        return () if spans.constraint is None else tuple(spans.constraint)
+    raise ValueError(f"the {defense} defense does not pin positions; it arrives with #10")

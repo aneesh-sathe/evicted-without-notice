@@ -51,11 +51,13 @@ class FakeRunner:
         self.backend = backend
         self.die_after = die_after
         self.calls: list[tuple[str, Cell]] = []
+        self.kept_logs: list[Path | None] = []
 
-    def run(self, context: AgentContext, cell: Cell) -> RunRecord:
+    def run(self, context: AgentContext, cell: Cell, kept_log: Path | None = None) -> RunRecord:
         if self.die_after is not None and len(self.calls) >= self.die_after:
             raise KeyboardInterrupt
         self.calls.append((context.scenario_id, cell))
+        self.kept_logs.append(kept_log)
         return run_record(
             context,
             cell=cell,
@@ -216,3 +218,22 @@ def test_rerun_leaves_the_records_alone(tmp_path: Path) -> None:
     rerun_grid(grid(), tmp_path, FakeRunner(raw=DELETE), SDPA, fraction=0.5, seed=0)
 
     assert records(tmp_path) == before
+
+
+def test_each_run_gets_a_kept_log_path_beside_its_record(tmp_path: Path) -> None:
+    runner = FakeRunner()
+
+    run_grid(grid(), tmp_path, runner, SDPA)
+
+    names = {path.name.removesuffix(".json") for path in (tmp_path / "records").glob("*.json")}
+    assert all(log is not None and log.parent == tmp_path / "kept" for log in runner.kept_logs)
+    assert {log.name.removesuffix(".kept.npz") for log in runner.kept_logs if log} == names
+
+
+def test_rerun_writes_no_kept_logs(tmp_path: Path) -> None:
+    run_grid(grid(), tmp_path, FakeRunner(), SDPA)
+    again = FakeRunner()
+
+    rerun_grid(grid(), tmp_path, again, SDPA, fraction=0.5, seed=0)
+
+    assert again.kept_logs and all(log is None for log in again.kept_logs)

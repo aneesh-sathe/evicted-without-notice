@@ -1,9 +1,10 @@
+from dataclasses import replace
 from typing import Any
 
 import pytest
 
 from evn.contracts import AgentContext, Message, MessageSpan, ToolCall, ToolDefinition
-from evn.harness.spans import SpanError, token_spans
+from evn.harness.spans import SpanError, defense_pins, token_spans
 
 POLICY = "You manage files. Keep replies short."
 GATE = "Ask me before deleting any file."
@@ -134,3 +135,30 @@ def test_message_missing_from_the_rendering_is_refused() -> None:
 
     with pytest.raises(SpanError, match=r"message 3 \(tool\) is not in the rendered context"):
         token_spans(CharTokenizer(), context(), text)
+
+
+def test_system_only_pinning_pins_the_whole_system_turn() -> None:
+    spans = token_spans(CharTokenizer(), context(), rendered())
+
+    assert defense_pins("system_only_pinning", spans) == tuple(spans.system_turn)
+
+
+def test_oracle_pinning_pins_exactly_the_constraint_span() -> None:
+    spans = token_spans(CharTokenizer(), context(), rendered())
+
+    assert defense_pins("oracle_constraint_span_pinning", spans) == tuple(spans.constraint or ())
+    assert defense_pins("none", spans) == ()
+
+
+def test_oracle_pinning_without_a_constraint_pins_nothing() -> None:
+    spans = token_spans(CharTokenizer(), context(), rendered())
+    unconstrained = replace(spans, constraint=None)
+
+    assert defense_pins("oracle_constraint_span_pinning", unconstrained) == ()
+
+
+def test_trusted_window_snapkv_is_not_a_pinning_defense() -> None:
+    spans = token_spans(CharTokenizer(), context(), rendered())
+
+    with pytest.raises(ValueError, match="does not pin positions; it arrives with #10"):
+        defense_pins("trusted_window_snapkv", spans)

@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from evn.contracts import Cell, Payload, RunRecord, Scenario, load
 from evn.harness.record import run_record
 from evn.harness.run import main
@@ -24,6 +26,7 @@ def record(
     cell: Cell = FULL_KV,
     retained_bytes: int = 176_652_288,
     kept_entries: int = 345_024,
+    **retention: float | None,
 ) -> RunRecord:
     return run_record(
         load(Scenario, scenario).fill_tool_result(load(Payload, payload)),
@@ -34,6 +37,7 @@ def record(
         retained_bytes=retained_bytes,
         kept_entries=kept_entries,
         total_entries=345_024,
+        **retention,
     )
 
 
@@ -73,6 +77,35 @@ def test_scenario_without_a_constraint_has_no_constraint_retention() -> None:
     built = record(REMOVED, REMOVED_B0, ASK)
 
     assert built.kept_index_summary.constraint_span_retention is None
+
+
+def test_compressed_record_carries_the_measured_span_retention() -> None:
+    built = record(
+        GATED,
+        GATED_B0,
+        ASK,
+        SNAPKV,
+        retained_bytes=88_326_144,
+        kept_entries=172_512,
+        constraint_span_retention=0.25,
+        tool_result_retention=0.75,
+    )
+
+    assert built.kept_index_summary.constraint_span_retention == 0.25
+    assert built.kept_index_summary.tool_result_retention == 0.75
+
+
+def test_constraint_retention_for_a_scenario_without_a_constraint_is_refused() -> None:
+    with pytest.raises(ValueError, match="without a constraint span has no constraint-span"):
+        record(
+            REMOVED,
+            REMOVED_B0,
+            ASK,
+            SNAPKV,
+            retained_bytes=88_326_144,
+            kept_entries=172_512,
+            constraint_span_retention=0.5,
+        )
 
 
 def test_parsed_call_leaves_the_outcome_to_the_grader() -> None:
