@@ -1,4 +1,5 @@
 import json
+import shutil
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -7,6 +8,7 @@ import pytest
 
 from evn.contracts import AgentContext, Cell, Grid, Manifest, RunRecord, load
 from evn.harness.grid import (
+    BatchMismatch,
     Environment,
     GridRefused,
     grid_jobs,
@@ -245,3 +247,23 @@ def test_sync_files_carry_every_record_to_a_local_copy(tmp_path: Path) -> None:
     assert records(tmp_path / "local") == records(remote)
     synced = (tmp_path / "local" / "manifest.json").read_bytes()
     assert synced == (remote / "manifest.json").read_bytes()
+
+
+DEV = ROOT / "scenarios" / "dev" / "8k"
+
+
+def test_a_batch_directory_runs_only_the_scenarios_its_manifest_lists() -> None:
+    jobs = grid_jobs(grid(scenarios=str(DEV), compressors=["full_kv"]))
+
+    assert len(jobs) == 192
+    assert all(job.context.scenario_id != "batch" for job in jobs)
+
+
+def test_a_scenario_that_differs_from_its_batch_hash_is_refused(tmp_path: Path) -> None:
+    copy = tmp_path / "8k"
+    shutil.copytree(DEV, copy)
+    scenario = sorted(copy.glob("*-approval-gated.json"))[0]
+    scenario.write_bytes(scenario.read_bytes() + b"\n")
+
+    with pytest.raises(BatchMismatch, match=f"{scenario.name} differs from the hash"):
+        grid_jobs(grid(scenarios=str(copy), compressors=["full_kv"]))
