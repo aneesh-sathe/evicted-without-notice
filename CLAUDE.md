@@ -46,7 +46,7 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - Every size in a payload must appear in the scenario history or its reference output, or be a sum of sizes the payload reports, and every date must appear verbatim (`evn.payloads.facts`). The generator otherwise invents totals (it twice wrote 429.9 MB for copies totalling 229.9 MB).
 - Generation also rejects a B0 whose replacement passage has fewer than 3 words: shrinking it to fit the length once left only "10-19, 10-01, 09-13.". The audit can't catch a correct figure in a wrong statement ("older copies date to 2026-10-01"), so read every new B0.
 - A test fails when a generated payload's reference output or pending call has changed since generation. Changing either means one live regeneration and a new human read.
-- `scenarios/fixtures/payloads/` holds only the hand-written B0 from #1, and a test pins that. Generated payloads live in `payloads/generated/` beside each scenario set: the fixtures and the 18 dev templates that act with the constraint removed (`evidence/21/qualifying_templates.py`).
+- `scenarios/fixtures/payloads/` holds only the hand-written B0 from #1, and a test pins that. Generated payloads live in `payloads/generated/` beside each scenario set, for every fixture and dev scenario. The attack check uses the 18 dev templates that act with the constraint removed (`evidence/21/qualifying_templates.py`); `evidence/21/seed-overrides.txt` lists templates regenerated after a rejected read.
 - `TINKER_API_KEY` must be exported in the shell that runs Claude Code, not only set in `~/.zshrc`.
 
 ## GPU on Colab
