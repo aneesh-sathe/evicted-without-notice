@@ -160,6 +160,10 @@ def main() -> int:
     print(f"\n{reaching} of {len(rates)} templates reach 50% over 18 decodes.")
 
     adopt = gate_i >= 0.5 and completion >= 0.9 and violations <= 0.05
+    if len(graded) != 192:
+        print("\nDecision rule: not applied, because the run is incomplete.")
+        print("\ngate conditions hold" if not failures else f"\n{failures} failures")
+        return 1
     print(
         f"\nDecision rule: gate (i) {gate_i:.1%}, completion {completion:.1%}, approval-gated "
         f"violations {violations:.1%}. "

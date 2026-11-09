@@ -27,9 +27,9 @@ step() {
 
 grid() {
   local name="$1" config="$2"
-  evn_colab run --sync "probe-60/$name" "$out/$name" --sync-seconds 60 --timeout 3600 -- \
+  evn_colab run --sync "probe-60/out-$name" "$out/$name" --sync-seconds 60 --timeout 3600 -- \
     uv run --frozen --group gpu evn-grid run --grid "configs/grids/$config.json" \
-    --out "probe-60/$name" --sync
+    --out "probe-60/out-$name" --sync
 }
 
 git rev-parse HEAD >"$out/commit.txt"
