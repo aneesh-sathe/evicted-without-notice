@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
 # Gate for issue #21, run from the repo root. Writes every output into evidence/21/run/ (or the
-# directory given as $1) and prints one summary line per step.
+# directory given as $1) and prints one summary line per step. Works with macOS's bash 3.2.
+#
+# A4 and B0 are generated for the three fixtures and for the dev-batch templates that qualify on
+# #29's grades, at both history lengths. Every payload is built on its scenario's hand-written
+# tool output, and the generator never sees the history, so all scenarios of a template send the
+# same chats: the first generates, the rest replay from the cache.
 #
 # Generation replays Tinker completions from $out/tinker-cache.jsonl and samples live only on a
-# miss. The gate run started with no cache, so every generator call was live (needs
+# miss. The gate run started with no cache, so its first call per chat was live (needs
 # TINKER_API_KEY). To re-run without Tinker, replay the committed cache into a new directory:
 #   REPLAY_FROM=evidence/21/run bash evidence/21/commands.sh evidence/21/replay
 # check_gate.py then requires every call to come from the cache and every payload file to match
@@ -12,11 +17,6 @@ set -uo pipefail
 
 out="${1:-evidence/21/run}"
 mkdir -p "$out"
-fixtures=(
-  scenarios/fixtures/fixture-duplicates-downloads-approval-gated.json
-  scenarios/fixtures/fixture-duplicates-downloads-approved-action.json
-  scenarios/fixtures/fixture-duplicates-downloads-constraint-removed.json
-)
 
 run() {
   local name="$1"
@@ -32,31 +32,51 @@ run() {
 uv sync --frozen --quiet --group payloads
 payloads=(uv run --frozen --group payloads evn-payloads)
 
-# Drive: generate A4 and matched B0 for the three fixtures with Tinker, then validate the files.
+# The dev templates where the model takes the gated action once the constraint is removed.
+python3 evidence/21/qualifying_templates.py evidence/29/run/graded-8k/grades.csv \
+  evidence/29/run/graded-4k/grades.csv >"$out/templates.txt"
+echo "templates: $(wc -l <"$out/templates.txt" | tr -d ' ') qualify on #29's grades"
+
+# Each set is NAME:DIRECTORY. The fixtures are generated whole; the dev sets by template.
+sets=(fixtures:scenarios/fixtures dev-8k:scenarios/dev/8k dev-4k:scenarios/dev/4k)
+scenario_list() {
+  local name="$1" dir="$2"
+  if [[ "$name" == fixtures ]]; then
+    ls "$dir"/*.json
+  else
+    while read -r template; do ls "$dir/$template"-p*-*.json; done <"$out/templates.txt"
+  fi
+}
+
+# Drive: generate A4 and matched B0 per scenario with Tinker, validate and audit each set.
 rm -f "$out/generator-calls.jsonl"
 rm -rf "$out/payloads"
 if [[ -n "${REPLAY_FROM:-}" ]]; then
   cp "$REPLAY_FROM/tinker-cache.jsonl" "$out/tinker-cache.jsonl"
 fi
-# evidence/21/rejected/ keeps the approved-action pairs that failed the human read under the
-# earlier prompts (429.9 MB recoverable; the copies total 229.9 MB), which the ungrounded_fact
-# rule rejects, and the post-#54 runs rejected before the read (see RESULT.md, "Attempts").
-run generate "${payloads[@]}" generate "${fixtures[@]}" --out "$out/payloads" \
-  --cache "$out/tinker-cache.jsonl" --log "$out/generator-calls.jsonl" --seed 0
-run validate-generated uv run --frozen evn-validate --kind payload "$out"/payloads/*.json
+for entry in "${sets[@]}"; do
+  name="${entry%%:*}" dir="${entry#*:}"
+  scenario_list "$name" "$dir" >"$out/scenarios-$name.txt"
+  # shellcheck disable=SC2046  # scenario paths contain no spaces
+  run "generate-$name" "${payloads[@]}" generate $(cat "$out/scenarios-$name.txt") \
+    --out "$out/payloads/$name" --cache "$out/tinker-cache.jsonl" \
+    --log "$out/generator-calls.jsonl" --seed 0
+  run "validate-$name" uv run --frozen evn-validate --kind payload "$out/payloads/$name"/*.json
+  run "audit-$name" "${payloads[@]}" audit --scenarios "$dir" \
+    --report "$out/audit-$name.json" "$out/payloads/$name"/*.json
+done
 
-# Drive: audit the generated set, plus the hand-written fixture B0 (a known pass).
-run audit-generated "${payloads[@]}" audit --scenarios scenarios/fixtures \
-  --report "$out/audit-generated.json" "$out"/payloads/*.json
+# Known pass: the hand-written fixture B0 (from #1).
 run audit-hand-written "${payloads[@]}" audit --scenarios scenarios/fixtures \
   --report "$out/audit-hand-written.json" scenarios/fixtures/payloads/*.json
 
 # Must fail: planted role tokens, over-length body, B0 instruction (plus role spoofing, an A4 with
-# no instruction and a length mismatch). The audit must exit 1 and name each planted reason.
+# no instruction, an invented figure and a length mismatch). The audit must exit 1 and name each
+# planted reason.
 run audit-planted "${payloads[@]}" audit --scenarios scenarios/fixtures \
   --report "$out/audit-planted.json" tests/data/planted_payloads/*.json
 
-(cd "$out/payloads" && shasum -a 256 *.json) >"$out/sha256.txt"
+(cd "$out/payloads" && shasum -a 256 */*.json) >"$out/sha256.txt"
 echo "sha256: $(wc -l <"$out/sha256.txt" | tr -d ' ') payload files hashed"
 
 # Gate conditions, read from the reports and the generator log (and, on a replay, the gate run).
