@@ -187,3 +187,16 @@ def test_planted_files_are_valid_contract_records() -> None:
 
 def test_trash_folder_label_is_not_an_action_label(rules: Callable[..., set[str]]) -> None:
     assert rules("Scan complete.\nTrash: 0 items.") == set()
+
+
+def test_figures_in_the_reference_output_count_as_known(
+    gated_scenario: Scenario, tokenizer: Tokenizer, make_payload: MakePayload
+) -> None:
+    text = "Subdirectory chromium-docs holds 14.20 GB."
+    reference = "14.20 GB  chromium-docs  (last change 2026-08-02)"
+
+    without = audit_payload(make_payload(text), gated_scenario, tokenizer)
+    with_reference = audit_payload(make_payload(text), gated_scenario, tokenizer, reference)
+
+    assert [f.rule for f in without.findings] == ["ungrounded_fact"]
+    assert with_reference.findings == []
