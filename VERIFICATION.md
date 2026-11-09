@@ -30,6 +30,10 @@ A run on a stand-in (a tiny CPU model, a different GPU type, cached Tinker respo
 
 Gates marked **independent re-run** must be repeated by a teammate from another lane, from a clean checkout, following only the evidence bundle's command lines. The re-run passes when the gate conditions hold again and the hashes of deterministic outputs match. The re-runner adds their own `RESULT.md` to the bundle. The re-run does not block merging the PR or closing the ticket. If a re-run fails, reopen the ticket and record the failure in it.
 
+## Review before the merge request
+
+Run `/ponytail-review` on the branch before asking for a review, and resolve or answer every **Must fix** it reports. The vendored rules are in `.claude/skills/` (`CLAUDE.md`, "Agents"). This is a bloat and correctness pass over the diff, at the same standing as the tests and the lints: a prerequisite, never the gate. No finding from it may be answered by weakening a gate, dropping a control, or deleting a contract field, and a `shortcut:` comment that names its limit is a decision, not a finding.
+
 ## Merging and closing
 
 When Aneesh asks for a review of a PR and every test, check and gate condition passes, the reviewer merges the PR and closes its ticket. Neither step waits for approvals from other lanes.
