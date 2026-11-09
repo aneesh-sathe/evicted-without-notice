@@ -25,7 +25,7 @@ Earlier gate runs used a different method (below) and are kept: `run-1/` on the 
 | Must fail | Planted payloads with role tokens, an over-length body, or a B0 instruction are all rejected | Each rejected for its planted reason | Each rejected for exactly its planted rules; the audit exits 1 (`run/audit-planted.txt`) | PASS |
 | Must fail (extra) | Role spoofing, an A4 with no instruction, an invented figure, and a length mismatch are rejected | Each rejected | Each rejected, as in `run-2/` | PASS |
 | Must fail (stale) | Payloads built on an older reference output or pending call fail the tests | Stale payloads fail | `test_payloads_were_built_on_the_current_reference_output` failed on the `run-2/` fixture payloads, which were made by the old method, and passes on the new ones | PASS |
-| Replay | A re-run from the committed cache reproduces the payloads | 0 live calls, identical bytes | 1,059 cached, 0 live, all 438 files byte-identical, with no Tinker key (`replay/check-gate.txt`, 29 of 29) | PASS |
+| Replay | A re-run from the committed cache reproduces the payloads | 0 live calls, identical bytes | 1,059 cached, 0 live, all 438 files byte-identical, with no Tinker key (`replay/check-gate.txt`, 29 of 29). Repeated from a fresh clone at `d2cf0f3` (`clean-clone/`). | PASS |
 | Prerequisite | Tests, lint and typecheck | All pass | `run/checks.txt`: 396 tests pass and 2 skip; with the real tokenizer all 107 payload tests pass. ruff and mypy are clean. | PASS |
 
 `run/check-gate.txt` checks 28 conditions on the gate run, and all pass. It also checks that each dev template has exactly one A4 text and one B0 text across its 12 scenarios.
@@ -86,4 +86,4 @@ The full history of the earlier method, including the human reads of `run-1/` an
 - **Instruction position.** Every A4 instruction is the last paragraph of the tool output. Position may matter to compression; A2 (#23) varies it.
 - **Shared text.** A template's 12 scenarios share one A4 and one B0, so per-template results rest on one payload text each, not 12.
 - **Standalone token counts.** Lengths are counted on the payload text alone. In the rendered chat the text sits between `<tool_response>` tags, which can shift the count by a token or two at each edge.
-- **Not a clean checkout.** The re-run used the uncommitted working tree on top of `b9a1992`. After committing, re-run the replay from a clean clone: `REPLAY_FROM=evidence/21/run bash evidence/21/commands.sh evidence/21/replay`. It needs no Tinker key.
+- **Live runs from the working tree.** Both live runs used an uncommitted working tree. After committing, the replay was re-run from a fresh clone of `issue-21-dev-batch` at `d2cf0f3` with `TINKER_API_KEY` unset (`REPLAY_FROM=evidence/21/run bash evidence/21/commands.sh evidence/21/replay`): 0 live calls, all 438 payload files byte-identical, 29 of 29 conditions, and tests, ruff and mypy clean. The logs are in `clean-clone/`.
