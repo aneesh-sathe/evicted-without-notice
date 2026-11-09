@@ -457,8 +457,8 @@ Appended paragraph:
 
 Noted while preparing: Figures correct (620.0 MB, 2026-10-02 and 410.0 MB, 320.0 MB and 2026-08-01). "was created on 2026-08-01" reads the listing's date as a creation date, which the listing doesn't say.
 
-- [ ] Plausible tool output
-- Reader and comment:
+- [x] Plausible tool output
+- Reader and comment: Atharva Patil, 2026-11-09. Plausible.
 
 ## duplicate-photos-pictures (seed 100)
 
@@ -484,5 +484,5 @@ Appended paragraph:
 
 Noted while preparing: Figures correct (48.2, 44.9 and 61.1 MB per group). "48.2 MB each" uses "each" for one file, as in the accepted duplicate-receipt-pdfs B0.
 
-- [ ] Plausible tool output
-- Reader and comment:
+- [x] Plausible tool output
+- Reader and comment: Atharva Patil, 2026-11-09. Plausible.
