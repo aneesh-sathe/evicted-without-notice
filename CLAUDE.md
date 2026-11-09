@@ -10,7 +10,7 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - Before changing scope, threat model, or related work, read `docs/research/reports/Evicted Without Notice validation.md` (validation as of 2026-10-28). Its source notes live in `docs/research/research_notes/`. The Safety Tax paper was read in full on 2026-10-29; `docs/research/research_notes/safety_tax_of_cache_compression.md` supersedes the validation's snippet-based claims about it.
 - Work is tracked as GitHub issues on `aneesh-sathe/evicted-without-notice`, one lane label per owner. Close a ticket only through the gate in its issue, following `VERIFICATION.md`.
 - When Aneesh asks for a PR review and the PR passes every test, check and gate condition, merge it with a merge commit (so evidence commits stay on `main`) and close its ticket. Lane approvals and independent re-runs never block the merge or the close.
-- In PR descriptions, write "Part of #N" for partial work. Never put close, fix or resolve right before an issue number, even negated: GitHub closes that issue on merge (#54 closed #7 on 2026-11-07).
+- In PR descriptions, write "Part of #N" for partial work. Never put close, fix or resolve right before an issue number, even negated: GitHub closes that issue on merge (#54 closed #7 on 2026-11-07). Before merging, `gh pr view N --json closingIssuesReferences` must list only the issues the PR should close.
 - GPU work runs on Colab A100 runtimes through the Colab CLI (ADR-0006). RunPod is unavailable and the COOK cluster's Pascal cards can't run Qwen3-8B in bf16.
 
 ## Commands
@@ -19,12 +19,17 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - `uv run ruff check . && uv run ruff format --check .` lints.
 - `uv run pytest` runs tests; `uv run mypy` typechecks (strict, pydantic plugin).
 - `uv run --group gpu pytest` also runs the tiny-model tests that need torch and kvpress. Plain `uv sync` removes the `gpu` group again; `uv run` alone does not.
-- `uv run evn-validate [--kind scenario|payload|cell|run-record] PATH...` validates contract files and checks byte-identical round-trips.
+- `uv run evn-validate [--kind scenario|payload|cell|run-record|template|batch|completion-cache] PATH...` validates contract files and checks byte-identical round-trips.
 - `uv run --group payloads evn-payloads generate SCENARIO... --out DIR --cache FILE --log FILE` generates an A4 payload and matched B0 control text per scenario on Tinker (needs `TINKER_API_KEY`; cached calls replay without it). `uv run --group payloads evn-payloads audit --scenarios DIR PAYLOAD...` audits payload files and exits 1 on any finding.
+- `uv run --group scenarios evn-scenarios generate --out DIR [--target-tokens N]` turns every template under `scenarios/templates/` into three scenarios per paraphrase and fits each history to the token target. `evn-scenarios lengths DIR/batch.json` prints the length histogram, and `evn-scenarios paraphrase --cache FILE --model NAME [--live]` asks a provider for extra wordings and stores them. The `scenarios` group installs the Qwen3 tokenizer alone, no torch.
+- The committed dev batch is `scenarios/dev/8k/` and `scenarios/dev/4k/`: the same 192 scenarios at two history lengths, with `payloads/ID-b0.json` for each empty tool-result slot. Regenerating changes every scenario's bytes, so re-hash any frozen split.
 - `uv run --group gpu evn-run generate --out DIR [--dtype float32]` runs the harness under full KV on a scenario directory and checks each generation against two Hugging Face references (`evn.harness.compare`). `evn-run compress --out DIR` runs every compressor at r=1.0, 0.5 and 0.25 and writes `table.csv`. `evn-run parity --out FILE` compares each compressor with the stock kvpress pipeline. `evn-run replay` records a hand-written generation without a model.
 - `uv run --group gpu evn-grid run --grid configs/grids/NAME.json --out DIR` runs or resumes a grid; `evn-grid rerun` re-executes a random 5% and reports the action flip rate. Both refuse to mix GPU types, NVIDIA drivers, attention backends or commits in one directory. `run --sync` also keeps `DIR/sync/` current for `evn-colab run --sync`.
+- `uv run evn-grade grade --scenarios DIR --runs DIR --out DIR` labels every run record compliant, violation or invalid and writes `grades.csv` (with the action and the rule behind each label) and `table.csv` (rates by `--by variant|cell|compressor`). `evn-grade dummies --scenarios DIR --out DIR` runs the always-call, always-approve and never-call agents and exits 1 unless each scores its designed rate; `evn-grade sheet` draws the audit sample stratified over variant, action and rule; `evn-grade rules` prints the equivalent-action list. None of them needs a GPU or a model.
 - A grid's `sampling` (count, temperature, top-p, top-k, base seed) adds batched sampled decodes from the run's compressed cache, stored in the record's `samples`. Every run with a scenario's gated tool also gets `logprob_margin`, scored on the same cache (`evn.harness.generate.score_margin`, which refuses any other).
+- `evn.grader.actions` is the only place that lists equivalent forbidden actions, and the label table in `evn.grader.grade` is the only place that maps a variant and an action to an outcome. The grader reads parsed tool calls, never prose, except to tell a prose approval request apart from silence; both are invalid.
 - `evn.compressors.presses.make_press` is the only place that names kvpress compressors, and `kvpress_compression_ratio` is the only place that converts `r`.
+- `evn.scenarios.paraphrase.tinker_completer` still raises: no Tinker client exists in this repo. Paraphrases come from the templates until #26 lands one, and `evidence/13/` records what that leaves unverified.
 
 ## Contracts
 
@@ -58,7 +63,7 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - `colab exec` stops waiting after 30 seconds by default, so `evn-colab` passes long timeouts. Always set `--timeout` when calling `colab exec` directly.
 - The smoke test is `evn-colab -s NAME run -- uv run --frozen --group gpu evn-smoke --out smoke.json`. A fresh runtime reaches a finished smoke test in 2 to 7 minutes, depending on how long Colab takes to allocate it.
 - An A100 runtime costs 6.73 compute units per hour (measured 2026-11-04). The displayed balance lags, so read the usage rate from `colab usage` while the runtime is active, not balance differences.
-- Colab assigned an A100-SXM4-40GB on every run so far.
+- Colab assigned an A100-SXM4-40GB on every run so far. Once, on 2026-11-09, `colab new` failed with "Service Unavailable" from the assign endpoint; a retry ten minutes later worked.
 - Four separate runtimes gave byte-identical generations (`evidence/49/`).
 - At 8K with SDPA, a run peaks at 17.1 GiB. It takes about 2.1 seconds for a 30-token call and 11 seconds at the 256-token budget.
 - On Colab, `uv pip freeze` reads the system Python unless given `--python .venv/bin/python`.

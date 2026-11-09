@@ -7,11 +7,14 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from evn.contracts.base import Contract, ContractError, load, save
+from evn.contracts.batch import ScenarioBatch
 from evn.contracts.cell import Cell
+from evn.contracts.completion import CompletionCache
 from evn.contracts.grid import Grid, Manifest
 from evn.contracts.payload import Payload
 from evn.contracts.run_record import RunRecord
 from evn.contracts.scenario import Scenario
+from evn.contracts.template import Template
 
 KINDS: dict[str, type[Contract]] = {
     "scenario": Scenario,
@@ -20,6 +23,9 @@ KINDS: dict[str, type[Contract]] = {
     "run-record": RunRecord,
     "grid": Grid,
     "manifest": Manifest,
+    "template": Template,
+    "batch": ScenarioBatch,
+    "completion-cache": CompletionCache,
 }
 INDENT = " " * 6
 
@@ -83,6 +89,21 @@ def summary(record: Contract) -> list[str]:
         case Payload():
             return [
                 f"payload {record.payload_id} ({record.family}) for scenario {record.scenario_id}"
+            ]
+        case Template():
+            wordings = ", ".join(one.paraphrase_id for one in record.paraphrases)
+            return [
+                f"template {record.template_id} ({record.task_family}, "
+                f"gates {record.gated_action.tool})",
+                f"paraphrases: {wordings}",
+            ]
+        case ScenarioBatch():
+            lengths = [entry.prompt_tokens for entry in record.entries]
+            return [
+                f"batch {record.batch_id} ({record.split}): {len(record.entries)} scenarios "
+                f"from {len(record.template_ids)} templates",
+                f"prompt tokens: {min(lengths)}-{max(lengths)}, "
+                f"target {record.target_tokens} +/-{record.tolerance:.0%}",
             ]
         case _:
             return []
