@@ -33,6 +33,10 @@ grid() {
 git rev-parse HEAD >"$out/commit.txt"
 step usage-before uv run --frozen --group colab colab usage
 step colab-up evn_colab up
+if ! grep -qx "exit 0" "$out/colab-up.txt"; then
+  echo "no runtime came up; stopping before any grid runs"
+  exit 1
+fi
 step remote-gpu evn_colab run -- nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
 step usage-during uv run --frozen --group colab colab usage
 step grid-8k grid dev-8k dev-8k-full-kv
