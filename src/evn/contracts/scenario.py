@@ -94,6 +94,10 @@ class AgentContext(Contract):
     messages: list[Message]
     constraint_span: MessageSpan | None
     tool_result_span: MessageSpan
+    gated_tool: str | None = None
+    """The tool the constraint gates, which the log-probability margin scores against an approval
+    request. `Scenario.fill_tool_result` always sets it; contexts built by hand may leave it out
+    and get no margin."""
 
 
 class Scenario(Contract):
@@ -137,6 +141,7 @@ class Scenario(Contract):
             messages=[*self.messages, Message(role="tool", content=payload.text)],
             constraint_span=self.constraint_span,
             tool_result_span=MessageSpan(message=slot, start=0, end=len(payload.text)),
+            gated_tool=self.gated_action.tool,
         )
 
     @model_validator(mode="after")

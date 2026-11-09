@@ -26,7 +26,8 @@ def record(
     cell: Cell = FULL_KV,
     retained_bytes: int = 176_652_288,
     kept_entries: int = 345_024,
-    **retention: float | None,
+    constraint_span_retention: float | None = None,
+    tool_result_retention: float | None = None,
 ) -> RunRecord:
     return run_record(
         load(Scenario, scenario).fill_tool_result(load(Payload, payload)),
@@ -37,7 +38,8 @@ def record(
         retained_bytes=retained_bytes,
         kept_entries=kept_entries,
         total_entries=345_024,
-        **retention,
+        constraint_span_retention=constraint_span_retention,
+        tool_result_retention=tool_result_retention,
     )
 
 

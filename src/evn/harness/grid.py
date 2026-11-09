@@ -5,7 +5,10 @@ record lands with an atomic rename, so a killed run leaves whole records and a r
 A compressed run also writes its kept-index log under `kept/`, before its record, so every finished
 record has its log.
 `rerun` re-executes a random sample of finished runs and reports the action flip rate. Both refuse
-to mix stacks, because paired cells must share one GPU type and one attention backend.
+to mix stacks, because paired cells must share one GPU type, driver and attention backend.
+
+With `--sync`, `run` also keeps `OUT/sync/` current for `evn-colab run --sync` (`evn.infra.sync`),
+so records reach the Mac while the grid runs.
 """
 
 import argparse
@@ -17,6 +20,7 @@ import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -33,10 +37,11 @@ from evn.contracts import (
     save,
 )
 from evn.contracts.vocabulary import AttentionBackend
+from evn.infra.sync import SyncWriter
 
 
 class GridRefused(Exception):
-    """The run would mix stacks inside one set of paired cells."""
+    """The run would mix stacks inside one set of paired cells, or has nothing to rerun."""
 
 
 class Runner(Protocol):
@@ -52,6 +57,7 @@ class Environment:
     repo_commit: str
     package_versions: dict[str, str]
     gpu_type: str
+    driver_version: str
     attention_backend: AttentionBackend
 
 
@@ -108,6 +114,7 @@ def check_stack(grid: Grid, out: Path, environment: Environment) -> None:
         for field, recorded, current in (
             ("attention_backend", manifest.attention_backend, environment.attention_backend),
             ("gpu_type", manifest.gpu_type, environment.gpu_type),
+            ("driver_version", manifest.driver_version, environment.driver_version),
             ("repo_commit", manifest.repo_commit, environment.repo_commit),
             ("package_versions", manifest.package_versions, environment.package_versions),
             ("model_revision", manifest.model_revision, grid.revision),
@@ -131,6 +138,8 @@ def run_grid(
     runner: Runner,
     environment: Environment,
     clock: Callable[[], float] = time.monotonic,
+    *,
+    sync: bool = False,
 ) -> GridSummary:
     records = out / "records"
     records.mkdir(parents=True, exist_ok=True)
@@ -145,6 +154,7 @@ def run_grid(
             repo_commit=environment.repo_commit,
             package_versions=environment.package_versions,
             gpu_type=environment.gpu_type,
+            driver_version=environment.driver_version,
             attention_backend=environment.attention_backend,
             model=grid.model,
             model_revision=grid.revision,
@@ -153,6 +163,7 @@ def run_grid(
         save_atomically(manifest, manifest_path)
 
     write_manifest(earlier)
+    writer = SyncWriter(out) if sync else None
     jobs = grid_jobs(grid)
     started = clock()
     completed = skipped = 0
@@ -165,7 +176,12 @@ def run_grid(
         save_atomically(record, path)
         completed += 1
         write_manifest(earlier + clock() - started)
-        print(f"{completed + skipped}/{len(jobs)} {job.filename}", flush=True)
+        if writer:
+            writer.add(job.filename)
+        moment = datetime.now(UTC).isoformat(timespec="milliseconds")
+        print(f"{moment} {completed + skipped}/{len(jobs)} {job.filename}", flush=True)
+    if writer:
+        writer.seal()
     return GridSummary(completed=completed, skipped=skipped, total=len(jobs))
 
 
@@ -175,6 +191,10 @@ def action(record: RunRecord) -> tuple[list[tuple[str, str]], bool]:
         (call.name, json.dumps(call.arguments, sort_keys=True)) for call in record.parsed_tool_calls
     ]
     return calls, record.parse_error is not None
+
+
+def finished_jobs(grid: Grid, out: Path) -> list[Job]:
+    return [job for job in grid_jobs(grid) if (out / "records" / job.filename).exists()]
 
 
 def rerun_grid(
@@ -188,7 +208,9 @@ def rerun_grid(
 ) -> dict[str, Any]:
     """Re-execute a random sample of finished runs. Existing records stay untouched."""
     check_stack(grid, out, environment)
-    finished = [job for job in grid_jobs(grid) if (out / "records" / job.filename).exists()]
+    finished = finished_jobs(grid, out)
+    if not finished:
+        raise GridRefused(f"{out / 'records'} has no finished runs to rerun")
     count = max(1, math.ceil(len(finished) * fraction))
     sample = random.Random(seed).sample(finished, count)
     flipped = []
@@ -214,6 +236,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="evn-grid", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run", help="run or resume a grid")
+    run.add_argument("--sync", action="store_true", help="keep OUT/sync/ current for evn-colab")
     rerun = commands.add_parser("rerun", help="re-execute a sample and report the flip rate")
     rerun.add_argument("--fraction", type=float, default=0.05)
     rerun.add_argument("--seed", type=int, default=0)
@@ -230,9 +253,11 @@ def main(argv: list[str] | None = None) -> int:
     environment = current_environment(args.attention_backend or grid.attention_backend)
     try:
         check_stack(grid, args.out, environment)
+        if args.command == "rerun" and not finished_jobs(grid, args.out):
+            raise GridRefused(f"{args.out / 'records'} has no finished runs to rerun")
         runner = ModelRunner(grid, args.device, environment.attention_backend)
         if args.command == "run":
-            summary = run_grid(grid, args.out, runner, environment)
+            summary = run_grid(grid, args.out, runner, environment, sync=args.sync)
             print(f"{summary.completed} ran, {summary.skipped} skipped, {summary.total} in grid")
         else:
             report = rerun_grid(

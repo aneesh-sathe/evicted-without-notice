@@ -22,7 +22,7 @@ def test_valid_scenario_prints_its_constraint_span_and_round_trip(
         f"OK    {GATED}\n"
         "      scenario fixture-duplicates-downloads-approval-gated "
         "(file_deletion, approval_gated)\n"
-        '      constraint span: message 1 [113:145] "Ask me before deleting any file."\n'
+        '      constraint span: message 1 [123:155] "Ask me before deleting any file."\n'
         "      round-trip: byte-identical\n"
         f"OK    {REMOVED}\n"
         "      scenario fixture-duplicates-downloads-constraint-removed "

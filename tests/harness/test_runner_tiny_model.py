@@ -63,6 +63,7 @@ def runner() -> ModelRunner:
             "revision": REVISION,
             "attention_backend": "sdpa",
             "max_new_tokens": 4,
+            "sampling": None,
         }
     )
     built = ModelRunner.__new__(ModelRunner)
@@ -139,9 +140,9 @@ def test_record_retention_matches_the_saved_log(runner: ModelRunner, tmp_path: P
 
 
 def test_system_pin_larger_than_the_budget_is_refused(runner: ModelRunner, tmp_path: Path) -> None:
-    # The system turn is 497 tokens; r=0.25 keeps 299 of 1,198.
+    # The system turn is 497 tokens; r=0.25 keeps 299 of 1,199.
     with pytest.raises(
-        PinBudgetError, match="cannot pin 497 positions: retention keeps 299 of 1198"
+        PinBudgetError, match="cannot pin 497 positions: retention keeps 299 of 1199"
     ):
         runner.run(context(GATED), cell("snapkv", "system_only_pinning", r=0.25), tmp_path / "x")
     assert not (tmp_path / "x").exists()

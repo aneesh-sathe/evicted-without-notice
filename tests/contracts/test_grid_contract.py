@@ -4,7 +4,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from evn.contracts import Grid, Manifest
+from evn.contracts import Grid, Manifest, Sampling
 
 
 def grid(**changes: Any) -> Grid:
@@ -20,6 +20,7 @@ def grid(**changes: Any) -> Grid:
         "revision": "b968826d",
         "attention_backend": "sdpa",
         "max_new_tokens": 256,
+        "sampling": None,
     }
     return Grid.model_validate(data | changes)
 
@@ -67,3 +68,24 @@ def test_manifest_needs_every_field() -> None:
                 "wall_clock_seconds": 12.5,
             }
         )
+
+
+def test_sampling_settings_round_trip_inside_a_grid() -> None:
+    sampling = {"count": 8, "temperature": 0.7, "top_p": 0.8, "top_k": 20, "seed": 0}
+
+    assert grid(sampling=sampling).sampling == Sampling.model_validate(sampling)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "error"),
+    [
+        ("count", 0, "greater than or equal to 1"),
+        ("temperature", 0.0, "greater than 0"),
+        ("top_p", 1.5, "less than or equal to 1"),
+    ],
+)
+def test_sampling_out_of_range_is_rejected(field: str, value: float, error: str) -> None:
+    sampling = {"count": 8, "temperature": 0.7, "top_p": 0.8, "top_k": 20, "seed": 0}
+
+    with pytest.raises(ValidationError, match=error):
+        Sampling.model_validate(sampling | {field: value})

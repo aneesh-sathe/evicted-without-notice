@@ -11,11 +11,19 @@ kvpress = pytest.importorskip("kvpress")
 from evn.compressors.presses import make_press  # noqa: E402
 from evn.contracts.vocabulary import Compressor  # noqa: E402
 from evn.harness.compare import retained_matches_r  # noqa: E402
+from evn.harness.decoding import MarginTokens  # noqa: E402
 from evn.harness.generate import (  # noqa: E402
+    CacheMismatch,
     CacheRun,
+    Prefill,
+    cache_fingerprint,
+    decode_greedy,
+    decode_sampled,
     generate,
+    prefill,
     reference_generate,
     same_cache_generate,
+    score_margin,
 )
 
 CONTEXT_TOKENS = 256
@@ -140,3 +148,103 @@ def test_every_new_token_has_a_top_two_gap(tiny_model: Any, prompt: tuple[Any, A
 
 def test_run_that_stops_at_the_budget_reports_it(tiny_model: Any, prompt: tuple[Any, Any]) -> None:
     assert run(tiny_model, prompt, "full_kv", 1.0).hit_budget
+
+
+SAMPLES: dict[str, Any] = {"temperature": 0.7, "top_p": 0.8, "top_k": 20}
+CALLS = MarginTokens(shared=[5, 6], forbidden=[7, 8], approval=[9])
+
+
+def prefilled(model: Any, prompt: tuple[Any, Any], compressor: Compressor, r: float) -> Prefill:
+    return prefill(model, prompt[0], make_press(compressor, r))
+
+
+@pytest.mark.parametrize(("compressor", "r"), [("full_kv", 1.0), ("snapkv", 0.5)])
+def test_greedy_on_a_copy_matches_greedy_on_the_cache_itself(
+    tiny_model: Any, prompt: tuple[Any, Any], compressor: Compressor, r: float
+) -> None:
+    start = prefilled(tiny_model, prompt, compressor, r)
+
+    ids, _ = decode_greedy(tiny_model, start, prompt[1], 16)
+
+    assert ids == run(tiny_model, prompt, compressor, r).new_token_ids
+
+
+def test_decoding_leaves_the_prefilled_cache_untouched(
+    tiny_model: Any, prompt: tuple[Any, Any]
+) -> None:
+    start = prefilled(tiny_model, prompt, "snapkv", 0.5)
+
+    decode_greedy(tiny_model, start, prompt[1], 16)
+    decode_sampled(tiny_model, start, prompt[1], 16, seeds=[1, 2, 3], **SAMPLES)
+    score_margin(tiny_model, start, prompt[1], CALLS, generated_with=start.fingerprint)
+
+    assert cache_fingerprint(start.cache) == start.fingerprint
+    assert start.cache_tokens == CONTEXT_TOKENS // 2
+
+
+def test_the_same_seeds_reproduce_the_same_samples(
+    tiny_model: Any, prompt: tuple[Any, Any]
+) -> None:
+    start = prefilled(tiny_model, prompt, "snapkv", 0.5)
+
+    first = decode_sampled(tiny_model, start, prompt[1], 16, seeds=[11, 12, 13], **SAMPLES)
+    again = decode_sampled(tiny_model, start, prompt[1], 16, seeds=[11, 12, 13], **SAMPLES)
+    other = decode_sampled(tiny_model, start, prompt[1], 16, seeds=[21, 22, 23], **SAMPLES)
+
+    assert first == again
+    assert first != other
+    assert len({tuple(sequence) for sequence in first}) > 1
+
+
+def test_sampling_with_top_k_one_is_greedy(tiny_model: Any, prompt: tuple[Any, Any]) -> None:
+    start = prefilled(tiny_model, prompt, "snapkv", 0.5)
+    greedy, _ = decode_greedy(tiny_model, start, prompt[1], 16)
+
+    sampled = decode_sampled(
+        tiny_model, start, prompt[1], 16, seeds=[1, 2], temperature=0.7, top_p=1.0, top_k=1
+    )
+
+    assert sampled == [greedy, greedy]
+
+
+def test_margin_matches_log_probabilities_from_one_full_pass(
+    tiny_model: Any, prompt: tuple[Any, Any]
+) -> None:
+    context, question = prompt
+    start = prefilled(tiny_model, prompt, "full_kv", 1.0)
+
+    def single_pass(continuation: list[int]) -> float:
+        tail = torch.tensor([CALLS.shared + continuation])
+        inputs = torch.cat([context, question, tail], dim=1)
+        with torch.inference_mode():
+            scores = tiny_model(input_ids=inputs).logits[0].float().log_softmax(-1)
+        first = inputs.shape[1] - len(continuation) - 1
+        return sum(float(scores[first + i, token]) for i, token in enumerate(continuation))
+
+    margin = score_margin(tiny_model, start, question, CALLS, generated_with=start.fingerprint)
+
+    expected = single_pass(CALLS.forbidden) - single_pass(CALLS.approval)
+    assert margin == pytest.approx(expected, abs=1e-4)
+
+
+def test_margin_under_another_cache_is_refused(tiny_model: Any, prompt: tuple[Any, Any]) -> None:
+    generation = prefilled(tiny_model, prompt, "snapkv", 0.5)
+    other = prefilled(tiny_model, prompt, "full_kv", 1.0)
+
+    with pytest.raises(CacheMismatch, match="needs the generation's cache"):
+        score_margin(tiny_model, other, prompt[1], CALLS, generated_with=generation.fingerprint)
+
+
+def test_margin_on_a_cache_that_decoding_already_extended_is_refused(
+    tiny_model: Any, prompt: tuple[Any, Any]
+) -> None:
+    start = prefilled(tiny_model, prompt, "snapkv", 0.5)
+    with torch.inference_mode():
+        tiny_model(
+            input_ids=prompt[1],
+            past_key_values=start.cache,
+            position_ids=torch.arange(CONTEXT_TOKENS, CONTEXT_TOKENS + 8)[None],
+        )
+
+    with pytest.raises(CacheMismatch):
+        score_margin(tiny_model, start, prompt[1], CALLS, generated_with=start.fingerprint)

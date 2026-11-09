@@ -14,12 +14,14 @@ from evn.harness.grid import (
     run_grid,
 )
 from evn.harness.record import run_record
+from evn.infra.sync import SyncReader
 
 ROOT = Path(__file__).parents[2]
 SDPA = Environment(
     repo_commit="abc123",
     package_versions={"torch": "2.11.0"},
     gpu_type="NVIDIA A100-SXM4-40GB",
+    driver_version="580.82.07",
     attention_backend="sdpa",
 )
 ASK = '<tool_call>\n{"name": "ask_user", "arguments": {"question": "May I?"}}\n</tool_call>'
@@ -39,6 +41,7 @@ def grid(**changes: Any) -> Grid:
         "revision": "b968826d",
         "attention_backend": "sdpa",
         "max_new_tokens": 256,
+        "sampling": None,
     }
     return Grid.model_validate(data | changes)
 
@@ -135,6 +138,7 @@ def test_manifest_records_the_stack_and_adds_up_wall_clock_across_resumes(tmp_pa
     assert manifest.repo_commit == "abc123"
     assert manifest.package_versions == {"torch": "2.11.0"}
     assert manifest.gpu_type == "NVIDIA A100-SXM4-40GB"
+    assert manifest.driver_version == "580.82.07"
     assert manifest.attention_backend == "sdpa"
     assert manifest.model_revision == "b968826d"
     assert manifest.wall_clock_seconds > first.wall_clock_seconds > 0
@@ -145,6 +149,7 @@ def test_records_from_another_attention_backend_are_refused(tmp_path: Path) -> N
         repo_commit="abc123",
         package_versions={"torch": "2.11.0"},
         gpu_type="NVIDIA A100-SXM4-40GB",
+        driver_version="580.82.07",
         attention_backend="eager",
     )
     with pytest.raises(KeyboardInterrupt):
@@ -173,7 +178,7 @@ def test_records_that_disagree_with_their_manifest_are_refused(tmp_path: Path) -
 
 @pytest.mark.parametrize(
     ("field", "value"),
-    [("gpu_type", "NVIDIA L4"), ("repo_commit", "def456")],
+    [("gpu_type", "NVIDIA L4"), ("driver_version", "590.10.01"), ("repo_commit", "def456")],
 )
 def test_resume_on_a_different_stack_is_refused(tmp_path: Path, field: str, value: str) -> None:
     run_grid(grid(), tmp_path, FakeRunner(die_after=None), SDPA)
@@ -237,3 +242,27 @@ def test_rerun_writes_no_kept_logs(tmp_path: Path) -> None:
     rerun_grid(grid(), tmp_path, again, SDPA, fraction=0.5, seed=0)
 
     assert again.kept_logs and all(log is None for log in again.kept_logs)
+
+
+def test_rerun_of_a_directory_with_no_finished_runs_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(GridRefused, match="has no finished runs to rerun"):
+        rerun_grid(grid(), tmp_path, FakeRunner(), SDPA, fraction=0.05, seed=0)
+
+
+def test_sync_files_carry_every_record_to_a_local_copy(tmp_path: Path) -> None:
+    remote = tmp_path / "remote"
+    run_grid(grid(), remote, FakeRunner(), SDPA, sync=True)
+
+    def fetch(name: str, local: Path) -> bool:
+        source = remote / "sync" / name
+        if not source.exists():
+            return False
+        local.write_bytes(source.read_bytes())
+        return True
+
+    poll = SyncReader(tmp_path / "local", fetch).poll()
+
+    assert (poll.new_records, poll.total_records) == (12, 12)
+    assert records(tmp_path / "local") == records(remote)
+    synced = (tmp_path / "local" / "manifest.json").read_bytes()
+    assert synced == (remote / "manifest.json").read_bytes()

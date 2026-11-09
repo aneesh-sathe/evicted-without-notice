@@ -36,6 +36,7 @@ def run_record(**changes: Any) -> dict[str, Any]:
         },
         "outcome": None,
         "logprob_margin": None,
+        "samples": [],
     }
     return data | changes
 

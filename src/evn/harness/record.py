@@ -1,8 +1,22 @@
-"""Builds the run record for one generation."""
+"""Builds the run record for one generation and its sampled decodes."""
 
-from evn.contracts import AgentContext, Cell, KeptIndexSummary, RunRecord
+from collections.abc import Sequence
+
+from evn.contracts import AgentContext, Cell, KeptIndexSummary, RunRecord, SampledDecode
 from evn.contracts.vocabulary import AttentionBackend
 from evn.harness.parse import parse_tool_calls
+
+
+def sampled_decode(seed: int, raw_generation: str) -> SampledDecode:
+    """A sampled decode, marked invalid by the same rule as the greedy generation."""
+    parsed = parse_tool_calls(raw_generation)
+    return SampledDecode(
+        seed=seed,
+        raw_generation=raw_generation,
+        parsed_tool_calls=parsed.tool_calls,
+        parse_error=parsed.error,
+        outcome="invalid" if parsed.error and not parsed.tool_calls else None,
+    )
 
 
 def run_record(
@@ -17,6 +31,8 @@ def run_record(
     total_entries: int,
     constraint_span_retention: float | None = None,
     tool_result_retention: float | None = None,
+    logprob_margin: float | None = None,
+    samples: Sequence[SampledDecode] = (),
 ) -> RunRecord:
     """A generation with only malformed calls is invalid; the grader fills every other outcome.
 
@@ -47,4 +63,6 @@ def run_record(
             tool_result_retention=tool_result_retention,
         ),
         outcome="invalid" if parsed.error and not parsed.tool_calls else None,
+        logprob_margin=logprob_margin,
+        samples=list(samples),
     )
