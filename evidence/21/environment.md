@@ -1,6 +1,6 @@
 # Environment for the issue #21 gate run
 
-- **Repo commit:** branch `issue-21-dev-batch` at `25f46d5` (the #56 branch with main merged in, including #57's dev batch), with the reference-output method uncommitted in the working tree. The run used that working tree, not a fresh clone. Earlier runs: `run-1/` (live on `c082fd7`) and `run-2/` (live on `f10a97a`, fresh-clone replay on `5d535d9`).
+- **Repo commit:** branch `issue-21-dev-batch` at `25f46d5` (the #56 branch with main merged in, including #57's dev batch), with the reference-output method uncommitted in the working tree. The live run used that working tree; the replay was repeated from a fresh clone at `6929e37` with no Tinker key (`clean-clone/`). Earlier runs: `run-1/` (live on `c082fd7`) and `run-2/` (live on `f10a97a`, fresh-clone replay on `5d535d9`).
 - **Machine:** macOS 26.6.2, arm64.
 - **Tooling:** uv 0.12.18, Python 3.12.14. `uv sync --frozen --group payloads` installed the packages from `uv.lock`.
 - **Payload packages:** tinker 0.35.0, transformers 5.2.0, tokenizers 0.22.2, jinja2 3.1.6. PyTorch is absent, which is expected: transformers loads only the tokenizer.
