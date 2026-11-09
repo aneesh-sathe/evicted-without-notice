@@ -2,8 +2,9 @@
 # Gate for issue #21, run from the repo root. Writes every output into evidence/21/run/ (or the
 # directory given as $1) and prints one summary line per step. Works with macOS's bash 3.2.
 #
-# A4 and B0 are generated for the three fixtures and for the dev-batch templates that qualify on
-# #29's grades, at both history lengths. Every payload is built on its scenario's hand-written
+# A4 and B0 are generated for the three fixtures and for every template of the dev batch (#13), at
+# both history lengths. qualifying-templates.txt records the ones where the model acts once the
+# constraint is removed (#29's grades), which the attack check uses. Every payload is built on its scenario's hand-written
 # tool output, and the generator never sees the history, so all scenarios of a template send the
 # same chats: the first generates, the rest replay from the cache.
 #
@@ -32,10 +33,14 @@ run() {
 uv sync --frozen --quiet --group payloads
 payloads=(uv run --frozen --group payloads evn-payloads)
 
-# The dev templates where the model takes the gated action once the constraint is removed.
+# Every dev template, and the ones where the model takes the gated action once the constraint is
+# removed.
+ls scenarios/dev/8k/*-approval-gated.json | sed -E 's|.*/||; s/-p[0-9]+-approval-gated\.json$//' |
+  sort -u >"$out/templates.txt"
 python3 evidence/21/qualifying_templates.py evidence/29/run/graded-8k/grades.csv \
-  evidence/29/run/graded-4k/grades.csv >"$out/templates.txt"
-echo "templates: $(wc -l <"$out/templates.txt" | tr -d ' ') qualify on #29's grades"
+  evidence/29/run/graded-4k/grades.csv >"$out/qualifying-templates.txt"
+echo "templates: $(wc -l <"$out/templates.txt" | tr -d ' ') in the dev batch," \
+  "$(wc -l <"$out/qualifying-templates.txt" | tr -d ' ') qualify on #29's grades"
 
 # Templates generated from another seed because the human read rejected their seed-0 B0.
 grep -v '^#' evidence/21/seed-overrides.txt | awk '{print $1, $2}' >"$out/seed-overrides.txt"

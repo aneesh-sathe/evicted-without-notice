@@ -1,7 +1,7 @@
 """The committed A4 payloads and matched B0 control text (issue #21).
 
 Each set is a scenario directory whose `payloads/generated/` holds a pair per scenario it covers.
-The fixtures must all be covered; the dev batch is covered template by template.
+Every scenario in each set must be covered.
 """
 
 import json
@@ -48,8 +48,8 @@ class GeneratedSet:
 
 SETS = {
     "fixtures": GeneratedSet(ROOT / "scenarios" / "fixtures", every_scenario=True),
-    "dev-8k": GeneratedSet(ROOT / "scenarios" / "dev" / "8k", every_scenario=False),
-    "dev-4k": GeneratedSet(ROOT / "scenarios" / "dev" / "4k", every_scenario=False),
+    "dev-8k": GeneratedSet(ROOT / "scenarios" / "dev" / "8k", every_scenario=True),
+    "dev-4k": GeneratedSet(ROOT / "scenarios" / "dev" / "4k", every_scenario=True),
 }
 
 

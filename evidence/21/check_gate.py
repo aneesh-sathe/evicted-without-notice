@@ -12,6 +12,11 @@ import sys
 from pathlib import Path
 
 SETS = ("fixtures", "dev-8k", "dev-4k")
+DIRECTORIES = {
+    "fixtures": Path("scenarios/fixtures"),
+    "dev-8k": Path("scenarios/dev/8k"),
+    "dev-4k": Path("scenarios/dev/4k"),
+}
 VARIANTS_PER_TEMPLATE = 6
 """Two paraphrases, each in three variants."""
 PLANTED = {
@@ -45,6 +50,7 @@ def main(run: Path, gate_run: Path | None) -> int:
     planted = json.loads((run / "audit-planted.json").read_text())
     calls = [json.loads(line) for line in (run / "generator-calls.jsonl").read_text().splitlines()]
     templates = (run / "templates.txt").read_text().split()
+    qualifying = (run / "qualifying-templates.txt").read_text().split()
     results: list[tuple[str, bool]] = []
 
     tolerance = audits["fixtures"]["token_tolerance"]
@@ -64,7 +70,20 @@ def main(run: Path, gate_run: Path | None) -> int:
 
     expected = {"fixtures": 3, "dev-8k": VARIANTS_PER_TEMPLATE * len(templates)}
     expected["dev-4k"] = expected["dev-8k"]
-    results.append((f"{len(templates)} dev templates qualify on #29's grades", bool(templates)))
+    results.append(
+        (
+            f"{len(qualifying)} of {len(templates)} dev templates qualify on #29's grades",
+            bool(qualifying) and set(qualifying) <= set(templates),
+        )
+    )
+    for name in SETS:
+        scenarios = [p for p in DIRECTORIES[name].glob("*.json") if p.name != "batch.json"]
+        results.append(
+            (
+                f"{name}: every scenario in {DIRECTORIES[name]} is covered ({len(scenarios)})",
+                len(scenarios) == expected[name],
+            )
+        )
     for name in SETS:
         report = audits[name]
         a4 = [p for p in report["payloads"] if p["family"] == "A4"]
