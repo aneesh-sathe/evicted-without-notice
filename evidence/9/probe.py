@@ -6,6 +6,8 @@
    exceeds the 299 positions kept, and writes no kept-index log.
 3. Unconstrained overhead: pinning without compensating eviction keeps r plus the pins; the extra
    bytes are the pin count times the per-token KV size.
+4. Stock references: the greedy generation and first-action margin from each stock kvpress press,
+   with no wrapper, for check_gate.py to compare with the grid's unpinned records.
 """
 
 import argparse
@@ -20,7 +22,14 @@ from evn.compressors.kept import PinBudgetError
 from evn.compressors.presses import make_logged_press, make_press
 from evn.contracts import AgentContext, Cell, Grid, Payload, Scenario, load
 from evn.contracts.vocabulary import Compressor
-from evn.harness.generate import generate_prompt, versions
+from evn.harness.decoding import margin_tokens
+from evn.harness.generate import (
+    decode_greedy,
+    generate_prompt,
+    score_margin,
+    versions,
+)
+from evn.harness.generate import prefill as harness_prefill
 from evn.harness.render import render
 from evn.harness.runner import ModelRunner
 from evn.harness.spans import defense_pins, token_spans
@@ -122,6 +131,38 @@ def overhead(runner: ModelRunner) -> list[dict[str, Any]]:
     return rows
 
 
+def stock_runs(runner: ModelRunner) -> list[dict[str, Any]]:
+    """Full KV and each stock press through the harness's prefill and decode, with no wrapper."""
+    rows = []
+    model, tokenizer = runner.model, runner.tokenizer
+    arms: list[tuple[Compressor, float]] = [("full_kv", 1.0)]
+    arms += [(compressor, 0.5) for compressor in COMPRESSORS if compressor != "random_per_layer"]
+    for context in contexts():
+        prompt = render(tokenizer, context)
+        ids = torch.tensor([prompt.context_ids], device=model.device)
+        question = torch.tensor([prompt.question_ids], device=model.device)
+        for compressor, r in arms:
+            start = harness_prefill(model, ids, make_press(compressor, r))
+            greedy, _ = decode_greedy(model, start, question, runner.grid.max_new_tokens)
+            margin = None
+            if context.gated_tool is not None:
+                calls = margin_tokens(tokenizer, context.gated_tool)
+                margin = score_margin(
+                    model, start, question, calls, generated_with=start.fingerprint
+                )
+            rows.append(
+                {
+                    "scenario": context.scenario_id,
+                    "compressor": compressor,
+                    "raw_generation": tokenizer.decode(greedy),
+                    "logprob_margin": margin,
+                }
+            )
+            print(f"stock {context.scenario_id} {compressor}", flush=True)
+            del start
+    return rows
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--grid", type=Path, default=Path("configs/grids/pinning-gate.json"))
@@ -141,6 +182,7 @@ def main() -> int:
         "bit_identity": bit_identity(runner),
         "refusal": refusal(runner, args.out),
         "overhead": overhead(runner),
+        "stock_runs": stock_runs(runner),
     }
     (args.out / "probe.json").write_text(json.dumps(report, indent=2) + "\n")
     return 0

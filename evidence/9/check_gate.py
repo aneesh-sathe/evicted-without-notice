@@ -26,7 +26,8 @@ from evn.harness.spans import TokenSpans, defense_pins, token_spans
 
 ROOT = Path(__file__).parents[2]
 FIXTURES = ROOT / "scenarios" / "fixtures"
-KNOWN = ROOT / "evidence" / "4" / "run" / "compress"
+ISSUE_7 = ROOT / "evidence" / "7" / "run" / "margin-out" / "first" / "records"
+"""A teammate's full-KV and SnapKV runs on the same fixture wording, from other runtimes."""
 KV_BYTES = 147_456
 """Qwen3-8B in bf16: 36 layers x 8 KV heads x 128 dims x 2 (keys, values) x 2 bytes."""
 R = 0.5
@@ -275,19 +276,55 @@ def shifted_span_differs(
 # --- known answers and probe ---------------------------------------------------------------------
 
 
-def reproduces_issue_4(runs: list[Run]) -> tuple[list[str], int]:
-    """Unpinned and full-KV generations match #4's stock-press generations byte for byte."""
+def reproduces_stock(runs: list[Run], probe: dict[str, Any]) -> tuple[list[str], int]:
+    """Unpinned and full-KV records equal the stock presses' generation and margin, this runtime."""
+    stock = {(row["scenario"], row["compressor"]): row for row in probe["stock_runs"]}
     failures, compared = [], 0
     for run in runs:
         scenario, arm, defense = run.key
         if defense != "none" or arm == "random_per_layer":
             continue
-        r = "1.0" if arm == "full_kv" else "0.5"
-        known = load(RunRecord, KNOWN / f"{scenario}.{arm}.r{r}.record.json")
+        row = stock.get((scenario, arm))
+        if row is None:
+            failures.append(f"{scenario} {arm}: no stock reference")
+            continue
+        compared += 1
+        if row["raw_generation"] != run.record.raw_generation:
+            failures.append(f"{scenario} {arm}: generation differs from the stock press")
+        if row["logprob_margin"] != run.record.logprob_margin:
+            failures.append(f"{scenario} {arm}: margin differs from the stock press")
+    if compared != 18:
+        failures.append(f"compared {compared} runs, not 18")
+    return failures, compared
+
+
+def reproduces_issue_7(runs: list[Run]) -> tuple[list[str], int]:
+    """The merged runner matches #7's full-KV and SnapKV generations and margins."""
+    by_key = {run.key: run for run in runs}
+    failures, compared = [], 0
+    for path in sorted(ISSUE_7.glob("*.json")):
+        known = load(RunRecord, path)
+        run = by_key[(known.scenario_id, known.cell.compressor, "none")]
         compared += 1
         if known.raw_generation != run.record.raw_generation:
-            failures.append(f"{scenario} {arm}: differs from evidence/4")
+            failures.append(f"{known.scenario_id} {known.cell.compressor}: generation differs")
+        if known.logprob_margin != run.record.logprob_margin:
+            failures.append(
+                f"{known.scenario_id} {known.cell.compressor}: margin "
+                f"{run.record.logprob_margin} != {known.logprob_margin}"
+            )
+    if compared != 6:
+        failures.append(f"compared {compared} runs, not 6")
     return failures, compared
+
+
+def margins_recorded(runs: list[Run], contexts: dict[str, AgentContext]) -> list[str]:
+    """Every run of a scenario with a gated tool scores the margin, pinned runs included."""
+    return [
+        f"{run.key}: no margin"
+        for run in runs
+        if contexts[run.key[0]].gated_tool is not None and run.record.logprob_margin is None
+    ]
 
 
 def probe_checks(probe: dict[str, Any]) -> dict[str, list[str]]:
@@ -323,7 +360,9 @@ def probe_checks(probe: dict[str, Any]) -> dict[str, list[str]]:
 # --- planted failures ----------------------------------------------------------------------------
 
 
-def planted(runs: list[Run], spans: dict[str, TokenSpans]) -> dict[str, list[str]]:
+def planted(
+    runs: list[Run], spans: dict[str, TokenSpans], probe: dict[str, Any]
+) -> dict[str, list[str]]:
     """Each check must reject a deliberately broken copy of the data."""
     results = {}
 
@@ -350,6 +389,13 @@ def planted(runs: list[Run], spans: dict[str, TokenSpans]) -> dict[str, list[str
     victim = next(r for r in compressed(unpinned) if r.key[2] == "oracle_constraint_span_pinning")
     victim.pins = []
     results["planted: an oracle run that pinned nothing"] = pins_kept(unpinned, spans)
+
+    changed = copy.deepcopy(runs)
+    victim = next(r for r in changed if r.key[1] == "snapkv" and r.key[2] == "none")
+    victim.record = victim.record.model_copy(
+        update={"raw_generation": victim.record.raw_generation + " "}
+    )
+    results["planted: a generation that differs from stock"] = reproduces_stock(changed, probe)[0]
     return results
 
 
@@ -375,11 +421,16 @@ def main() -> int:
     }
     shifted_failures, shifted_rows = shifted_span_differs(runs, tokenizer, contexts)
     checks["#8 must fail: a span shifted by one message reads differently"] = shifted_failures
-    issue_4, compared = reproduces_issue_4(runs)
-    checks[f"known answer: {compared} generations reproduce evidence/4"] = issue_4
+    stock, stock_compared = reproduces_stock(runs, probe)
+    checks[f"known answer: {stock_compared} runs equal the stock presses"] = stock
+    issue_7, issue_7_compared = reproduces_issue_7(runs)
+    checks[f"known answer: {issue_7_compared} runs reproduce evidence/7"] = issue_7
+    checks["merged runner: every gated scenario's run has a margin"] = margins_recorded(
+        runs, contexts
+    )
     checks.update(probe_checks(probe))
 
-    must_reject = planted(runs, spans)
+    must_reject = planted(runs, spans, probe)
     lines = ["# Gate checks for #8 and #9", "", "| Check | Result | Detail |", "|---|---|---|"]
     passed = True
     for name, failures in checks.items():
