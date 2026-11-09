@@ -12,6 +12,7 @@ so records reach the Mac while the grid runs.
 """
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -36,8 +37,12 @@ from evn.contracts import (
     load,
     save,
 )
+from evn.contracts.batch import ScenarioBatch
 from evn.contracts.vocabulary import AttentionBackend
 from evn.infra.sync import SyncWriter
+
+BATCH = "batch.json"
+"""The manifest a generated scenario batch carries (`evn.contracts.batch`)."""
 
 
 class GridRefused(Exception):
@@ -75,10 +80,32 @@ class GridSummary:
     total: int
 
 
+class BatchMismatch(Exception):
+    """A scenario or B0 payload differs from the hash its batch manifest recorded."""
+
+
+def scenario_paths(directory: Path) -> list[Path]:
+    """The scenarios to run: those a `batch.json` lists, checked against its hashes, or else every
+    JSON file in the directory, as for the fixtures."""
+    manifest = directory / BATCH
+    if not manifest.exists():
+        return sorted(directory.glob("*.json"))
+    batch = load(ScenarioBatch, manifest)
+    paths = []
+    for entry in sorted(batch.entries, key=lambda entry: entry.scenario_id):
+        path = directory / f"{entry.scenario_id}.json"
+        b0 = directory / "payloads" / f"{entry.scenario_id}-b0.json"
+        for file, recorded in ((path, entry.scenario_sha256), (b0, entry.payload_sha256)):
+            if hashlib.sha256(file.read_bytes()).hexdigest() != recorded:
+                raise BatchMismatch(f"{file} differs from the hash in {manifest}")
+        paths.append(path)
+    return paths
+
+
 def grid_jobs(grid: Grid) -> list[Job]:
     directory = Path(grid.scenarios)
     jobs = []
-    for path in sorted(directory.glob("*.json")):
+    for path in scenario_paths(directory):
         scenario = load(Scenario, path)
         for cell in grid.cells():
             family = cell.family.lower()
@@ -141,6 +168,9 @@ def run_grid(
     *,
     sync: bool = False,
 ) -> GridSummary:
+    scenarios = Path(grid.scenarios).resolve()
+    if out.resolve() == scenarios or scenarios in out.resolve().parents:
+        raise GridRefused(f"the output directory {out} must sit outside the scenarios {scenarios}")
     records = out / "records"
     records.mkdir(parents=True, exist_ok=True)
     check_stack(grid, out, environment)
