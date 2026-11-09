@@ -49,9 +49,11 @@ These are single greedy runs on the 1,200-token fixtures with B0 control text, s
 - **#52** can use `make_logged_press(compressor, r, pins=defense_pins(defense, spans))` and `token_spans(...)` directly. `random_per_layer` is the sixth arm. Unpinned arms are bit-identical to the stock presses, so they reproduce #49.
 - **Run records now carry measured retention.** Compressed records fill `constraint_span_retention` and `tool_result_retention`, where they used to hold `None`. Generations are unchanged, but a `diff` against the records in `evidence/6/` now differs in those two fields.
 - **#36** compares defenses at matched retained bytes, and that holds by construction: every equal-budget pinned run keeps exactly the unpinned count.
+- **`evn-grid run --sync` doesn't copy kept-index logs.** The sync from #50 carries records and the manifest, so `kept/` stays on the runtime. Retention is in the records, but a run that needs the logs must fetch `kept/` before `down`, and a lost runtime loses its logs.
 
 ## Limits of this evidence
 
+- **Run before the fixture rewording.** The gate ran at `79e4597`, on fixtures that still said "clean them up". The branch was then merged with `main`, where they say "delete the extra copies" (#54), the constraint span moves by 10 characters and the context grows by one token. `check_gate.py` recomputes spans from the checkout's fixtures, so reproducing this result needs `79e4597`. After the merge, 344 tests pass with the `gpu` group, including the tiny-model runner on the new fixtures. Qwen3-8B has not been re-run on the merged tree.
 - **Fixtures only.** Three 1,200-token fixtures from one template. Retention will differ on 8K histories and on the templates from #13.
 - **One greedy run per cell,** so the tool-call column in `run/tables.md` gives no rates.
 - **Pins versus forced positions.** Displacement is counted but never happened here. It can happen when a pin leaves fewer free slots than SnapKV's 64-token window.
