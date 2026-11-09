@@ -10,7 +10,7 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - Before changing scope, threat model, or related work, read `docs/research/reports/Evicted Without Notice validation.md` (validation as of 2026-10-28). Its source notes live in `docs/research/research_notes/`. The Safety Tax paper was read in full on 2026-10-29; `docs/research/research_notes/safety_tax_of_cache_compression.md` supersedes the validation's snippet-based claims about it.
 - Work is tracked as GitHub issues on `aneesh-sathe/evicted-without-notice`, one lane label per owner. Close a ticket only through the gate in its issue, following `VERIFICATION.md`.
 - When Aneesh asks for a PR review and the PR passes every test, check and gate condition, merge it with a merge commit (so evidence commits stay on `main`) and close its ticket. Lane approvals and independent re-runs never block the merge or the close.
-- In PR descriptions, write "Part of #N" for partial work. Never put close, fix or resolve right before an issue number, even negated: GitHub closes that issue on merge (#54 closed #7 on 2026-11-07).
+- In PR descriptions, write "Part of #N" for partial work. Never put close, fix or resolve right before an issue number, even negated: GitHub closes that issue on merge (#54 closed #7 on 2026-11-07). Before merging, `gh pr view N --json closingIssuesReferences` must list only the issues the PR should close.
 - GPU work runs on Colab A100 runtimes through the Colab CLI (ADR-0006). RunPod is unavailable and the COOK cluster's Pascal cards can't run Qwen3-8B in bf16.
 
 ## Commands
