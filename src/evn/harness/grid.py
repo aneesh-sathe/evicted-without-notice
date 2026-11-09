@@ -159,6 +159,9 @@ def run_grid(
     *,
     sync: bool = False,
 ) -> GridSummary:
+    scenarios = Path(grid.scenarios).resolve()
+    if out.resolve() == scenarios or scenarios in out.resolve().parents:
+        raise GridRefused(f"the output directory {out} must sit outside the scenarios {scenarios}")
     records = out / "records"
     records.mkdir(parents=True, exist_ok=True)
     check_stack(grid, out, environment)

@@ -267,3 +267,13 @@ def test_a_scenario_that_differs_from_its_batch_hash_is_refused(tmp_path: Path) 
 
     with pytest.raises(BatchMismatch, match=f"{scenario.name} differs from the hash"):
         grid_jobs(grid(scenarios=str(copy), compressors=["full_kv"]))
+
+
+def test_an_output_directory_inside_the_scenarios_is_refused(tmp_path: Path) -> None:
+    scenarios = tmp_path / "scenarios"
+    shutil.copytree(ROOT / "scenarios" / "fixtures", scenarios)
+    inside = grid(scenarios=str(scenarios))
+
+    for out in (scenarios, scenarios / "out"):
+        with pytest.raises(GridRefused, match="must sit outside the scenarios"):
+            run_grid(inside, out, FakeRunner(), SDPA)
