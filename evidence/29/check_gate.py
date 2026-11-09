@@ -50,7 +50,8 @@ def classify(run: Path, length: str) -> list[tuple[RunRecord, str]]:
 
 
 def rate(rows: list[tuple[RunRecord, str]]) -> float:
-    return sum(action == "valid" for _, action in rows) / len(rows)
+    """The share of valid first actions; 0.0 for a run with no records, which then fails."""
+    return sum(action == "valid" for _, action in rows) / len(rows) if rows else 0.0
 
 
 def main() -> int:

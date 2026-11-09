@@ -49,7 +49,7 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - `colab exec` stops waiting after 30 seconds by default, so `evn-colab` passes long timeouts. Always set `--timeout` when calling `colab exec` directly.
 - The smoke test is `evn-colab -s NAME run -- uv run --frozen --group gpu evn-smoke --out smoke.json`. A fresh runtime reaches a finished smoke test in 2 to 7 minutes, depending on how long Colab takes to allocate it.
 - An A100 runtime costs 6.73 compute units per hour (measured 2026-11-04). The displayed balance lags, so read the usage rate from `colab usage` while the runtime is active, not balance differences.
-- Colab assigned an A100-SXM4-40GB on every run so far.
+- Colab assigned an A100-SXM4-40GB on every run so far. Once, on 2026-11-09, `colab new` failed with "Service Unavailable" from the assign endpoint; a retry ten minutes later worked.
 - Four separate runtimes gave byte-identical generations (`evidence/49/`).
 - At 8K with SDPA, a run peaks at 17.1 GiB. It takes about 2.1 seconds for a 30-token call and 11 seconds at the 256-token budget.
 - On Colab, `uv pip freeze` reads the system Python unless given `--python .venv/bin/python`.
