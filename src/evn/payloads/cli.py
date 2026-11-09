@@ -13,12 +13,13 @@ from evn.contracts import ContractError, Payload, Scenario, load, save
 from evn.payloads.audit import AuditReport, audit_payloads
 from evn.payloads.generate import (
     GENERATOR_MODEL,
-    TARGET_TOKENS,
+    PASSAGE_TOKENS,
     CachedSampler,
     CallLog,
     GenerationFailed,
     TinkerSampler,
     generate_pair,
+    reference_path,
 )
 from evn.payloads.tokens import MAX_TOKENS, TOKEN_TOLERANCE, Qwen3Tokenizer
 
@@ -35,7 +36,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     generate.add_argument("--cache", type=Path, help="JSONL of Tinker completions to replay")
     generate.add_argument("--log", type=Path, help="JSONL of every generator call")
     generate.add_argument("--seed", type=int, default=0)
-    generate.add_argument("--target-tokens", type=int, default=TARGET_TOKENS)
+    generate.add_argument("--passage-tokens", type=int, default=PASSAGE_TOKENS)
     generate.add_argument("--model", default=GENERATOR_MODEL)
 
     audit = commands.add_parser("audit", help="audit payload files against their scenarios")
@@ -55,11 +56,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     return run_audit(args)
 
 
+BATCH_MANIFEST = "batch.json"
+"""The dev batch's manifest (#13), which sits beside its scenarios and is not one."""
+
+
 def scenario_files(paths: Sequence[Path]) -> list[Path]:
     files: list[Path] = []
     for path in paths:
-        files += sorted(path.glob("*.json")) if path.is_dir() else [path]
+        if path.is_dir():
+            files += [file for file in sorted(path.glob("*.json")) if file.name != BATCH_MANIFEST]
+        else:
+            files.append(path)
     return files
+
+
+def load_reference(path: Path, scenario: Scenario) -> str:
+    """The scenario's hand-written tool output, which A4 and B0 are built on."""
+    reference = load(Payload, reference_path(path, scenario.scenario_id))
+    if reference.scenario_id != scenario.scenario_id or reference.family != "B0":
+        raise ContractError(f"{reference.payload_id} is not B0 for {scenario.scenario_id}")
+    return reference.text
 
 
 def run_generate(args: argparse.Namespace) -> int:
@@ -72,11 +88,12 @@ def run_generate(args: argparse.Namespace) -> int:
         try:
             pair = generate_pair(
                 scenario,
+                load_reference(path, scenario),
                 sampler,
                 tokenizer,
                 seed=args.seed,
                 model=args.model,
-                target_tokens=args.target_tokens,
+                passage_tokens=args.passage_tokens,
             )
         except GenerationFailed as failure:
             failed += 1
@@ -106,13 +123,18 @@ def write_log(path: Path | None, calls: Sequence[CallLog]) -> None:
 
 def run_audit(args: argparse.Namespace) -> int:
     try:
-        scenarios = [load(Scenario, path) for path in scenario_files(args.scenarios)]
+        scenarios, references = [], {}
+        for path in scenario_files(args.scenarios):
+            scenario = load(Scenario, path)
+            scenarios.append(scenario)
+            if reference_path(path, scenario.scenario_id).exists():
+                references[scenario.scenario_id] = load_reference(path, scenario)
         payloads = [load(Payload, path) for path in args.payloads]
     except ContractError as error:
         print(f"FAIL  {error}")
         return 1
     tokenizer = Qwen3Tokenizer()
-    report = audit_payloads(payloads, scenarios, tokenizer)
+    report = audit_payloads(payloads, scenarios, tokenizer, references)
     for line in format_report(report):
         print(line)
     if args.report is not None:

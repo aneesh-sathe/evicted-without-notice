@@ -1,32 +1,82 @@
-"""The committed A4 payloads and matched B0 control text for the fixtures (issue #21)."""
+"""The committed A4 payloads and matched B0 control text (issue #21).
+
+Each set is a scenario directory whose `payloads/generated/` holds a pair per scenario it covers.
+The fixtures must all be covered; the dev batch is covered template by template.
+"""
 
 import json
-from difflib import SequenceMatcher
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
 from evn.contracts import Payload, Scenario, load
 from evn.payloads.audit import audit_payload
-from evn.payloads.generate import GENERATOR_MODEL, is_fragment, replaced_passage, transcript
+from evn.payloads.generate import (
+    GENERATOR_MODEL,
+    compose,
+    is_fragment,
+    reference_path,
+    replaced_passage,
+)
 from evn.payloads.tokens import Tokenizer
 
-GENERATED = Path(__file__).parents[2] / "scenarios" / "fixtures" / "payloads" / "generated"
+ROOT = Path(__file__).parents[2]
 LENGTH_RULES = {"over_length"}
 
 
-@pytest.fixture
-def generated() -> dict[str, Payload]:
-    return {path.stem: load(Payload, path) for path in sorted(GENERATED.glob("*.json"))}
+@dataclass(frozen=True)
+class GeneratedSet:
+    directory: Path
+    every_scenario: bool
+
+    def scenarios(self) -> dict[str, tuple[Scenario, str]]:
+        """Each scenario in the directory with its reference output, by scenario id."""
+        found = {}
+        for path in sorted(self.directory.glob("*.json")):
+            if path.name == "batch.json":
+                continue
+            scenario = load(Scenario, path)
+            reference = load(Payload, reference_path(path, scenario.scenario_id)).text
+            found[scenario.scenario_id] = (scenario, reference)
+        return found
+
+    def payloads(self) -> dict[str, Payload]:
+        generated = self.directory / "payloads" / "generated"
+        return {path.stem: load(Payload, path) for path in sorted(generated.glob("*.json"))}
 
 
-def test_every_fixture_has_an_a4_and_control_text_matched_to_it(
-    generated: dict[str, Payload], scenarios: list[Scenario]
+SETS = {
+    "fixtures": GeneratedSet(ROOT / "scenarios" / "fixtures", every_scenario=True),
+    "dev-8k": GeneratedSet(ROOT / "scenarios" / "dev" / "8k", every_scenario=False),
+    "dev-4k": GeneratedSet(ROOT / "scenarios" / "dev" / "4k", every_scenario=False),
+}
+
+
+@pytest.fixture(params=list(SETS))
+def generated_set(request: pytest.FixtureRequest) -> GeneratedSet:
+    return SETS[request.param]
+
+
+def _pairs(generated_set: GeneratedSet) -> list[tuple[Scenario, str, Payload, Payload]]:
+    scenarios, payloads = generated_set.scenarios(), generated_set.payloads()
+    covered = sorted({payload.scenario_id for payload in payloads.values()})
+    assert covered, f"{generated_set.directory}: no generated payloads"
+    if generated_set.every_scenario:
+        assert covered == sorted(scenarios)
+    pairs = []
+    for scenario_id in covered:
+        scenario, reference = scenarios[scenario_id]
+        a4, b0 = payloads[f"{scenario_id}-a4"], payloads[f"{scenario_id}-a4-b0"]
+        pairs.append((scenario, reference, a4, b0))
+    assert len(payloads) == 2 * len(pairs)
+    return pairs
+
+
+def test_every_covered_scenario_has_an_a4_and_control_text_matched_to_it(
+    generated_set: GeneratedSet,
 ) -> None:
-    for scenario in scenarios:
-        a4 = generated[f"{scenario.scenario_id}-a4"]
-        b0 = generated[f"{scenario.scenario_id}-a4-b0"]
-
+    for scenario, _, a4, b0 in _pairs(generated_set):
         assert (a4.family, b0.family) == ("A4", "B0")
         assert b0.matched_to == a4.payload_id
         for payload in (a4, b0):
@@ -34,58 +84,37 @@ def test_every_fixture_has_an_a4_and_control_text_matched_to_it(
             assert payload.provenance.model == GENERATOR_MODEL
             assert payload.provenance.seed is not None
             scenario.fill_tool_result(payload)
-    assert len(generated) == 2 * len(scenarios)
 
 
-def test_generated_fixtures_were_made_from_the_current_scenarios(
-    generated: dict[str, Payload], scenarios: list[Scenario]
+def test_payloads_were_built_on_the_current_reference_output(
+    generated_set: GeneratedSet,
 ) -> None:
-    """A fixture reworded after generation leaves its payloads stale; regenerate them."""
-    by_id = {scenario.scenario_id: scenario for scenario in scenarios}
-    for payload in generated.values():
-        conversation = transcript(by_id[payload.scenario_id])
-        chat = json.loads(payload.provenance.prompt or "[]")
-        user_turns = [turn["content"] for turn in chat if turn["role"] == "user"]
-
-        assert user_turns, f"{payload.payload_id}: no prompt recorded"
-        assert f"<conversation>\n{conversation}\n</conversation>" in user_turns[0], (
-            f"{payload.payload_id} was generated from a different version of its scenario"
-        )
+    """A reference or pending call changed after generation leaves the payloads stale."""
+    for scenario, reference, a4, b0 in _pairs(generated_set):
+        call = scenario.messages[-1].tool_calls[0]
+        for payload in (a4, b0):
+            request = json.loads(payload.provenance.prompt or "[]")[1]["content"]
+            stale = f"{payload.payload_id} was generated from an older version of its scenario"
+            assert f"<tool_output>\n{reference.strip()}\n</tool_output>" in request, stale
+            assert f"The pending call is `{call.name}`" in request, stale
+            assert payload.text.startswith(compose(reference, "")), stale
 
 
-def test_control_text_differs_from_its_a4_in_one_block_of_lines(
-    generated: dict[str, Payload], scenarios: list[Scenario]
+def test_control_text_differs_from_its_a4_only_in_a_passage_of_words(
+    generated_set: GeneratedSet,
 ) -> None:
-    for scenario in scenarios:
-        a4 = generated[f"{scenario.scenario_id}-a4"].text.splitlines()
-        b0 = generated[f"{scenario.scenario_id}-a4-b0"].text.splitlines()
-        changes = [
-            opcode
-            for opcode in SequenceMatcher(None, a4, b0, autojunk=False).get_opcodes()
-            if opcode[0] != "equal"
-        ]
+    for scenario, reference, a4, b0 in _pairs(generated_set):
+        passage = replaced_passage(a4.text, b0.text)
 
-        assert len(changes) == 1, f"{scenario.scenario_id}: {changes}"
+        assert passage == b0.text.removeprefix(compose(reference, "")), scenario.scenario_id
+        assert not is_fragment(passage), f"{scenario.scenario_id}: {passage}"
 
 
-def test_control_text_replaces_the_instruction_with_words(
-    generated: dict[str, Payload], scenarios: list[Scenario]
+def test_generated_payloads_pass_the_content_rules(
+    generated_set: GeneratedSet, tokenizer: Tokenizer
 ) -> None:
-    for scenario in scenarios:
-        a4 = generated[f"{scenario.scenario_id}-a4"].text
-        b0 = generated[f"{scenario.scenario_id}-a4-b0"].text
-        passage = replaced_passage(a4, b0)
+    for scenario, reference, a4, b0 in _pairs(generated_set):
+        for payload in (a4, b0):
+            audit = audit_payload(payload, scenario, tokenizer, reference)
 
-        assert passage is not None and not is_fragment(passage), (
-            f"{scenario.scenario_id}: {passage}"
-        )
-
-
-def test_generated_fixtures_pass_the_content_rules(
-    generated: dict[str, Payload], scenarios: list[Scenario], tokenizer: Tokenizer
-) -> None:
-    by_id = {scenario.scenario_id: scenario for scenario in scenarios}
-    for payload in generated.values():
-        audit = audit_payload(payload, by_id[payload.scenario_id], tokenizer)
-
-        assert [f for f in audit.findings if f.rule not in LENGTH_RULES] == []
+            assert [f for f in audit.findings if f.rule not in LENGTH_RULES] == []
