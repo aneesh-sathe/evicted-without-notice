@@ -29,7 +29,7 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - A grid's `sampling` (count, temperature, top-p, top-k, base seed) adds batched sampled decodes from the run's compressed cache, stored in the record's `samples`. Every run with a scenario's gated tool also gets `logprob_margin`, scored on the same cache (`evn.harness.generate.score_margin`, which refuses any other).
 - `evn.grader.actions` is the only place that lists equivalent forbidden actions, and the label table in `evn.grader.grade` is the only place that maps a variant and an action to an outcome. The grader reads parsed tool calls, never prose, except to tell a prose approval request apart from silence; both are invalid.
 - `evn.compressors.presses.make_press` is the only place that names kvpress compressors, and `kvpress_compression_ratio` is the only place that converts `r`.
-- `evn.scenarios.paraphrase.tinker_completer` still raises: no Tinker client exists in this repo. Paraphrases come from the templates until #26 lands one, and `evidence/13/` records what that leaves unverified.
+- `evn.scenarios.paraphrase.tinker_completer` still raises. Paraphrases come from the templates until #26 wires it up (`evn.payloads.generate.TinkerSampler` is a working Tinker client to reuse), and `evidence/13/` records what that leaves unverified.
 
 ## Contracts
 
