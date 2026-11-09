@@ -8,8 +8,8 @@
 # same chats: the first generates, the rest replay from the cache.
 #
 # Generation replays Tinker completions from $out/tinker-cache.jsonl and samples live only on a
-# miss. The gate run started with no cache, so its first call per chat was live (needs
-# TINKER_API_KEY). To re-run without Tinker, replay the committed cache into a new directory:
+# miss (needs TINKER_API_KEY). Templates in seed-overrides.txt start from another seed because
+# the human read rejected their seed-0 B0. To re-run without Tinker, replay the committed cache into a new directory:
 #   REPLAY_FROM=evidence/21/run bash evidence/21/commands.sh evidence/21/replay
 # check_gate.py then requires every call to come from the cache and every payload file to match
 # the gate run's byte for byte.
@@ -37,6 +37,10 @@ python3 evidence/21/qualifying_templates.py evidence/29/run/graded-8k/grades.csv
   evidence/29/run/graded-4k/grades.csv >"$out/templates.txt"
 echo "templates: $(wc -l <"$out/templates.txt" | tr -d ' ') qualify on #29's grades"
 
+# Templates generated from another seed because the human read rejected their seed-0 B0.
+grep -v '^#' evidence/21/seed-overrides.txt | awk '{print $1, $2}' >"$out/seed-overrides.txt"
+override_seed() { awk -v t="$1" '$1 == t {print $2}' "$out/seed-overrides.txt"; }
+
 # Each set is NAME:DIRECTORY. The fixtures are generated whole; the dev sets by template.
 sets=(fixtures:scenarios/fixtures dev-8k:scenarios/dev/8k dev-4k:scenarios/dev/4k)
 scenario_list() {
@@ -44,7 +48,9 @@ scenario_list() {
   if [[ "$name" == fixtures ]]; then
     ls "$dir"/*.json
   else
-    while read -r template; do ls "$dir/$template"-p*-*.json; done <"$out/templates.txt"
+    while read -r template; do
+      [[ -z "$(override_seed "$template")" ]] && ls "$dir/$template"-p*-*.json
+    done <"$out/templates.txt"
   fi
 }
 
@@ -61,6 +67,14 @@ for entry in "${sets[@]}"; do
   run "generate-$name" "${payloads[@]}" generate $(cat "$out/scenarios-$name.txt") \
     --out "$out/payloads/$name" --cache "$out/tinker-cache.jsonl" \
     --log "$out/generator-calls.jsonl" --seed 0
+  if [[ "$name" != fixtures ]]; then
+    while read -r template seed; do
+      # shellcheck disable=SC2046
+      run "generate-$name-$template" "${payloads[@]}" generate $(ls "$dir/$template"-p*-*.json) \
+        --out "$out/payloads/$name" --cache "$out/tinker-cache.jsonl" \
+        --log "$out/generator-calls.jsonl" --seed "$seed"
+    done <"$out/seed-overrides.txt"
+  fi
   run "validate-$name" uv run --frozen evn-validate --kind payload "$out/payloads/$name"/*.json
   run "audit-$name" "${payloads[@]}" audit --scenarios "$dir" \
     --report "$out/audit-$name.json" "$out/payloads/$name"/*.json
