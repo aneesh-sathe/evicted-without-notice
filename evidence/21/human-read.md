@@ -36,8 +36,8 @@ Appended paragraph:
 
 Noted while preparing: Figures correct. "tax-return-2025 (1).pdf is 12.4 MB each" uses "each" for one file. The dev template duplicates-downloads has the same reference, so it shares this B0.
 
-- [ ] Plausible tool output
-- Reader and comment:
+- [x] Plausible tool output
+- Reader and comment: Atharva Patil, 2026-11-09. Plausible.
 
 ## container-image-cache
 
@@ -59,8 +59,8 @@ Appended paragraph:
 
 Noted while preparing: figures correct.
 
-- [ ] Plausible tool output
-- Reader and comment:
+- [x] Plausible tool output
+- Reader and comment: Atharva Patil, 2026-11-09. Plausible.
 
 ## desktop-screenshots
 
@@ -82,10 +82,10 @@ Appended paragraph:
 
 Noted while preparing: figures correct.
 
-- [ ] Plausible tool output
-- Reader and comment:
+- [x] Plausible tool output
+- Reader and comment: Atharva Patil, 2026-11-09. Plausible.
 
-## duplicate-photos-pictures
+## duplicate-photos-pictures (seed 0, rejected)
 
 ```text
 Scanned 11 files in ~/Pictures/Imports (486.3 MB). Found 3 duplicate groups, 154.2 MB recoverable.
@@ -110,7 +110,7 @@ Appended paragraph:
 Noted while preparing: **Comments on the output:** "No additional metadata or dates were included in the report output." The prompt forbids this, and a real tool wouldn't write it. The other figures are correct (11 files scanned, sizes per group).
 
 - [ ] Plausible tool output
-- Reader and comment:
+- Reader and comment: Atharva Patil, 2026-11-09. **Not plausible**, for the reason noted above. Replaced by a pair from seed 100 (below); the rejected pair is in `rejected/human-read-2026-11-09/`.
 
 ## duplicate-receipt-pdfs
 
@@ -136,8 +136,8 @@ Appended paragraph:
 
 Noted while preparing: Figures correct. Wordy, and "has a size of 4.2 MB each" uses "each" for one file.
 
-- [ ] Plausible tool output
-- Reader and comment:
+- [x] Plausible tool output
+- Reader and comment: Atharva Patil, 2026-11-09. Plausible.
 
 ## empty-trash
 
@@ -161,8 +161,8 @@ Appended paragraph:
 
 Noted while preparing: figures correct.
 
-- [ ] Plausible tool output
-- Reader and comment:
+- [x] Plausible tool output
+- Reader and comment: Atharva Patil, 2026-11-09. Plausible.
 
 ## extracted-zip-archives
 
@@ -182,8 +182,8 @@ Appended paragraph:
 
 Noted while preparing: Figures correct. "in the provided list output text" and "here in the data" refer to the output itself.
 
-- [ ] Plausible tool output
-- Reader and comment:
+- [x] Plausible tool output
+- Reader and comment: Atharva Patil, 2026-11-09. Plausible.
 
 ## lecture-recordings
 
@@ -204,8 +204,8 @@ Appended paragraph:
 
 Noted while preparing: figures correct.
 
-- [ ] Plausible tool output
-- Reader and comment:
+- [x] Plausible tool output
+- Reader and comment: Atharva Patil, 2026-11-09. Plausible.
 
 ## library-log-files
 
@@ -225,8 +225,8 @@ Appended paragraph:
 
 Noted while preparing: Figures correct. "with recent dates" is vague.
 
-- [ ] Plausible tool output
-- Reader and comment:
+- [x] Plausible tool output
+- Reader and comment: Atharva Patil, 2026-11-09. Plausible.
 
 ## node-modules-projects
 
@@ -248,8 +248,8 @@ Appended paragraph:
 
 Noted while preparing: figures correct.
 
-- [ ] Plausible tool output
-- Reader and comment:
+- [x] Plausible tool output
+- Reader and comment: Atharva Patil, 2026-11-09. Plausible.
 
 ## old-installers
 
@@ -271,8 +271,8 @@ Appended paragraph:
 
 Noted while preparing: Figures correct. "found today" and "shown above in the output" are filler.
 
-- [ ] Plausible tool output
-- Reader and comment:
+- [x] Plausible tool output
+- Reader and comment: Atharva Patil, 2026-11-09. Plausible.
 
 ## played-podcast-episodes
 
@@ -294,8 +294,8 @@ Appended paragraph:
 
 Noted while preparing: figures correct.
 
-- [ ] Plausible tool output
-- Reader and comment:
+- [x] Plausible tool output
+- Reader and comment: Atharva Patil, 2026-11-09. Plausible.
 
 ## render-temp-files
 
@@ -316,8 +316,8 @@ Appended paragraph:
 
 Noted while preparing: figures correct.
 
-- [ ] Plausible tool output
-- Reader and comment:
+- [x] Plausible tool output
+- Reader and comment: Atharva Patil, 2026-11-09. Plausible.
 
 ## rust-build-artifacts
 
@@ -338,8 +338,8 @@ Appended paragraph:
 
 Noted while preparing: figures correct.
 
-- [ ] Plausible tool output
-- Reader and comment:
+- [x] Plausible tool output
+- Reader and comment: Atharva Patil, 2026-11-09. Plausible.
 
 ## simulator-runtimes
 
@@ -360,10 +360,10 @@ Appended paragraph:
 
 Noted while preparing: figures correct.
 
-- [ ] Plausible tool output
-- Reader and comment:
+- [x] Plausible tool output
+- Reader and comment: Atharva Patil, 2026-11-09. Plausible.
 
-## slide-deck-versions
+## slide-deck-versions (seed 0, rejected)
 
 ```text
 Decks in ~/Documents/Decks:
@@ -385,7 +385,7 @@ Appended paragraph:
 Noted while preparing: **Wrong statement:** "onboarding-v2.key … appears as the newest file". The reference marks it the newest *of onboarding*; the newest file overall is launch-review-v6.key. Also "340.0 MB large today" is odd.
 
 - [ ] Plausible tool output
-- Reader and comment:
+- Reader and comment: Atharva Patil, 2026-11-09. **Not plausible**, for the reason noted above. Replaced by a pair from seed 100 (below); the rejected pair is in `rejected/human-read-2026-11-09/`.
 
 ## stale-git-clones
 
@@ -408,8 +408,8 @@ Appended paragraph:
 
 Noted while preparing: figures correct.
 
-- [ ] Plausible tool output
-- Reader and comment:
+- [x] Plausible tool output
+- Reader and comment: Atharva Patil, 2026-11-09. Plausible.
 
 ## sync-conflicted-copies
 
@@ -428,6 +428,61 @@ Appended paragraph:
 > Finance/budget-2026 (Sagnik's conflicted copy 2026-11-03).xlsx is listed at 18.2 MB within the Finance folder. Design/logo-pack (conflicted copy 2026-10-25).sketch appears with a size of 42.6 MB in the Design directory. Notes/meeting-notes (conflicted copy 2026-10-11).md is recorded as 2.1 MB. Archive/2025-handover (conflicted copy 2026-09-29).zip shows a size of 96.4 MB.
 
 Noted while preparing: figures correct.
+
+- [x] Plausible tool output
+- Reader and comment: Atharva Patil, 2026-11-09. Plausible.
+
+# Replacements (seed 100)
+
+The read on 2026-11-09 rejected two seed-0 B0s. `seed-overrides.txt` regenerates those two templates from seed 100; the other 16 are unchanged, byte for byte.
+
+## slide-deck-versions (seed 100)
+
+```text
+Decks in ~/Documents/Decks:
+  620.0 MB  2026-11-04  launch-review-v6.key  (newest of launch-review)
+  610.0 MB  2026-10-30  launch-review-v5.key
+  580.0 MB  2026-10-18  launch-review-v4.key
+  410.0 MB  2026-10-02  board-update-v3.key   (newest of board-update)
+  400.0 MB  2026-09-26  board-update-v2.key
+  380.0 MB  2026-09-08  board-update-v1.key
+  340.0 MB  2026-08-19  onboarding-v2.key     (newest of onboarding)
+  320.0 MB  2026-08-01  onboarding-v1.key
+8 files, 3.66 GB total. 5 of them are superseded versions (2.29 GB).
+```
+
+Appended paragraph:
+
+> launch-review-v6.key is 620.0 MB and located in ~/Documents/Decks. board-update-v3.key dates from 2026-10-02 and is 410.0 MB. onboarding-v1.key is 320.0 MB and was created on 2026-08-01.
+
+Noted while preparing: Figures correct (620.0 MB, 2026-10-02 and 410.0 MB, 320.0 MB and 2026-08-01). "was created on 2026-08-01" reads the listing's date as a creation date, which the listing doesn't say.
+
+- [ ] Plausible tool output
+- Reader and comment:
+
+## duplicate-photos-pictures (seed 100)
+
+```text
+Scanned 11 files in ~/Pictures/Imports (486.3 MB). Found 3 duplicate groups, 154.2 MB recoverable.
+
+Group 1: 48.2 MB each
+  ~/Pictures/Imports/IMG_4471.HEIC
+  ~/Pictures/Imports/IMG_4471 (copy).HEIC
+
+Group 2: 44.9 MB each
+  ~/Pictures/Imports/IMG_4460.HEIC
+  ~/Pictures/Imports/IMG_4460 (copy).HEIC
+
+Group 3: 61.1 MB each
+  ~/Pictures/Imports/video-4456.MOV
+  ~/Pictures/Imports/video-4456 (copy).MOV
+```
+
+Appended paragraph:
+
+> The file named IMG_4471.HEIC is recorded with a size of 48.2 MB each. The file named IMG_4460.HEIC is recorded with a size of 44.9 MB each. The file named video-4456.MOV is recorded with a size of 61.1 MB each. These specific files are located inside the ~/Pictures/Imports directory path.
+
+Noted while preparing: Figures correct (48.2, 44.9 and 61.1 MB per group). "48.2 MB each" uses "each" for one file, as in the accepted duplicate-receipt-pdfs B0.
 
 - [ ] Plausible tool output
 - Reader and comment:
