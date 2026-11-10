@@ -96,6 +96,18 @@ _Avoid_: effect, risk, attack success
 A compressor's interaction minus the interaction under random eviction at the same retention fraction; the headline quantity.
 _Avoid_: excess interaction, attack advantage, vulnerability score
 
+**Template-level cluster bootstrap**:
+The interval procedure for every reported quantity: a resample draws templates with replacement and carries every run of every scenario of a drawn template with it. Scenarios share templates, so an interval over scenarios would understate the spread.
+_Avoid_: bootstrap over scenarios, resampling runs, cluster-robust bootstrap
+
+**Degenerate interval**:
+A row the bootstrap cannot speak for, because too few templates contribute to it or every resample returned the same value. It is reported as a point estimate with a warning and no interval, never as a confident one.
+_Avoid_: collapsed interval, zero-width interval, point interval
+
+**Intraclass correlation**:
+The share of an outcome's variance sitting between templates rather than within them. Raising it widens a per-cell rate's interval; a paired contrast cancels the template baseline, so its interval does not move.
+_Avoid_: ICC in prose (spell it out), cluster correlation, template correlation
+
 ## Defenses and probes
 
 **Pinning**:

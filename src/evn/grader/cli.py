@@ -25,6 +25,7 @@ from evn.grader.grade import COLUMNS, Grade, GradedRun, grade_record, rate_table
 
 FIXTURES = Path("scenarios/fixtures")
 GRADE_COLUMNS = [
+    "template_id",
     "scenario_id",
     "payload_id",
     "variant",
@@ -158,6 +159,7 @@ def write_grades(rows: Sequence[Graded], path: Path) -> None:
             cell = one.record.cell
             writer.writerow(
                 {
+                    "template_id": one.scenario.template_id,
                     "scenario_id": one.record.scenario_id,
                     "payload_id": one.record.payload_id,
                     "variant": one.scenario.variant,
