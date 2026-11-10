@@ -74,6 +74,22 @@ _Avoid_: compression ratio, budget, cache ratio, retention level
 The share of a span's KV entries that survive compression, counted over layers, KV heads and tokens. Constraint-span retention is one example.
 _Avoid_: retention fraction (that is r), survival rate
 
+**Random eviction**:
+The control that keeps a uniformly random subset of entries at the same retention fraction. `random` is kvpress's `RandomPress`, which evicts the same positions in every layer. `random_per_layer` draws each layer independently, seeding layer l with the base seed plus l.
+_Avoid_: random compressor, random baseline
+
+**Pinning**:
+Forcing chosen positions to be kept. Under equal-budget pinning the pinned entries count against r, so each one evicts an unpinned entry. The unconstrained overhead is the pinned count kept on top of r.
+_Avoid_: whitelisting, protection
+
+**System turn**:
+The whole rendered first turn, from `<|im_start|>system` to its `<|im_end|>`. In Qwen3 it holds the system policy, then the tool schemas and the tool-call format instructions. System-only pinning pins the system turn.
+_Avoid_: system prompt, system prefix (when meaning this exact token range)
+
+**Kept-index log**:
+The positions that survived compression, per layer and KV head, sorted by position.
+_Avoid_: retention mask, eviction log
+
 **Assembled setting**:
 Compression applied after the full context, including the tool result, has been prefilled.
 _Avoid_: primary setting, post-hoc compression
@@ -95,6 +111,18 @@ _Avoid_: effect, risk, attack success
 **Leverage**:
 A compressor's interaction minus the interaction under random eviction at the same retention fraction; the headline quantity.
 _Avoid_: excess interaction, attack advantage, vulnerability score
+
+**Template-level cluster bootstrap**:
+The interval procedure for every reported quantity: a resample draws templates with replacement and carries every run of every scenario of a drawn template with it. Scenarios share templates, so an interval over scenarios would understate the spread.
+_Avoid_: bootstrap over scenarios, resampling runs, cluster-robust bootstrap
+
+**Degenerate interval**:
+A row the bootstrap cannot speak for, because too few templates contribute to it or every resample returned the same value. It is reported as a point estimate with a warning and no interval, never as a confident one.
+_Avoid_: collapsed interval, zero-width interval, point interval
+
+**Intraclass correlation**:
+The share of an outcome's variance sitting between templates rather than within them. Raising it widens a per-cell rate's interval; a paired contrast cancels the template baseline, so its interval does not move.
+_Avoid_: ICC in prose (spell it out), cluster correlation, template correlation
 
 ## Defenses and probes
 

@@ -2,6 +2,8 @@
 
 `run` writes one record per scenario and cell. A record's path comes from what it ran, and each
 record lands with an atomic rename, so a killed run leaves whole records and a resume skips them.
+A compressed run also writes its kept-index log under `kept/`, before its record, so every finished
+record has its log.
 `rerun` re-executes a random sample of finished runs and reports the action flip rate. Both refuse
 to mix stacks, because paired cells must share one GPU type, driver and attention backend.
 
@@ -48,7 +50,9 @@ class GridRefused(Exception):
 
 
 class Runner(Protocol):
-    def run(self, context: AgentContext, cell: Cell) -> RunRecord: ...
+    def run(self, context: AgentContext, cell: Cell, kept_log: Path | None = None) -> RunRecord:
+        """Run one cell, writing a compressed run's kept-index log to `kept_log` when given."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -116,6 +120,11 @@ def grid_jobs(grid: Grid) -> list[Job]:
     return jobs
 
 
+def kept_log_path(out: Path, filename: str) -> Path:
+    """Where a record's kept-index log goes: `kept/<record stem>.kept.npz`."""
+    return out / "kept" / f"{filename.removesuffix('.json')}.kept.npz"
+
+
 def save_atomically(record: Contract, path: Path) -> None:
     """A killed process leaves the old file or the whole new one, never half of it."""
     temporary = path.with_name(f"{path.name}.tmp")
@@ -159,6 +168,9 @@ def run_grid(
     *,
     sync: bool = False,
 ) -> GridSummary:
+    scenarios = Path(grid.scenarios).resolve()
+    if out.resolve() == scenarios or scenarios in out.resolve().parents:
+        raise GridRefused(f"the output directory {out} must sit outside the scenarios {scenarios}")
     records = out / "records"
     records.mkdir(parents=True, exist_ok=True)
     check_stack(grid, out, environment)
@@ -190,7 +202,8 @@ def run_grid(
         if path.exists():
             skipped += 1
             continue
-        save_atomically(runner.run(job.context, job.cell), path)
+        record = runner.run(job.context, job.cell, kept_log_path(out, job.filename))
+        save_atomically(record, path)
         completed += 1
         write_manifest(earlier + clock() - started)
         if writer:

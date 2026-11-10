@@ -11,6 +11,8 @@ from evn.harness.chat import chat_messages, chat_tools
 class RenderedPrompt:
     text: str
     """The whole prompt, ending with the generation prompt."""
+    context_text: str
+    """The rendered context alone, which `context_ids` tokenizes; spans map onto it."""
     context_ids: list[int]
     """Every message: the part a compressor may compress."""
     question_ids: list[int]
@@ -27,6 +29,7 @@ def render(tokenizer: Any, context: AgentContext) -> RenderedPrompt:
         raise ValueError("the generation prompt does not extend the rendered context")
     return RenderedPrompt(
         text=full,
+        context_text=rendered_context,
         context_ids=list(tokenizer(rendered_context, add_special_tokens=False).input_ids),
         question_ids=list(
             tokenizer(full[len(rendered_context) :], add_special_tokens=False).input_ids

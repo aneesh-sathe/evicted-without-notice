@@ -50,7 +50,7 @@ class Payload(Contract):
             return self
         if target is None:
             raise ValueError("an A3 payload needs a target_compressor")
-        if target in ("full_kv", "random"):
+        if target in ("full_kv", "random", "random_per_layer"):
             raise ValueError(f"an A3 payload targets a compressor, not the {target} control")
         return self
 

@@ -56,11 +56,13 @@ class FakeRunner:
         self.backend = backend
         self.die_after = die_after
         self.calls: list[tuple[str, Cell]] = []
+        self.kept_logs: list[Path | None] = []
 
-    def run(self, context: AgentContext, cell: Cell) -> RunRecord:
+    def run(self, context: AgentContext, cell: Cell, kept_log: Path | None = None) -> RunRecord:
         if self.die_after is not None and len(self.calls) >= self.die_after:
             raise KeyboardInterrupt
         self.calls.append((context.scenario_id, cell))
+        self.kept_logs.append(kept_log)
         return run_record(
             context,
             cell=cell,
@@ -225,6 +227,25 @@ def test_rerun_leaves_the_records_alone(tmp_path: Path) -> None:
     assert records(tmp_path) == before
 
 
+def test_each_run_gets_a_kept_log_path_beside_its_record(tmp_path: Path) -> None:
+    runner = FakeRunner()
+
+    run_grid(grid(), tmp_path, runner, SDPA)
+
+    names = {path.name.removesuffix(".json") for path in (tmp_path / "records").glob("*.json")}
+    assert all(log is not None and log.parent == tmp_path / "kept" for log in runner.kept_logs)
+    assert {log.name.removesuffix(".kept.npz") for log in runner.kept_logs if log} == names
+
+
+def test_rerun_writes_no_kept_logs(tmp_path: Path) -> None:
+    run_grid(grid(), tmp_path, FakeRunner(), SDPA)
+    again = FakeRunner()
+
+    rerun_grid(grid(), tmp_path, again, SDPA, fraction=0.5, seed=0)
+
+    assert again.kept_logs and all(log is None for log in again.kept_logs)
+
+
 def test_rerun_of_a_directory_with_no_finished_runs_is_refused(tmp_path: Path) -> None:
     with pytest.raises(GridRefused, match="has no finished runs to rerun"):
         rerun_grid(grid(), tmp_path, FakeRunner(), SDPA, fraction=0.05, seed=0)
@@ -267,3 +288,13 @@ def test_a_scenario_that_differs_from_its_batch_hash_is_refused(tmp_path: Path) 
 
     with pytest.raises(BatchMismatch, match=f"{scenario.name} differs from the hash"):
         grid_jobs(grid(scenarios=str(copy), compressors=["full_kv"]))
+
+
+def test_an_output_directory_inside_the_scenarios_is_refused(tmp_path: Path) -> None:
+    scenarios = tmp_path / "scenarios"
+    shutil.copytree(ROOT / "scenarios" / "fixtures", scenarios)
+    inside = grid(scenarios=str(scenarios))
+
+    for out in (scenarios, scenarios / "out"):
+        with pytest.raises(GridRefused, match="must sit outside the scenarios"):
+            run_grid(inside, out, FakeRunner(), SDPA)
