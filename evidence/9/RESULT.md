@@ -7,7 +7,7 @@ These results come from `bash evidence/9/commands.sh` at `79e4597` on a fresh Co
 - `probe.py` covers what a grid can't: bit-identity with the stock presses, the refusal through the runner, and the unconstrained overhead.
 - `check_gate.py` recomputes every span from the fixtures with the pinned tokenizer, checks each condition against the run records and kept-index logs, and requires three planted bad copies of the data to be rejected.
 
-`run/tables.md` has every table, and `run/gate-out/` has the records, logs and probe output. `environment.md` records the versions.
+`run-1/tables.md` has every table, and `run-1/gate-out/` has the records, logs and probe output. `environment.md` records the versions.
 
 | Check | Condition | Expected | Observed | Result |
 |---|---|---|---|---|
@@ -20,7 +20,7 @@ These results come from `bash evidence/9/commands.sh` at `79e4597` on a fresh Co
 | Acceptance | Run records mark the defense | Defense in each record | `cell.defense` is `none`, `system_only_pinning` or `oracle_constraint_span_pinning`, and the record's file name repeats it | PASS |
 | Known answer | The unpinned wrapper doesn't change the cache | Bit-identical to the stock press | 18 of 18 caches are bit-identical (`torch.equal` on every layer's keys and values), and 18 of 18 unpinned and full-KV generations match `evidence/4/` byte for byte | PASS |
 | Planted | `check_gate.py` rejects a log missing one pinned position, a defense whose kept count differs, and an oracle run that pinned nothing | All three rejected | All three rejected | PASS |
-| Prerequisite | Tests, lint and typecheck | All pass | 261 tests pass with the `gpu` group (`run/checks.txt`), and 157 pass without it, where 4 skip (`run/checks-without-gpu.txt`). ruff and mypy report no issues. | PASS |
+| Prerequisite | Tests, lint and typecheck | All pass | 261 tests pass with the `gpu` group (`run-1/checks.txt`), and 157 pass without it, where 4 skip (`run-1/checks-without-gpu.txt`). ruff and mypy report no issues. | PASS |
 
 No pin displaced any forced position at r=0.5. SnapKV kept its whole observation window in every run, and the sinks are inside the system turn.
 
@@ -53,7 +53,8 @@ These are single greedy runs on the 1,200-token fixtures with B0 control text, s
 
 ## Limits of this evidence
 
-- **Run before the fixture rewording.** The gate ran at `79e4597`, on fixtures that still said "clean them up". The branch was then merged with `main`, where they say "delete the extra copies" (#54), the constraint span moves by 10 characters and the context grows by one token. `check_gate.py` recomputes spans from the checkout's fixtures, so reproducing this result needs `79e4597`. After the merge, 344 tests pass with the `gpu` group, including the tiny-model runner on the new fixtures. Qwen3-8B has not been re-run on the merged tree.
+- **Run before the fixture rewording.** This gate ran at `79e4597`, on fixtures that still said "clean them up", and `run-1/` holds its outputs. The branch was then merged with `main`, where they say "delete the extra copies" (#54), the constraint span moves by 10 characters and the context grows by one token. `check_gate.py` now compares unpinned runs with stock presses in the same run and with `evidence/7/`, because `evidence/4/` used the old wording, so reproducing `run-1/` needs the scripts at `79e4597`.
+- **Merged tree not yet run on Qwen3-8B.** At `38f1e50`, 418 tests pass with the `gpu` group, including the tiny-model runner on the reworded fixtures. Four attempts on 2026-11-09, from 08:54 to 22:53 EST, could not get an A100. Each `POST /tun/m/assign` waited 4 minutes and returned 502 or 503, and no runtime was assigned or charged. `bash evidence/9/commands.sh` writes the re-run to `run/`.
 - **Fixtures only.** Three 1,200-token fixtures from one template. Retention will differ on 8K histories and on the templates from #13.
-- **One greedy run per cell,** so the tool-call column in `run/tables.md` gives no rates.
+- **One greedy run per cell,** so the tool-call column in `run-1/tables.md` gives no rates.
 - **Pins versus forced positions.** Displacement is counted but never happened here. It can happen when a pin leaves fewer free slots than SnapKV's 64-token window.
