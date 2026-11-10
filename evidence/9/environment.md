@@ -7,3 +7,9 @@
 - **Attention backend.** SDPA for every run.
 - **Model.** `Qwen/Qwen3-8B` at revision `b968826d9c46dd6066d109eabc6255188de91218`, in bfloat16 and non-thinking mode, with the 256-token decode budget. Per-token KV size is 147,456 bytes (`run-1/gate-out/probe/probe.json`).
 - **Time and cost.** The runtime was up from about 15:32 to 15:39 local time on 2026-11-08, about 7 minutes including provisioning and install, or roughly 0.8 compute units at 6.73 per hour. The grid took 144 seconds of that. The displayed balance lags, so `run-1/usage-after.txt` doesn't show the full charge yet. `run-1/sessions-after.txt` shows no runtime left.
+
+## The merged run in `run/`
+
+- **Repo commit.** `67a23b797038b7b0f3df46588ad63759cdf8d052`, the branch merged with `main` (`run/commit.txt`). Claude ran it from a clean worktree on Aneesh's Mac, at his request.
+- **GPU.** NVIDIA A100-SXM4-40GB with 40960 MiB, driver 580.82.07 (`run/gate-out/gpu.csv`). The remote software is the same locked `gpu` group (`run/remote-lock-check.txt`, `run/gate-out/freeze.txt`).
+- **Time and cost.** The runtime was up from about 07:02 to 07:36 EST on 2026-11-10, or roughly 3.8 compute units. About 23 minutes of that went to the hung `remote-archive` call that `RESULT.md` describes. `run/sessions-after.txt` shows no runtime left.

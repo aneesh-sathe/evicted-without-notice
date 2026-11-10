@@ -1,8 +1,8 @@
 # Issue #8 gate result: retained-index logging, byte accounting and random eviction
 
-**Status: PASS.** Every gate condition held on the tiny-model stand-in and on Qwen3-8B. The Qwen3-8B run is shared with #9, so its commands, outputs and environment live in `evidence/9/` (`commands.sh`, `run-1/`, `environment.md`).
+**Status: PASS.** Every gate condition held on the tiny-model stand-in and on Qwen3-8B. The Qwen3-8B run is shared with #9, so its commands, outputs and environment live in `evidence/9/` (`commands.sh`, `run/`, `environment.md`).
 
-The stand-in is the tiny random Qwen3 on CPU in `tests/compressors/test_kept_index.py` and `tests/harness/test_runner_tiny_model.py`, run with `uv run --group gpu pytest` (`evidence/9/run-1/checks.txt`: 261 passed). The Qwen3-8B run is `bash evidence/9/commands.sh` at `79e4597` on a Colab A100-SXM4-40GB, checked by `evidence/9/check_gate.py`.
+The stand-in is the tiny random Qwen3 on CPU in `tests/compressors/test_kept_index.py` and `tests/harness/test_runner_tiny_model.py`, run with `uv run --group gpu pytest` (`evidence/9/run/checks.txt`: 418 passed). The Qwen3-8B run is `bash evidence/9/commands.sh` at `67a23b7`, the branch merged with `main`, on a Colab A100-SXM4-40GB on 2026-11-10, checked by `evidence/9/check_gate.py`. Every #8 check passed there, and in the earlier run at `79e4597` (`evidence/9/run-1/`). The numbers in the table below come from `run-1/`; `evidence/9/run/check-gate.txt` and `run/tables.md` have the merged run's.
 
 | Check | Condition | Tiny model (CPU) | Qwen3-8B (A100) | Result |
 |---|---|---|---|---|
