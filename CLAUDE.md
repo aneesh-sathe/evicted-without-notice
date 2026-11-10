@@ -93,6 +93,8 @@ Measured on Qwen3-8B on 2026-11-04 (`evidence/3/`).
 - Qwen3 emits the `",` after a tool name as one token. Score a call's name through `",`, never a bare closing quote, which the model doesn't produce there (`evidence/7/run-1/`).
 - bf16 logits near 20 round to steps of 0.125. Compute log-probabilities that feed a reported number, such as the margin, from the output head in float32.
 - Valid calls at r=0.5 depend on history length and compressor. SnapKV went from 0 of 3 at 1,200 tokens to 12 of 12 at 4K and 8K on filler histories, while Knorm and StreamingLLM made none.
+- Pinning the whole system turn at equal budget restores Knorm (0 to 12 of 12) and Random (5 to 11) on those histories, but not StreamingLLM (8 of 12): with the system turn pinned it still evicts the user's first message, task and constraint included (`evidence/52/`).
+- Kept-index logs at 4K and 8K are about 0.5 MB each, so a full probe's logs (66 MB for 144 runs) go in a release asset with their hashes committed, not in git.
 
 ## kvpress pitfalls
 
