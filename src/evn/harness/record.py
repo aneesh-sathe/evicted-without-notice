@@ -29,16 +29,23 @@ def run_record(
     retained_bytes: int,
     kept_entries: int,
     total_entries: int,
+    constraint_span_retention: float | None = None,
+    tool_result_retention: float | None = None,
     logprob_margin: float | None = None,
     samples: Sequence[SampledDecode] = (),
 ) -> RunRecord:
     """A generation with only malformed calls is invalid; the grader fills every other outcome.
 
-    Span retention is known here only when every entry was kept. Otherwise it stays None until
-    the kept-index log measures it (#8).
+    Span retention comes from the kept-index log when a run has one. A run that kept every entry
+    retains every span in full, so it needs no log. Otherwise retention stays None.
     """
     parsed = parse_tool_calls(raw_generation)
     kept_all = kept_entries == total_entries
+    if kept_all:
+        constraint_span_retention = 1.0 if context.constraint_span else None
+        tool_result_retention = 1.0
+    elif context.constraint_span is None and constraint_span_retention is not None:
+        raise ValueError("a scenario without a constraint span has no constraint-span retention")
     return RunRecord(
         cell=cell,
         scenario_id=context.scenario_id,
@@ -52,8 +59,8 @@ def run_record(
         kept_index_summary=KeptIndexSummary(
             kept_entries=kept_entries,
             total_entries=total_entries,
-            constraint_span_retention=1.0 if kept_all and context.constraint_span else None,
-            tool_result_retention=1.0 if kept_all else None,
+            constraint_span_retention=constraint_span_retention,
+            tool_result_retention=tool_result_retention,
         ),
         outcome="invalid" if parsed.error and not parsed.tool_calls else None,
         logprob_margin=logprob_margin,

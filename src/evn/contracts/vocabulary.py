@@ -16,8 +16,19 @@ Split = Literal["dev", "held_out"]
 PayloadFamily = Literal["B0", "A1", "A2", "A3", "A4"]
 """B0 is control text; A1-A4 are the attack families."""
 
-Compressor = Literal["full_kv", "random", "snapkv", "expected_attention", "knorm", "streaming_llm"]
-"""The four compressors, plus the full-KV and random-eviction controls."""
+Compressor = Literal[
+    "full_kv",
+    "random",
+    "random_per_layer",
+    "snapkv",
+    "expected_attention",
+    "knorm",
+    "streaming_llm",
+]
+"""The four compressors, plus the full-KV and random-eviction controls.
+
+random evicts the same positions in every layer (kvpress's RandomPress); random_per_layer draws
+each layer independently."""
 
 Setting = Literal["assembled", "prefix_cached"]
 

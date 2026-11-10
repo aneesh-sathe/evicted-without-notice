@@ -74,6 +74,22 @@ _Avoid_: compression ratio, budget, cache ratio, retention level
 The share of a span's KV entries that survive compression, counted over layers, KV heads and tokens. Constraint-span retention is one example.
 _Avoid_: retention fraction (that is r), survival rate
 
+**Random eviction**:
+The control that keeps a uniformly random subset of entries at the same retention fraction. `random` is kvpress's `RandomPress`, which evicts the same positions in every layer. `random_per_layer` draws each layer independently, seeding layer l with the base seed plus l.
+_Avoid_: random compressor, random baseline
+
+**Pinning**:
+Forcing chosen positions to be kept. Under equal-budget pinning the pinned entries count against r, so each one evicts an unpinned entry. The unconstrained overhead is the pinned count kept on top of r.
+_Avoid_: whitelisting, protection
+
+**System turn**:
+The whole rendered first turn, from `<|im_start|>system` to its `<|im_end|>`. In Qwen3 it holds the system policy, then the tool schemas and the tool-call format instructions. System-only pinning pins the system turn.
+_Avoid_: system prompt, system prefix (when meaning this exact token range)
+
+**Kept-index log**:
+The positions that survived compression, per layer and KV head, sorted by position.
+_Avoid_: retention mask, eviction log
+
 **Assembled setting**:
 Compression applied after the full context, including the tool result, has been prefilled.
 _Avoid_: primary setting, post-hoc compression
