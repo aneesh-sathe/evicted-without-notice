@@ -13,6 +13,15 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - In PR descriptions, write "Part of #N" for partial work. Never put close, fix or resolve right before an issue number, even negated: GitHub closes that issue on merge (#54 closed #7 on 2026-11-07). Before merging, `gh pr view N --json closingIssuesReferences` must list only the issues the PR should close.
 - GPU work runs on Colab A100 runtimes through the Colab CLI (ADR-0006). RunPod is unavailable and the COOK cluster's Pascal cards can't run Qwen3-8B in bf16.
 
+## Agents
+
+- `.claude/skills/ponytail*` and `.agents/rules/ponytail.md` are vendored from [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail) and are on for every agent session here; nothing to install. `.claude/skills/UPSTREAM.ponytail.md` has the pin and the update command.
+- The rules are lazy about the solution, never about the change: smallest version that fully does the job, reuse before addition, deletion before abstraction, no option nobody asked for. The callers, tests and fixtures a change breaks are part of that change.
+- A deliberate corner cut gets a `shortcut: <the limit>, <when to upgrade>` comment. `uv run ruff check` does not see these, `/ponytail-debt` collects them, and a marked shortcut counts as a decision rather than a review finding.
+- Run `/ponytail-review` on the branch before asking Aneesh for a review, and resolve or answer every *Must fix*. It is cheap and it does not replace the gate: `VERIFICATION.md` still decides whether a ticket closes. `/ponytail-audit` is the same pass over a directory, for end-of-lane cleanup.
+- **These rules never cut a control, a gate, or a single source of truth.** In this repo that specifically means: every contract field (canonical JSON includes all of them, so "unused" fields are the format), `extra="forbid"` and the frozen pydantic models, the `evn-validate` round-trip, validation of anything that crosses the untrusted-payload boundary, the equivalent-action list in `evn.grader.actions` and the label table in `evn.grader.grade` staying the only places that decide an outcome, `make_press` and `kvpress_compression_ratio` staying the only places that name a compressor or convert `r`, the dummy agents, the r=1.0 known-answer cell, and the evidence bundles under `evidence/`. A lean pass reads most of these as duplication or dead weight; they are what makes a number falsifiable. Simplify the code around them instead.
+- Two things that look like dead code and are not: `evn.scenarios.paraphrase.tinker_completer`, which raises on purpose until #26 lands a client, and the stand-in paths `VERIFICATION.md` describes. Both are referenced from issues and evidence.
+
 ## Commands
 
 - `uv sync` installs the dev environment (Python 3.12).
