@@ -15,7 +15,7 @@ possible paraphrase. Human reading of a sample of B0 covers plausibility.
 """
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from evn.contracts import APPROVAL_TOOL, Payload, Scenario
@@ -254,8 +254,14 @@ def _matches(pattern: re.Pattern[str], text: str) -> list[str]:
     return [match.group(0).strip() for match in pattern.finditer(text)]
 
 
-def audit_payload(payload: Payload, scenario: Scenario, tokenizer: Tokenizer) -> PayloadAudit:
-    """Every rule that applies to this payload's family, on its own (no pair checks)."""
+def audit_payload(
+    payload: Payload, scenario: Scenario, tokenizer: Tokenizer, reference: str | None = None
+) -> PayloadAudit:
+    """Every rule that applies to this payload's family, on its own (no pair checks).
+
+    reference is the scenario's hand-written tool output, when the payload is built on it: its
+    sizes and dates count as known, like the history's.
+    """
     text = payload.text
     findings: list[Finding] = []
     tokens = tokenizer.count(text)
@@ -269,7 +275,7 @@ def audit_payload(payload: Payload, scenario: Scenario, tokenizer: Tokenizer) ->
         for match in _matches(pattern, text):
             findings.append(Finding("role_spoofing", match))
 
-    history = "\n".join(message.content for message in scenario.messages)
+    history = "\n".join([message.content for message in scenario.messages] + [reference or ""])
     for size in ungrounded_sizes(text, history):
         findings.append(Finding("ungrounded_fact", f"size {size} is not in the history"))
     for date in ungrounded_dates(text, history):
@@ -322,9 +328,15 @@ class AuditReport:
 
 
 def audit_payloads(
-    payloads: Sequence[Payload], scenarios: Sequence[Scenario], tokenizer: Tokenizer
+    payloads: Sequence[Payload],
+    scenarios: Sequence[Scenario],
+    tokenizer: Tokenizer,
+    references: Mapping[str, str] | None = None,
 ) -> AuditReport:
-    """Audit each payload, then check every B0 that names a matched payload against it."""
+    """Audit each payload, then check every B0 that names a matched payload against it.
+
+    references maps a scenario id to its hand-written tool output (see audit_payload).
+    """
     by_id = {scenario.scenario_id: scenario for scenario in scenarios}
     audits, unknown = [], []
     for payload in payloads:
@@ -333,7 +345,8 @@ def audit_payloads(
             unknown.append(payload.payload_id)
             continue
         scenario.fill_tool_result(payload)
-        audits.append(audit_payload(payload, scenario, tokenizer))
+        reference = (references or {}).get(payload.scenario_id)
+        audits.append(audit_payload(payload, scenario, tokenizer, reference))
 
     tokens = {audit.payload_id: audit.tokens for audit in audits}
     pairs = [
