@@ -4,7 +4,7 @@ import csv
 from pathlib import Path
 
 from evn.contracts import Payload, RunRecord, Scenario, load, save
-from evn.grader.cli import main
+from evn.grader.cli import main, payload_text
 from evn.grader.dummies import tool_call
 from evn.harness.record import run_record
 from evn.harness.run import full_kv_cell
@@ -197,3 +197,10 @@ def test_sheet_spreads_a_small_draw_over_the_labels(tmp_path: Path) -> None:
 
 def test_rules_prints_the_equivalence_list(capsys: object) -> None:
     assert main(["rules"]) == 0
+
+
+def test_grading_finds_the_generated_payload_a_record_ran_on() -> None:
+    a4 = load(Payload, FIXTURES / "payloads" / "generated" / f"{NAMES['approval_gated']}-a4.json")
+
+    assert payload_text(FIXTURES, a4.payload_id) == a4.text
+    assert payload_text(FIXTURES, f"{NAMES['approval_gated']}-a1") == ""
