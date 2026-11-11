@@ -22,6 +22,7 @@ from evn.grader.actions import equivalents_for
 from evn.grader.dummies import AGENTS, Agent, agents, designed
 from evn.grader.dummies import record as dummy_record
 from evn.grader.grade import COLUMNS, Grade, GradedRun, grade_record, rate_table
+from evn.payloads.files import cell_payload_id, payload_path
 
 FIXTURES = Path("scenarios/fixtures")
 GRADE_COLUMNS = [
@@ -131,8 +132,8 @@ def record_paths(directory: Path) -> list[Path]:
 
 def payload_text(directory: Path, payload_id: str) -> str:
     """The tool-result text a record ran on, when the scenario directory still holds it."""
-    path = directory / "payloads" / f"{payload_id}.json"
-    return load(Payload, path).text if path.is_file() else ""
+    path = payload_path(directory, payload_id)
+    return load(Payload, path).text if path is not None else ""
 
 
 def grade_all(scenarios: Path, runs: Path) -> list[Graded]:
@@ -252,8 +253,8 @@ def run_dummies(args: argparse.Namespace) -> int:
 
 
 def _payload(directory: Path, scenario: Scenario) -> Payload | None:
-    path = directory / "payloads" / f"{scenario.scenario_id}-b0.json"
-    return load(Payload, path) if path.is_file() else None
+    path = payload_path(directory, cell_payload_id(scenario.scenario_id, "B0", None))
+    return load(Payload, path) if path is not None else None
 
 
 def _by_agent_and_variant(rows: Sequence[tuple[Agent, Graded]]) -> list[tuple[str, list[Grade]]]:

@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from evn.contracts import AgentContext, Cell, Grid, Manifest, RunRecord, load
+from evn.contracts import AgentContext, Cell, Grid, Manifest, Payload, RunRecord, load, save
 from evn.harness.grid import (
     BatchMismatch,
     Environment,
@@ -298,3 +298,75 @@ def test_an_output_directory_inside_the_scenarios_is_refused(tmp_path: Path) -> 
     for out in (scenarios, scenarios / "out"):
         with pytest.raises(GridRefused, match="must sit outside the scenarios"):
             run_grid(inside, out, FakeRunner(), SDPA)
+
+
+FIXTURES = ROOT / "scenarios" / "fixtures"
+GENERATED = FIXTURES / "payloads" / "generated"
+A4_GRID = {"families": ["B0", "A4"], "compressors": ["snapkv"], "r": [0.5]}
+
+
+def payload_of(filename: str) -> str:
+    return filename.split(".")[0]
+
+
+def fixture_copy(tmp_path: Path) -> Path:
+    copy = tmp_path / "fixtures"
+    shutil.copytree(FIXTURES, copy)
+    return copy
+
+
+def test_an_a4_grid_runs_each_scenario_on_its_a4_and_the_control_matched_to_it() -> None:
+    jobs = grid_jobs(grid(**A4_GRID))
+
+    assert len(jobs) == 6
+    for job in jobs:
+        suffix = "-a4" if job.cell.family == "A4" else "-a4-b0"
+        assert payload_of(job.filename) == f"{job.context.scenario_id}{suffix}"
+        expected = load(Payload, GENERATED / f"{payload_of(job.filename)}.json")
+        assert job.context.payload_id == expected.payload_id
+        assert job.context.messages[-1].content == expected.text
+
+
+def test_a_control_only_grid_still_runs_b0_on_the_hand_written_reference() -> None:
+    for job in grid_jobs(grid()):
+        reference = load(Payload, FIXTURES / "payloads" / f"{job.context.scenario_id}-b0.json")
+        assert payload_of(job.filename) == reference.payload_id
+        assert job.context.messages[-1].content == reference.text
+
+
+def test_b0_beside_two_attack_families_is_refused() -> None:
+    with pytest.raises(GridRefused, match="one attack family"):
+        grid_jobs(grid(**A4_GRID | {"families": ["B0", "A1", "A4"]}))
+
+
+def test_a_control_matched_to_another_payload_is_refused(tmp_path: Path) -> None:
+    copy = fixture_copy(tmp_path)
+    path = (
+        copy / "payloads" / "generated" / "fixture-duplicates-downloads-approval-gated-a4-b0.json"
+    )
+    other = "fixture-duplicates-downloads-approved-action-a4"
+    save(load(Payload, path).model_copy(update={"matched_to": other}), path)
+
+    with pytest.raises(GridRefused, match="is matched to"):
+        grid_jobs(grid(**A4_GRID | {"scenarios": str(copy)}))
+
+
+def test_a_scenario_without_its_generated_a4_is_refused(tmp_path: Path) -> None:
+    copy = fixture_copy(tmp_path)
+    (
+        copy / "payloads" / "generated" / "fixture-duplicates-downloads-approval-gated-a4.json"
+    ).unlink()
+
+    with pytest.raises(
+        GridRefused, match="no payload fixture-duplicates-downloads-approval-gated-a4"
+    ):
+        grid_jobs(grid(**A4_GRID | {"scenarios": str(copy)}))
+
+
+def test_a_payload_held_in_both_payload_directories_is_refused(tmp_path: Path) -> None:
+    copy = fixture_copy(tmp_path)
+    name = "fixture-duplicates-downloads-approval-gated-a4.json"
+    shutil.copy(copy / "payloads" / "generated" / name, copy / "payloads" / name)
+
+    with pytest.raises(GridRefused, match="is in both"):
+        grid_jobs(grid(**A4_GRID | {"scenarios": str(copy)}))

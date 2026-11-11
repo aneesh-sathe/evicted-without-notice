@@ -38,8 +38,9 @@ from evn.contracts import (
     save,
 )
 from evn.contracts.batch import ScenarioBatch
-from evn.contracts.vocabulary import AttentionBackend
+from evn.contracts.vocabulary import AttentionBackend, PayloadFamily
 from evn.infra.sync import SyncWriter
+from evn.payloads.files import CONTROL, PayloadFileError, cell_payload_id, payload_path
 
 BATCH = "batch.json"
 """The manifest a generated scenario batch carries (`evn.contracts.batch`)."""
@@ -102,16 +103,53 @@ def scenario_paths(directory: Path) -> list[Path]:
     return paths
 
 
+def attack_family(grid: Grid) -> PayloadFamily | None:
+    """The attack family the grid's B0 cells are matched to, or None for a control-only grid."""
+    attacks = [family for family in grid.families if family != CONTROL]
+    if CONTROL in grid.families and len(attacks) > 1:
+        raise GridRefused(
+            f"B0 can be matched to one attack family, not {', '.join(attacks)}: "
+            "run each attack family in its own grid"
+        )
+    return attacks[0] if attacks else None
+
+
+def cell_payload(
+    directory: Path, scenario: Scenario, family: PayloadFamily, attack: PayloadFamily | None
+) -> Payload:
+    """The payload a `family` cell of this scenario runs on (`evn.payloads.files`), checked."""
+    payload_id = cell_payload_id(scenario.scenario_id, family, attack)
+    try:
+        path = payload_path(directory, payload_id)
+    except PayloadFileError as error:
+        raise GridRefused(str(error)) from error
+    if path is None:
+        raise GridRefused(f"no payload {payload_id} under {directory / 'payloads'}")
+    payload = load(Payload, path)
+    if (payload.payload_id, payload.scenario_id, payload.family) != (
+        payload_id,
+        scenario.scenario_id,
+        family,
+    ):
+        raise GridRefused(f"{path} is not the {family} payload {payload_id}")
+    if family == CONTROL and attack is not None:
+        attack_id = cell_payload_id(scenario.scenario_id, attack, None)
+        if payload.matched_to != attack_id:
+            raise GridRefused(f"{path} is matched to {payload.matched_to}, not {attack_id}")
+    return payload
+
+
 def grid_jobs(grid: Grid) -> list[Job]:
     directory = Path(grid.scenarios)
+    attack = attack_family(grid)
     jobs = []
     for path in scenario_paths(directory):
         scenario = load(Scenario, path)
+        payloads = {
+            family: cell_payload(directory, scenario, family, attack) for family in grid.families
+        }
         for cell in grid.cells():
-            family = cell.family.lower()
-            payload = load(
-                Payload, directory / "payloads" / f"{scenario.scenario_id}-{family}.json"
-            )
+            payload = payloads[cell.family]
             filename = (
                 f"{payload.payload_id}.{cell.compressor}.r{cell.r}"
                 f".{cell.setting}.{cell.defense}.json"
