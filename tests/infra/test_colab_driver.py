@@ -143,6 +143,9 @@ args = sys.argv[1:]
 with (root / "calls.txt").open("a") as calls:
     calls.write(" ".join(args) + "\\n")
 command = args[0]
+if os.environ.get("FAKE_BANNER"):
+    print("[colab] A new version of Colab CLI is available: 0.8.0 (current: 0.7.5)")
+    print("[colab] Run 'colab update' to update.")
 
 
 def line(name, endpoint):
@@ -279,6 +282,18 @@ def test_up_refuses_a_wrong_gpu_and_stops_the_runtime(
         "stop",
         "sessions",
     ]
+
+
+def test_up_reads_the_gpu_past_the_cli_update_notice(
+    fake_colab: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_BANNER", "1")
+    monkeypatch.chdir(ROOT)
+
+    code = up("evn-test", "A100", 60, "NVIDIA A100-SXM4-40GB", commit="HEAD")
+
+    assert code == 0
+    assert "stop" not in [call.split()[0] for call in calls(fake_colab)]
 
 
 def test_cancelled_call_is_killed_promptly(

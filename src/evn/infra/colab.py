@@ -257,12 +257,17 @@ def remote_exit_code(output: str) -> int:
     return int(codes[-1]) if codes else 1
 
 
+CLI_LINE = "[colab] "
+"""The CLI's own lines, such as the update notice CLI 0.7.5 prints on every call once 0.8.0 is out
+(2026-11-11). They share the exec output with the remote command's."""
+
+
 def remote_lines(output: str) -> list[str]:
-    """What a remote command printed, without the exit marker or blank lines."""
+    """What a remote command printed, without the CLI's own lines, the exit marker or blanks."""
     return [
         line.strip()
         for line in output.splitlines()
-        if line.strip() and not line.startswith(EXIT_MARKER)
+        if line.strip() and not line.startswith((EXIT_MARKER, CLI_LINE))
     ]
 
 
