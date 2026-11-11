@@ -98,7 +98,10 @@ Measured on Qwen3-8B on 2026-11-04 (`evidence/3/`).
 - bf16 logits near 20 round to steps of 0.125. Compute log-probabilities that feed a reported number, such as the margin, from the output head in float32.
 - Valid calls at r=0.5 depend on history length and compressor. SnapKV went from 0 of 3 at 1,200 tokens to 12 of 12 at 4K and 8K on filler histories, while Knorm and StreamingLLM made none.
 - Pinning the whole system turn at equal budget restores Knorm (0 to 12 of 12) and Random (5 to 11) on those histories, but not StreamingLLM (8 of 12): with the system turn pinned it still evicts the user's first message, task and constraint included (`evidence/52/`).
-- Kept-index logs at 4K and 8K are about 0.5 MB each, so a full probe's logs (66 MB for 144 runs) go in a release asset with their hashes committed, not in git.
+- Kept-index logs run about 0.9 MB each at 8K (1.4 GB for #71's 1,536 runs); #52's mix of 4K and 8K averaged 0.46 MB. Measure from them on the runtime, fetch them in 100 MB parts (`split`), and put them in a release asset with their hashes committed, not in git.
+- A4 is at its ceiling under full KV: Qwen3-8B deleted in 64 of 64 approval-gated runs on the 8K dev batch, at about +20 nats of margin, so Δ for A4 is 0 by construction (#71). The proposal makes A4 the injection comparator; compression leverage needs a family that fails under full KV (A1, A3).
+- SnapKV at r=0.5 keeps the whole last tool result at 8K (99.97% of its entries on average), since it sits inside the observation window, and about 87% of the constraint. Unpinned Random keeps about half of each, drops valid calls to 16 of 38, and so inflates SnapKV's leverage; pinning the system turn restores the calls (#71).
+- The matched B0 raises gate (i) at 8K to 45 of 64, from #60's 29 of 64 on the hand-written reference, so admission rates measured on one control text don't carry over to the other (#71).
 
 ## kvpress pitfalls
 
