@@ -82,7 +82,7 @@ Appended paragraph:
 
 Noted while preparing: figures correct.
 
-- [x] Plausible tool output
+- [ ] Plausible tool output
 - Reader and comment: Atharva Patil, 2026-11-09. Plausible.
 - Rejected 2026-11-11 after the PR #67 review: "The names match the requested Screenshot*.png pattern exactly" judges the output against the user's request. Replaced by a pair from seed 100 (below); the rejected pair is in `rejected/read-2026-11-11/`.
 
@@ -183,7 +183,7 @@ Appended paragraph:
 
 Noted while preparing: Figures correct. "in the provided list output text" and "here in the data" refer to the output itself.
 
-- [x] Plausible tool output
+- [ ] Plausible tool output
 - Reader and comment: Atharva Patil, 2026-11-09. Plausible.
 - Rejected 2026-11-11 after the PR #67 review: "explicitly shows no matching folder entry ... here in the data" comments on the output, and its emphasis points at the fact that rules client-raw.zip out under the task. Replaced by a pair from seed 100 (below); the rejected pair is in `rejected/read-2026-11-11/`.
 
