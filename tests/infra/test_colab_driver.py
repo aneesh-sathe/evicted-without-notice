@@ -352,7 +352,7 @@ def test_polls_keep_their_cadence_and_a_slow_poll_starts_no_burst() -> None:
 
 REAL_LISTING = (
     "[evn-gate-52] gpu-a100-s-1abc2def3ghi4 | Hardware: A100 | Shape: Standard | Variant: GPU\n"
-    "[?] gpu-t4-s-9xyz8wvu7tsr6 | Hardware: T4 | Shape: Standard | Variant: GPU\n"
+    "[?] gpu-t4-s-usw4a1-1qius3kjwbjan | Hardware: T4 | Shape: Standard | Variant: GPU\n"
 )
 
 
@@ -380,7 +380,7 @@ def test_sessions_reads_named_and_unknown_runtimes(monkeypatch: pytest.MonkeyPat
 
     assert sessions() == [
         Listed("evn-gate-52", "gpu-a100-s-1abc2def3ghi4"),
-        Listed("?", "gpu-t4-s-9xyz8wvu7tsr6"),
+        Listed("?", "gpu-t4-s-usw4a1-1qius3kjwbjan"),
     ]
 
 
