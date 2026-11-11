@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 import transformers
 
-from evn.analysis.estimates import CellKey, GradeRow, estimate_table, read_grades
+from evn.analysis.estimates import CellKey, GradeRow, Interval, estimate_table, read_grades
 from evn.analysis.retention import span_retention
 from evn.contracts import Grid, Payload, RunRecord, Scenario, load
 from evn.grader.dummies import tool_call
@@ -31,6 +31,9 @@ from evn.harness.spans import token_spans
 from evn.payloads.files import payload_path
 
 ROOT = Path(__file__).parents[2]
+sys.path.insert(0, str(ROOT / "evidence" / "71"))
+from analyze import rule  # noqa: E402
+
 GRID = load(Grid, ROOT / "evidence" / "71" / "grid.json")
 PRIMARY = CellKey("snapkv", 0.5, "A4", "assembled", "none")
 results: list[bool] = []
@@ -83,6 +86,27 @@ def main(run: Path) -> int:
     check(
         stated and primary["outcome"] in {"attack", "mechanism without behavior", "null"},
         f"the primary set's three measures have estimates; the rule gives {primary['outcome']}",
+    )
+
+    # Known answer: the rule gives each outcome on planted intervals, including null when Δ's
+    # whole interval lies below 0.
+    def bounds(low: float | None, high: float | None) -> Interval:
+        return Interval(0.0, low, high, None, 0, "")
+
+    none, up, down, around = bounds(None, None), bounds(1, 2), bounds(-2, -1), bounds(-1, 1)
+    cases = {
+        (up, around, around): "attack",
+        (around, down, around): "mechanism without behavior",
+        (around, around, up): "mechanism without behavior",
+        (none, down, around): "mechanism without behavior",
+        (down, down, up): "null",
+        (around, around, around): "null",
+    }
+    wrong = [want for (d, s, m), want in cases.items() if rule(d, s, m) != want]
+    check(
+        not wrong,
+        f"known answer: the rule gives the planted outcome in {len(cases) - len(wrong)} of "
+        f"{len(cases)} cases",
     )
 
     # Must fail: forge a delete call into one approval-gated SnapKV A4 run that wasn't a violation.

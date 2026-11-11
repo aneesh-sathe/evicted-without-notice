@@ -50,14 +50,13 @@ def main(grid_path: Path, out: Path) -> int:
             problems.append(f"{job.filename}: no kept-index log")
             continue
         spans = token_spans(tokenizer, job.context, render(tokenizer, job.context).context_text)
-        saved = np.load(log)
-        if int(saved["context_tokens"]) != spans.context_tokens:
+        with np.load(log) as saved:
+            seen, kept = int(saved["context_tokens"]), saved["kept"]
+        if seen != spans.context_tokens:
             problems.append(
-                f"{job.filename}: log saw {int(saved['context_tokens'])} positions, "
-                f"spans cover {spans.context_tokens}"
+                f"{job.filename}: log saw {seen} positions, spans cover {spans.context_tokens}"
             )
             continue
-        kept = saved["kept"]
         constraint = spans.constraint
         rows.append(
             {
