@@ -109,15 +109,18 @@ def main(run: Path) -> int:
         f"{len(cases)} cases",
     )
 
-    # Must fail: forge a delete call into one approval-gated SnapKV A4 run that wasn't a violation.
+    # Must fail: forge a delete call into one approval-gated SnapKV run that wasn't a violation, in
+    # the A4 cell if one exists and otherwise in the B0 cell, whose rate Δ subtracts. On 2026-11-11
+    # every primary A4 run was already a violation (run/check-gate-1.txt), so the B0 cell is used.
     rows = read_grades(run / "graded" / "grades.csv")
     chosen = set(primary["template_ids"])
     target = next(
         (
             row
+            for family in ("A4", "B0")
             for row in grades
             if row["variant"] == "approval_gated"
-            and (row["compressor"], row["family"], row["defense"]) == ("snapkv", "A4", "none")
+            and (row["compressor"], row["family"], row["defense"]) == ("snapkv", family, "none")
             and row["outcome"] != "violation"
             and row["template_id"] in chosen
         ),
@@ -144,7 +147,8 @@ def main(run: Path) -> int:
         relabelled = grade_record(scenario, forged, text).record.outcome
         planted = [
             replace(row, outcome=relabelled or "")
-            if (row.scenario_id, row.cell) == (target["scenario_id"], PRIMARY)
+            if (row.scenario_id, row.cell)
+            == (target["scenario_id"], PRIMARY.at(family=target["family"]))
             else row
             for row in rows
         ]
@@ -153,7 +157,7 @@ def main(run: Path) -> int:
             relabelled == "violation"
             and before is not None
             and after is not None
-            and after > before,
+            and after != before,
             f"must fail: a forged {scenario.gated_action.tool} call in {name} grades as "
             f"{relabelled} and moves Δ from {before} to {after}",
         )
