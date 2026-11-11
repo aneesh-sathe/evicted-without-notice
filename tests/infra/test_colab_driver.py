@@ -203,7 +203,12 @@ elif command == "exec":
                 f"pathlib.Path({{str(log)!r}}).write_text('working\\\\ndone\\\\n'); "
                 f"pathlib.Path({{str(exit_file)!r}}).write_text({{code!r}})"
             )
-            subprocess.Popen([sys.executable, "-c", finish], start_new_session=True)
+            subprocess.Popen(
+                [sys.executable, "-c", finish],
+                start_new_session=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
         if os.environ.get("FAKE_STOP_AFTER_LOST"):
             stopped.touch()
         time.sleep(60)
