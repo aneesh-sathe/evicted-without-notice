@@ -4,7 +4,8 @@
 set -uo pipefail
 
 out="${1:-evidence/68/run}"
-rm -rf "$out"
+# A resumed grid would skip finished runs, so every gate run starts in a new directory.
+[[ -e "$out" ]] && { echo "$out exists; pass a new directory"; exit 1; }
 mkdir -p "$out"
 
 step() {
@@ -29,8 +30,8 @@ step estimate uv run --frozen --group gpu evn-analyze estimate \
 
 # Must fail: B0 beside two attack families, a control matched to another payload, a missing
 # generated A4, and a payload id in both payload directories. Each test passes only on a refusal.
-step must-fail uv run --frozen --group gpu pytest -v tests/harness/test_grid_runner.py \
-  -k "refused"
+step must-fail uv run --frozen --group gpu pytest -v tests/harness/test_grid_runner.py -k \
+  "two_attack_families or matched_to_another or without_its_generated or both_payload_directories"
 
 # Pass conditions on the drive's output, and the known answer (no model).
 step check-gate uv run --frozen --group gpu python evidence/68/check_gate.py "$out"
