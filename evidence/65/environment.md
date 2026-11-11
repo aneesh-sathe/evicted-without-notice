@@ -1,0 +1,6 @@
+# Environment for the issue #65 gate run
+
+- **Repo commit.** `4a3ee999bfa80928c4c16324affc6a9ca5c81728` on branch `issue-65-colab-leftovers`, from a clean tree (`run/commit.txt`). `evn-colab up` uploaded the same commit (`run/colab-up.txt`). The must-fail runs used `main` at `d7927e8` (`run/main-commit.txt`), checked out into a temporary worktree.
+- **Local machine.** Aneesh's Mac, Apple silicon, with the Colab CLI 0.7.5 from `uv.lock`. Neither `SSL_CERT_FILE` nor `COLAB_CLI_REQUEST_TIMEOUT` was set in the shell for `colab-up` and `remote-lock-check`. 0.8.0 was out, so every CLI call printed an update notice.
+- **Remote runtime.** A Colab T4 ("Tesla T4") for the known answer, running the `gpu` group from `uv.lock` (`run/remote-lock-check.txt`: "Would make no changes"). The reproduction asked for a T4 with `COLAB_CLI_ASSIGN_RETRIES=0` and `COLAB_CLI_REQUEST_TIMEOUT=2`.
+- **Time and cost.** Each gate run took about 25 minutes. Of that, 7 minutes went to the `main` stand-in, which waits out three 130-second deadlines, and 5 to watching for a leftover runtime. The third run used about 8 minutes of T4. `run/usage-before.txt` and `run/usage-after.txt` show 682.57 and 682.48 units, and no active assignment after.

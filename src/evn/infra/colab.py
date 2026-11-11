@@ -6,6 +6,11 @@ with the command's own exit code. With `--sync`, `run` also copies a grid's reco
 while the command runs, and exits with 75 if the runtime disappears. `push` uploads those records
 to a new runtime so the grid can resume there. `fetch` downloads a file, `down` stops the runtime,
 and `idle-stop` stops it once idle.
+
+A failed `new` can leave a runtime assigned with no local record, listed as `[?]` by `colab
+sessions`, which `colab stop` can't reach. `up` and `down` stop every runtime they can prove is
+theirs, through `unassign`, and exit nonzero while any runtime is still listed (#65). When `exec`
+loses its connection, the command keeps running on the runtime, and `run` waits for its exit file.
 """
 
 import argparse
@@ -42,17 +47,43 @@ LOST = 75
 """`run --sync` exit code when the runtime disappeared while the command ran."""
 DOWNLOAD_FAILED = "Download failed"
 """`colab download` prints this and still exits 0 when the remote file is missing."""
+CONNECTION_LOST = "RuntimeError: Connection was lost."
+"""What `colab exec` prints when its websocket drops, after which it can hang (#65)."""
+RUNS = "/content/evn-runs"
+"""Where each remote command leaves its log and exit-code file, for `run` to read after a lost
+connection."""
+REATTACH_POLL = 30.0
+"""Seconds between checks for a command's exit file after a lost connection."""
+STARTED_GRACE = 300.0
+"""Seconds after a lost connection for the command's log to appear before `run` decides the
+command never started."""
+NEW_SETTLE = 300.0
+"""Seconds `up` watches `colab sessions` after a failed `new` for a runtime it left assigned."""
+SETTLE_POLL = 15.0
+SESSION_LINE = re.compile(r"^\[(?P<name>[^\]]+)\] (?P<endpoint>\S+) \| Hardware: ", re.MULTILINE)
+"""One `colab sessions` line: `[name] endpoint | Hardware: ...`, with name `?` for a runtime the
+CLI has no local record of."""
+NO_SESSIONS = "No active sessions found on server."
 
 REMOTE_SCRIPT = """\
-import subprocess
+import os, subprocess
+os.makedirs({runs!r}, exist_ok=True)
+log = open({log!r}, "w", buffering=1)
 process = subprocess.Popen(
     {command!r}, shell=True, executable="/bin/bash",
     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
 )
 for line in process.stdout:
     print(line, end="", flush=True)
-print("{marker}" + str(process.wait()), flush=True)
+    log.write(line)
+code = process.wait()
+log.close()
+with open({exit_file!r} + ".tmp", "w") as done:
+    done.write(str(code))
+os.replace({exit_file!r} + ".tmp", {exit_file!r})
+print("{marker}" + str(code), flush=True)
 """
+"""Runs a shell command in the kernel. Its log and exit-code file outlive a lost connection."""
 
 SETUP = f"""\
 set -euo pipefail
@@ -68,8 +99,27 @@ nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
 @dataclass(frozen=True)
 class CliResult:
     code: int | None
-    """None when the call outlived its deadline, or was cancelled, and was killed."""
+    """None when the call outlived its deadline, was cancelled or lost its connection, and was
+    killed."""
     output: str
+    lost: bool = False
+    """The call printed CONNECTION_LOST and was killed at once."""
+
+
+def cli_env() -> dict[str, str]:
+    """The caller's environment with the two settings every CLI call needs, unless already set.
+
+    A slow A100 assign outlives the CLI's 120-second request timeout, and uv's Python on macOS
+    has no CA store, so `exec` fails its websocket handshake without certifi's bundle (#65).
+    """
+    env = dict(os.environ)
+    env.setdefault("COLAB_CLI_REQUEST_TIMEOUT", "600")
+    if "SSL_CERT_FILE" not in env:
+        import certifi
+
+        if Path(certifi.where()).is_file():
+            env["SSL_CERT_FILE"] = certifi.where()
+    return env
 
 
 def colab(
@@ -79,7 +129,8 @@ def colab(
     echo: bool = True,
     cancel: threading.Event | None = None,
 ) -> CliResult:
-    """Run the Colab CLI and kill it if it outlives the deadline or `cancel` is set.
+    """Run the Colab CLI and kill it if it outlives the deadline, `cancel` is set, or it reports a
+    lost connection.
 
     The CLI can hang after its websocket drops, ignoring its own --timeout, so every call
     here carries a wall-clock deadline.
@@ -91,16 +142,20 @@ def colab(
         stderr=subprocess.STDOUT,
         text=True,
         start_new_session=True,
+        env=cli_env(),
     )
     assert process.stdin is not None and process.stdout is not None
     stdout = process.stdout
     lines: list[str] = []
+    lost = threading.Event()
 
     def read() -> None:
         for line in stdout:
             if echo:
                 print(line, end="", flush=True)
             lines.append(line)
+            if line.strip() == CONNECTION_LOST:
+                lost.set()
 
     reader = threading.Thread(target=read, daemon=True)
     reader.start()
@@ -114,7 +169,7 @@ def colab(
                 code = process.wait(timeout=0.5)
                 break
             except subprocess.TimeoutExpired:
-                cancelled = cancel is not None and cancel.is_set()
+                cancelled = (cancel is not None and cancel.is_set()) or lost.is_set()
                 if cancelled or (end is not None and time.monotonic() >= end):
                     break
     except BaseException:
@@ -124,7 +179,7 @@ def colab(
         os.killpg(process.pid, signal.SIGKILL)
         process.wait()
     reader.join(timeout=5)
-    return CliResult(code=code, output="".join(lines))
+    return CliResult(code=code, output="".join(lines), lost=lost.is_set())
 
 
 def checked(*args: str) -> str:
@@ -142,18 +197,77 @@ def download(session: str, remote: str, local: Path) -> bool:
     return result.code == 0 and DOWNLOAD_FAILED not in result.output and local.exists()
 
 
+@dataclass(frozen=True)
+class RemoteCommand:
+    """A shell command wrapped for the kernel, and where it leaves its log and exit code."""
+
+    script: str
+    log: str
+    exit_file: str
+
+
+def remote_command(session: str, command: str) -> RemoteCommand:
+    token = f"{session}-{datetime.now(UTC):%Y%m%dT%H%M%S%f}-{os.getpid()}"
+    log, exit_file = f"{RUNS}/{token}.log", f"{RUNS}/{token}.exit"
+    script = REMOTE_SCRIPT.format(
+        command=command, marker=EXIT_MARKER, runs=RUNS, log=log, exit_file=exit_file
+    )
+    return RemoteCommand(script, log, exit_file)
+
+
+def reattach(
+    session: str, remote: RemoteCommand, until: float, gone: threading.Event | None
+) -> int:
+    """After a lost connection, wait for the still-running command's exit file and return its code.
+
+    Polls with `download`, which works while `exec` holds the kernel; a fresh `exec` would queue
+    behind the command. Returns 1 if the command's log never appears, so it never started, or if
+    `until` passes, and LOST if the runtime disappears.
+    """
+    print(f"evn-colab: lost the connection to {session}; waiting for the command there", flush=True)
+    started_by = time.monotonic() + STARTED_GRACE
+    started = False
+    with tempfile.TemporaryDirectory() as scratch:
+        exit_file, log = Path(scratch) / "exit", Path(scratch) / "log"
+        while True:
+            if download(session, remote.exit_file, exit_file):
+                code = int(exit_file.read_text().strip())
+                if download(session, remote.log, log):
+                    print("evn-colab: the command's whole output, from the runtime:", flush=True)
+                    print(log.read_text(), end="", flush=True)
+                print(f"evn-colab: the command exited with {code}", flush=True)
+                return code
+            started = started or download(session, remote.log, log)
+            now = time.monotonic()
+            if not started and now >= started_by:
+                print(f"evn-colab: the command never started on {session}", flush=True)
+                return 1
+            if (gone is not None and gone.is_set()) or not session_exists(session):
+                print(f"evn-colab: session {session} is gone", flush=True)
+                return LOST
+            if now >= until:
+                print("evn-colab: the command outlived its timeout", flush=True)
+                return 1
+            time.sleep(REATTACH_POLL)
+
+
 def remote_exit_code(output: str) -> int:
     """The exit code a remote command reported, or 1 when it never reported one."""
     codes = re.findall(rf"^{EXIT_MARKER}(-?\d+)$", output, flags=re.MULTILINE)
     return int(codes[-1]) if codes else 1
 
 
+CLI_LINE = "[colab] "
+"""The CLI's own lines, such as the update notice CLI 0.7.5 prints on every call once 0.8.0 is out
+(2026-11-11). They share the exec output with the remote command's."""
+
+
 def remote_lines(output: str) -> list[str]:
-    """What a remote command printed, without the exit marker or blank lines."""
+    """What a remote command printed, without the CLI's own lines, the exit marker or blanks."""
     return [
         line.strip()
         for line in output.splitlines()
-        if line.strip() and not line.startswith(EXIT_MARKER)
+        if line.strip() and not line.startswith((EXIT_MARKER, CLI_LINE))
     ]
 
 
@@ -300,7 +414,8 @@ def sync_log(local: Path) -> Callable[[str], None]:
 
 
 def run_remote(session: str, command: str, timeout: float, sync: SyncTarget | None = None) -> int:
-    script = REMOTE_SCRIPT.format(command=command, marker=EXIT_MARKER)
+    remote = remote_command(session, command)
+    until = time.monotonic() + timeout + 120
     loop = None
     if sync is not None:
         sync.local.mkdir(parents=True, exist_ok=True)
@@ -318,18 +433,23 @@ def run_remote(session: str, command: str, timeout: float, sync: SyncTarget | No
     with RunLock(LOCKS / f"{session}.run"):
         if loop is not None:
             loop.start()
+        gone = loop.gone if loop is not None else None
         result = colab(
             "exec",
             "-s",
             session,
             "--timeout",
             str(timeout),
-            stdin=script,
+            stdin=remote.script,
             deadline=timeout + 120,
-            cancel=loop.gone if loop is not None else None,
+            cancel=gone,
         )
+        if result.lost and EXIT_MARKER not in result.output:
+            code = reattach(session, remote, until, gone)
+        else:
+            code = remote_exit_code(result.output)
     if loop is None or sync is None:
-        return remote_exit_code(result.output)
+        return code
     loop.stop()
     if loop.gone.is_set():
         print(f"evn-colab: session {session} is gone; synced records are in {sync.local}")
@@ -342,13 +462,13 @@ def run_remote(session: str, command: str, timeout: float, sync: SyncTarget | No
     if loop.error is not None:
         print(f"evn-colab: syncing failed: {loop.error}", flush=True)
         return 1
-    return remote_exit_code(result.output)
+    return code
 
 
 def assigned_gpu(session: str) -> str:
     """The GPU name nvidia-smi reports on the runtime, or "" if it reports none."""
     query = "nvidia-smi --query-gpu=name --format=csv,noheader"
-    script = REMOTE_SCRIPT.format(command=query, marker=EXIT_MARKER)
+    script = remote_command(session, query).script
     result = colab("exec", "-s", session, "--timeout", "300", stdin=script, deadline=420)
     lines = remote_lines(result.output)
     return lines[0] if remote_exit_code(result.output) == 0 and lines else ""
@@ -364,7 +484,13 @@ def up(session: str, gpu: str, timeout: float, expect_gpu: str, commit: str | No
             raise SystemExit("evn-colab uploads the committed tree; commit or stash changes first")
         commit = "HEAD"
     commit = git("rev-parse", "--verify", f"{commit}^{{commit}}").strip()
-    checked("new", "-s", session, "--gpu", gpu)
+    before = sessions()
+    created = colab("new", "-s", session, "--gpu", gpu, deadline=CLI_DEADLINE)
+    if created.code != 0:
+        reason = "timed out" if created.code is None else f"exited with {created.code}"
+        print(f"evn-colab: colab new {reason}", flush=True)
+        after_failed_new(before)
+        return 1
     assigned = assigned_gpu(session)
     if assigned != expect_gpu:
         print(
@@ -372,7 +498,7 @@ def up(session: str, gpu: str, timeout: float, expect_gpu: str, commit: str | No
             f"stopping {session}",
             flush=True,
         )
-        checked("stop", "-s", session)
+        down(session)
         return WRONG_GPU
     with tempfile.TemporaryDirectory() as scratch:
         archive = Path(scratch) / "evn.tar.gz"
@@ -400,12 +526,116 @@ def push(session: str, local: Path, remote: str, timeout: float) -> int:
     return run_remote(session, unpack, timeout)
 
 
-def session_exists(session: str) -> bool:
-    """Whether the Colab backend still lists the session; assumes yes if it can't tell."""
+@dataclass(frozen=True)
+class Listed:
+    """One runtime that `colab sessions` lists."""
+
+    name: str
+    """The session name, or `?` for a runtime the CLI has no local record of."""
+    endpoint: str
+
+
+def sessions() -> list[Listed] | None:
+    """Every runtime `colab sessions` lists, or None if the call fails or prints neither a session
+    line nor the no-sessions message. None never means no runtimes."""
     result = colab("sessions", deadline=120, echo=False)
     if result.code != 0:
-        return True
-    return f"[{session}] " in result.output
+        return None
+    listed = [Listed(m["name"], m["endpoint"]) for m in SESSION_LINE.finditer(result.output)]
+    if not listed and NO_SESSIONS not in result.output:
+        return None
+    return listed
+
+
+def session_exists(session: str) -> bool:
+    """Whether the Colab backend still lists the session; assumes yes if it can't tell."""
+    listed = sessions()
+    return listed is None or any(one.name == session for one in listed)
+
+
+UNASSIGN = "import sys; from colab_cli.common import state; state.client.unassign(sys.argv[1])"
+"""How `colab stop` releases a runtime once it has found the session's endpoint (CLI 0.7.5)."""
+
+
+def unassign(endpoint: str) -> bool:
+    """Release a runtime by its endpoint. `colab stop` can't reach a `[?]` runtime: it looks the
+    session up in local state, finds none, and exits 0 with the runtime still assigned."""
+    try:
+        done = subprocess.run(
+            [sys.executable, "-c", UNASSIGN, endpoint],
+            env=cli_env(),
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+    except subprocess.TimeoutExpired:
+        print(f"evn-colab: unassigning {endpoint} timed out", flush=True)
+        return False
+    if done.returncode != 0:
+        print(f"evn-colab: unassigning {endpoint} failed: {done.stderr.strip()}", flush=True)
+    return done.returncode == 0
+
+
+def release(one: Listed) -> None:
+    print(f"evn-colab: stopping [{one.name}] {one.endpoint}", flush=True)
+    if one.name == "?":
+        unassign(one.endpoint)
+    else:
+        colab("stop", "-s", one.name, deadline=CLI_DEADLINE)
+
+
+def still_listed(mine: set[str]) -> int:
+    """Release every listed runtime whose endpoint is in `mine`, then report every runtime still
+    listed with the command that stops it. Returns 0 only when `colab sessions` lists none.
+
+    Only `mine` is stopped: a `[?]` runtime may be a notebook open in the browser.
+    """
+    listed = sessions()
+    if listed is not None and any(one.endpoint in mine for one in listed):
+        for one in listed:
+            if one.endpoint in mine:
+                release(one)
+        listed = sessions()
+    if listed is None:
+        print("evn-colab: couldn't list sessions; check `colab sessions` by hand", flush=True)
+        return 1
+    for one in listed:
+        if one.name == "?":
+            how = f"evn-colab unassign {one.endpoint}`, unless it is a notebook you have open"
+        else:
+            how = f"evn-colab -s {one.name} down`"
+        print(f"evn-colab: [{one.name}] {one.endpoint} is still assigned; stop it with `{how}")
+    return 1 if listed else 0
+
+
+def after_failed_new(before: list[Listed] | None) -> None:
+    """Watch for a runtime the failed `new` left assigned, stop it, and report what is listed.
+
+    A runtime counts as this `new`'s only if its endpoint wasn't listed just before it.
+    """
+    if before is None:
+        print("evn-colab: couldn't list sessions before new, so none counts as its", flush=True)
+        still_listed(set())
+        return
+    known = {one.endpoint for one in before}
+    settle_by = time.monotonic() + NEW_SETTLE
+    while True:
+        mine = {one.endpoint for one in sessions() or [] if one.endpoint not in known}
+        if mine or time.monotonic() >= settle_by:
+            break
+        time.sleep(SETTLE_POLL)
+    still_listed(mine)
+
+
+def down(session: str) -> int:
+    """Stop the session, release its runtime if it is still listed under any name, and report
+    every runtime still listed. Returns 0 only when the stop worked and none is listed."""
+    mine = {one.endpoint for one in sessions() or [] if one.name == session}
+    stopped = colab("stop", "-s", session, deadline=CLI_DEADLINE)
+    if stopped.code != 0:
+        print(f"evn-colab: colab stop failed for {session}", flush=True)
+    listed = still_listed(mine)
+    return 1 if stopped.code != 0 else listed
 
 
 def gpu_busy(session: str) -> bool:
@@ -419,7 +649,7 @@ def gpu_busy(session: str) -> bool:
         "nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits && "
         "echo PIDS && nvidia-smi --query-compute-apps=pid --format=csv,noheader"
     )
-    script = REMOTE_SCRIPT.format(command=command, marker=EXIT_MARKER)
+    script = remote_command(session, command).script
     result = colab("exec", "-s", session, "--timeout", "60", stdin=script, deadline=120, echo=False)
     if result.code is None or remote_exit_code(result.output) != 0:
         print("evn-colab: probe got no answer; counting the runtime as idle", flush=True)
@@ -458,7 +688,11 @@ def main(argv: list[str] | None = None) -> int:
     send.add_argument("local", type=Path)
     send.add_argument("remote")
     send.add_argument("--timeout", type=float, default=1800)
-    commands.add_parser("down", help="stop the runtime")
+    commands.add_parser("down", help="stop the runtime and check that none is left assigned")
+    release_one = commands.add_parser(
+        "unassign", help="release a runtime by endpoint, such as one `colab sessions` shows as [?]"
+    )
+    release_one.add_argument("endpoint")
     idle = commands.add_parser("idle-stop", help="stop the runtime after an idle window")
     idle.add_argument("--idle-minutes", type=float, default=20)
     idle.add_argument("--poll-seconds", type=float, default=60)
@@ -483,8 +717,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "push":
         return push(args.session, args.local, args.remote, args.timeout)
     if args.command == "down":
-        checked("stop", "-s", args.session)
-        return 0
+        return down(args.session)
+    if args.command == "unassign":
+        return 0 if unassign(args.endpoint) else 1
 
     def stop() -> None:
         checked("stop", "-s", args.session)

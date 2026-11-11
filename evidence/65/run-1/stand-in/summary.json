@@ -1,0 +1,123 @@
+{
+  "failed-new": {
+    "args": [
+      "-s",
+      "evn-test",
+      "up",
+      "--commit",
+      "HEAD"
+    ],
+    "env": {
+      "FAKE_NEW": "fail",
+      "FAKE_ORPHAN": "1"
+    },
+    "exit": 1,
+    "seconds": 0.4,
+    "output": "(stand-in) evn.infra.colab from /Users/aneeshsathe/projects/research/evn/src/evn/infra/colab.py\nrequests.exceptions.ReadTimeout: Read timed out. (read timeout=1)\nevn-colab: colab new exited with 1\nevn-colab: stopping [?] orphan-ep\n(stand-in) unassign orphan-ep\n",
+    "sessions_after": "[colab] No active sessions found on server.\n"
+  },
+  "failed-new-beside-notebook": {
+    "args": [
+      "-s",
+      "evn-test",
+      "up",
+      "--commit",
+      "HEAD"
+    ],
+    "env": {
+      "FAKE_NEW": "fail",
+      "FAKE_ORPHAN": "1",
+      "FAKE_NOTEBOOK": "1"
+    },
+    "exit": 1,
+    "seconds": 0.4,
+    "output": "(stand-in) evn.infra.colab from /Users/aneeshsathe/projects/research/evn/src/evn/infra/colab.py\nrequests.exceptions.ReadTimeout: Read timed out. (read timeout=1)\nevn-colab: colab new exited with 1\nevn-colab: stopping [?] orphan-ep\n(stand-in) unassign orphan-ep\nevn-colab: [?] notebook-ep is still assigned; stop it with `evn-colab unassign notebook-ep`, unless it is a notebook you have open\n",
+    "sessions_after": "[?] notebook-ep | Hardware: A100 | Shape: Standard | Variant: GPU\n"
+  },
+  "down-beside-notebook": {
+    "args": [
+      "-s",
+      "evn-test",
+      "down"
+    ],
+    "env": {
+      "FAKE_NOTEBOOK": "1"
+    },
+    "exit": 1,
+    "seconds": 0.3,
+    "output": "(stand-in) evn.infra.colab from /Users/aneeshsathe/projects/research/evn/src/evn/infra/colab.py\nevn-colab: [?] notebook-ep is still assigned; stop it with `evn-colab unassign notebook-ep`, unless it is a notebook you have open\n",
+    "sessions_after": "[?] notebook-ep | Hardware: A100 | Shape: Standard | Variant: GPU\n"
+  },
+  "down-stop-leaves-it-unknown": {
+    "args": [
+      "-s",
+      "evn-test",
+      "down"
+    ],
+    "env": {
+      "FAKE_STOP_LEAVES": "1"
+    },
+    "exit": 0,
+    "seconds": 0.4,
+    "output": "(stand-in) evn.infra.colab from /Users/aneeshsathe/projects/research/evn/src/evn/infra/colab.py\nevn-colab: stopping [?] ep-evn-test\n(stand-in) unassign ep-evn-test\n",
+    "sessions_after": "[colab] No active sessions found on server.\n"
+  },
+  "lost-connection": {
+    "args": [
+      "-s",
+      "evn-test",
+      "run",
+      "--timeout",
+      "10",
+      "--",
+      "true"
+    ],
+    "env": {
+      "FAKE_EXEC": "lost",
+      "FAKE_CODE": "3",
+      "FAKE_FINISH_AFTER": "2"
+    },
+    "exit": 3,
+    "seconds": 5.8,
+    "output": "(stand-in) evn.infra.colab from /Users/aneeshsathe/projects/research/evn/src/evn/infra/colab.py\nworking\nRuntimeError: Connection was lost.\nevn-colab: lost the connection to evn-test; waiting for the command there\nevn-colab: the command's whole output, from the runtime:\nworking\ndone\nevn-colab: the command exited with 3\n",
+    "sessions_after": "[evn-test] ep-evn-test | Hardware: A100 | Shape: Standard | Variant: GPU\n"
+  },
+  "lost-before-start": {
+    "args": [
+      "-s",
+      "evn-test",
+      "run",
+      "--timeout",
+      "10",
+      "--",
+      "true"
+    ],
+    "env": {
+      "FAKE_EXEC": "lost-before-start"
+    },
+    "exit": 1,
+    "seconds": 21.3,
+    "output": "(stand-in) evn.infra.colab from /Users/aneeshsathe/projects/research/evn/src/evn/infra/colab.py\nworking\nRuntimeError: Connection was lost.\nevn-colab: lost the connection to evn-test; waiting for the command there\nevn-colab: the command never started on evn-test\n",
+    "sessions_after": "[evn-test] ep-evn-test | Hardware: A100 | Shape: Standard | Variant: GPU\n"
+  },
+  "lost-then-runtime-gone": {
+    "args": [
+      "-s",
+      "evn-test",
+      "run",
+      "--timeout",
+      "10",
+      "--",
+      "true"
+    ],
+    "env": {
+      "FAKE_EXEC": "lost",
+      "FAKE_FINISH_AFTER": "300",
+      "FAKE_STOP_AFTER_LOST": "1"
+    },
+    "exit": 75,
+    "seconds": 0.7,
+    "output": "(stand-in) evn.infra.colab from /Users/aneeshsathe/projects/research/evn/src/evn/infra/colab.py\nworking\nRuntimeError: Connection was lost.\nevn-colab: lost the connection to evn-test; waiting for the command there\nevn-colab: session evn-test is gone\n",
+    "sessions_after": "[colab] No active sessions found on server.\n"
+  }
+}
