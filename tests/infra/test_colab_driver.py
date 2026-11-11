@@ -211,7 +211,8 @@ elif command == "exec":
             )
         if os.environ.get("FAKE_STOP_AFTER_LOST"):
             stopped.touch()
-        time.sleep(60)
+        # The real CLI hung for 23 minutes on 2026-11-10; outlast every deadline the tests use.
+        time.sleep(600)
     elif mode == "grid":
         from evn.infra.sync import SyncWriter
         out = root / "out"
