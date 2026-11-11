@@ -28,14 +28,15 @@ passed() { [[ "$(tail -n 1 "$out/$1.txt")" == "exit 0" ]]; }
 endpoints() { sed -n 's/^\[[^]]*\] \([^ ]*\) | Hardware: .*/\1/p'; }
 listing() { uv run --frozen --group colab colab sessions 2>&1; }
 
-# Never leave a runtime billing: stop the A100 session, and release every runtime listed now that
-# wasn't listed before this script asked Colab for one.
+# Never leave a runtime billing: stop both sessions, and release every endpoint this script
+# recorded as its own in ours.txt. Nothing else is touched: a `[?]` runtime that appears for
+# another reason may be a notebook open in the browser.
+touch "$out/ours.txt"
 cleanup() {
   "${evn_colab[@]}" -s "$session" down >/dev/null 2>&1
   "${evn_colab[@]}" -s "$repro" down >/dev/null 2>&1
-  [[ -f "$out/endpoints-before.txt" ]] || return
   for endpoint in $(listing | endpoints); do
-    grep -qxF "$endpoint" "$out/endpoints-before.txt" ||
+    grep -qxF "$endpoint" "$out/ours.txt" &&
       "${evn_colab[@]}" unassign "$endpoint" >>"$out/cleanup.txt" 2>&1
   done
 }
@@ -67,6 +68,7 @@ step usage-before uv run --frozen --group colab colab usage
 # setting in the shell, because evn-colab sets both.
 step colab-up env -u SSL_CERT_FILE -u COLAB_CLI_REQUEST_TIMEOUT "${evn_colab[@]}" -s "$session" \
   up --gpu A100
+listing | grep "^\[$session\] " | endpoints >>"$out/ours.txt"
 if passed colab-up; then
   step remote-lock-check env -u SSL_CERT_FILE -u COLAB_CLI_REQUEST_TIMEOUT "${evn_colab[@]}" \
     -s "$session" run --timeout 300 -- uv sync --locked --group gpu --dry-run
@@ -98,6 +100,9 @@ step repro-new env COLAB_CLI_ASSIGN_RETRIES=0 COLAB_CLI_REQUEST_TIMEOUT=2 \
     now="$(listing)"
     echo "--- $(($(date -u +%s) - start)) s after the failed new"
     echo "$now"
+    for endpoint in $(endpoints <<<"$now"); do
+      grep -qxF "$endpoint" "$out/endpoints-before.txt" || echo "$endpoint" >>"$out/ours.txt"
+    done
     grep -q "Hardware" <<<"$now" && break
     sleep 10
   done

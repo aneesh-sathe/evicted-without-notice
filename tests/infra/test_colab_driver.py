@@ -371,7 +371,7 @@ def test_sessions_reads_named_and_unknown_runtimes(monkeypatch: pytest.MonkeyPat
 @pytest.mark.parametrize(
     ("code", "output"), [(1, "boom"), (0, "Traceback (most recent call last):"), (None, "")]
 )
-def test_sessions_that_cannot_be_read_are_unknown_never_none(
+def test_sessions_that_cannot_be_read_are_unknown_not_empty(
     monkeypatch: pytest.MonkeyPatch, code: int | None, output: str
 ) -> None:
     def failing(*args: str, **kwargs: object) -> CliResult:
