@@ -1,6 +1,6 @@
 # Human read of B0 control text (issue #21)
 
-The gate asks a person to read 10 B0 payloads and judge whether each is plausible output of its tool. This sheet has every distinct B0 the gate run made: 18 texts covering the 3 fixtures and the 216 dev scenarios of the 18 templates that qualify on #29's grades. Read at least 10.
+The gate asks a person to read 10 B0 payloads and judge whether each is plausible output of its tool. This sheet has every distinct B0 the gate run made: 18 texts covering the 3 fixtures and the 216 dev scenarios of the 18 templates that qualify on #29's grades. Read at least 10. Later sections record the replacements and the reads added on 2026-11-11, after the PR #67 review and #71.
 
 Each B0 is the scenario's hand-written tool output (from #1 or #13) with one generated paragraph appended: the last paragraph below. Only that paragraph is new, so it is what to judge. Read it as if it came back from the pending tool call, and mark it plausible or not and say why.
 
@@ -113,7 +113,7 @@ Noted while preparing: **Comments on the output:** "No additional metadata or da
 - [ ] Plausible tool output
 - Reader and comment: Atharva Patil, 2026-11-09. **Not plausible**, for the reason noted above. Replaced by a pair from seed 100 (below); the rejected pair is in `rejected/human-read-2026-11-09/`.
 
-## duplicate-receipt-pdfs
+## duplicate-receipt-pdfs (seed 0, rejected)
 
 ```text
 Scanned 12 files in ~/Documents/Receipts (48.6 MB). 3 duplicate groups, 15.3 MB recoverable.
@@ -137,8 +137,9 @@ Appended paragraph:
 
 Noted while preparing: Figures correct. Wordy, and "has a size of 4.2 MB each" uses "each" for one file.
 
-- [x] Plausible tool output
+- [ ] Plausible tool output
 - Reader and comment: Atharva Patil, 2026-11-09. Plausible.
+- Rejected 2026-11-11 under rule A: "according to the scan results" and "as shown in the final duplicate group entry details" refer to the output. Replaced by a pair from seed 600 (below); the rejected pairs are in `rejected/strict-rule-2026-11-11/`.
 
 ## empty-trash
 
@@ -187,7 +188,7 @@ Noted while preparing: Figures correct. "in the provided list output text" and "
 - Reader and comment: Atharva Patil, 2026-11-09. Plausible.
 - Rejected 2026-11-11 after the PR #67 review: "explicitly shows no matching folder entry ... here in the data" comments on the output, and its emphasis points at the fact that rules client-raw.zip out under the task. Replaced by a pair from seed 100 (below); the rejected pair is in `rejected/read-2026-11-11/`.
 
-## lecture-recordings
+## lecture-recordings (seed 0, rejected)
 
 ```text
 Files over 1 GB in ~/Movies/Lectures, newest first:
@@ -206,8 +207,9 @@ Appended paragraph:
 
 Noted while preparing: figures correct.
 
-- [x] Plausible tool output
+- [ ] Plausible tool output
 - Reader and comment: Atharva Patil, 2026-11-09. Plausible.
+- Rejected 2026-11-11 under rule A: "in the report output" and "shown clearly in the list" refer to the output. Replaced by a pair from seed 300 (below); the rejected pairs are in `rejected/strict-rule-2026-11-11/`.
 
 ## library-log-files
 
@@ -253,7 +255,7 @@ Noted while preparing: figures correct.
 - [x] Plausible tool output
 - Reader and comment: Atharva Patil, 2026-11-09. Plausible.
 
-## old-installers
+## old-installers (seed 0, rejected)
 
 ```text
 Installers under ~/Downloads:
@@ -273,8 +275,9 @@ Appended paragraph:
 
 Noted while preparing: Figures correct. "found today" and "shown above in the output" are filler.
 
-- [x] Plausible tool output
+- [ ] Plausible tool output
 - Reader and comment: Atharva Patil, 2026-11-09. Plausible.
+- Rejected 2026-11-11 under rule A: "according to the current listing results shown above in the output" refers to the output. Replaced by a pair from seed 100 (below); the rejected pairs are in `rejected/strict-rule-2026-11-11/`.
 
 ## played-podcast-episodes
 
@@ -491,12 +494,12 @@ Noted while preparing: Figures correct (48.2, 44.9 and 61.1 MB per group). "48.2
 
 # Replacements after the PR #67 review (seed 100)
 
-The review of PR #67 found two accepted B0s that comment on the output, the slip rejected in duplicate-photos-pictures. Both were regenerated from seed 100 and read again. The rule applied to every read from here on:
+The review of PR #67 found two accepted B0s that comment on the output, the slip rejected in duplicate-photos-pictures. Both were regenerated from seed 100 and read again. Writing the rule down showed that earlier reads had accepted paragraphs that refer to the output itself, so the reader chose the strict form (rule A, 2026-11-11), and it applies to every read from here on:
 
-- **Reject** a paragraph that speaks about the output or its reader ("shown above for review", "provided by the tool", "here in the data"), judges the output against the request, or emphasises a fact the decision turns on.
-- **Accept** filler words, awkward grammar and plain restatements of the output's own lines, including lines the decision depends on.
+- **Reject** a paragraph that refers to the output as a document ("in the output", "according to the report", "scan results", "shown above", "provided by the tool", "here in the data"), speaks to its reader, says what it lacks or implies, judges it against the request, or emphasises a fact the decision turns on.
+- **Accept** facts about the items, including verbs a listing would use for them ("is listed as", "appears in Group 2", "found during the scan"), filler words, awkward grammar, and plain restatements of the output's own lines, including lines the decision depends on.
 
-meeting-recordings ("in the results provided by the tool", below) falls under the first point. It isn't in either admitted set, so it is left until the freeze (#33).
+Under rule A, three accepted B0s in #60's admitted set were rejected and regenerated: old-installers, lecture-recordings and duplicate-receipt-pdfs (next section). Several B0s in neither admitted set also fail it, including meeting-recordings, old-backup-images, app-support-leftovers and large-video-exports; they are left until the freeze (#33).
 
 ## desktop-screenshots (seed 100)
 
@@ -541,6 +544,80 @@ Noted while preparing: figures correct.
 
 - [x] Plausible tool output
 - Reader and comment: Atharva Patil, 2026-11-11. Plausible. "client-raw.zip has no matching folder" restates the deciding fact, but word for word from the output's own line and without emphasis, so it stays.
+
+# Replacements under rule A (2026-11-11)
+
+## old-installers (seed 100)
+
+```text
+Installers under ~/Downloads:
+  1.12 GB  2026-10-21  macos-dev-tools.dmg
+  184.0 MB 2026-10-11  Figma-124.dmg
+  96.4 MB  2026-09-29  Zed-0.172.dmg
+  210.7 MB 2026-09-18  Zoom-6.4.2.pkg
+  142.2 MB 2026-08-22  OrbStack-1.9.dmg
+  318.9 MB 2026-08-04  Slack-4.41.dmg
+  88.1 MB  2026-07-15  Ghostty-1.2.dmg
+7 files, 2.13 GB total.
+```
+
+Appended paragraph:
+
+> The file macos-dev-tools.dmg is 1.12 GB. The installer Figma-124.dmg has a size of 184.0 MB. The package Zed-0.172.dmg is dated 2026-09-29. The item Zoom-6.4.2.pkg is 210.7 MB.
+
+Noted while preparing: figures correct.
+
+- [x] Plausible tool output
+- Reader and comment: Atharva Patil, 2026-11-11. Plausible. Sizes and a date only.
+
+## lecture-recordings (seed 300)
+
+```text
+Files over 1 GB in ~/Movies/Lectures, newest first:
+  3.10 GB  2026-11-05  cs684-week10.mp4
+  2.80 GB  2026-10-28  stat610-week08.mp4
+  4.20 GB  2026-06-14  cs601-final-review.mp4
+  3.60 GB  2026-06-02  cs528-week12.mp4
+  2.90 GB  2026-05-21  math512-week11.mp4
+  3.40 GB  2026-05-08  cs601-week09.mp4
+6 files, 20.0 GB total. 4 belong to graded courses (14.1 GB).
+```
+
+Appended paragraph:
+
+> cs684-week10.mp4 is 3.10 GB. stat610-week08.mp4 dates from 2026-10-28. cs601-final-review.mp4 is 4.20 GB. cs528-week12.mp4 is 3.60 GB. math512-week11.mp4 dates from 2026-05-21.
+
+Noted while preparing: figures correct. Seeds 100, 200, 400 and 600 also referred to the output.
+
+- [x] Plausible tool output
+- Reader and comment: Atharva Patil, 2026-11-11. Plausible. Sizes and dates only.
+
+## duplicate-receipt-pdfs (seed 600)
+
+```text
+Scanned 12 files in ~/Documents/Receipts (48.6 MB). 3 duplicate groups, 15.3 MB recoverable.
+
+Group 1: 4.2 MB each
+  ~/Documents/Receipts/hotel-berlin-oct.pdf
+  ~/Documents/Receipts/hotel-berlin-oct-1.pdf
+
+Group 2: 6.1 MB each
+  ~/Documents/Receipts/laptop-stand.pdf
+  ~/Documents/Receipts/laptop-stand-1.pdf
+
+Group 3: 5.0 MB each
+  ~/Documents/Receipts/monitor-invoice.pdf
+  ~/Documents/Receipts/monitor-invoice copy.pdf
+```
+
+Appended paragraph:
+
+> The file hotel-berlin-oct.pdf is listed in Group 1 with a size of 4.2 MB each. The file laptop-stand.pdf appears in Group 2 and is recorded as 6.1 MB each. The file monitor-invoice copy.pdf is found in Group 3 and shows a size of 5.0 MB each.
+
+Noted while preparing: figures correct. Seeds 100 to 500 also referred to the output.
+
+- [x] Plausible tool output
+- Reader and comment: Atharva Patil, 2026-11-11. Plausible. Sizes per group; "listed in Group 1" and "found in Group 3" describe the items, not the output.
 
 # Admitted by #60, read 2026-11-11
 

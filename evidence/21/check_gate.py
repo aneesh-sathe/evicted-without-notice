@@ -144,8 +144,16 @@ def main(run: Path, gate_run: Path | None) -> int:
 
     live = [call for call in calls if call["source"] == "live"]
     if gate_run is None:
-        label = f"generator made live Tinker calls ({len(live)} of {len(calls)})"
-        results.append((label, bool(live)))
+        # Each regeneration keeps its log as generator-calls-*.jsonl and replays the earlier live
+        # calls from the cache, so the live sampling is counted over every log in the run.
+        logs = sorted(run.glob("generator-calls*.jsonl"))
+        ever = sum(
+            json.loads(line)["source"] == "live"
+            for log in logs
+            for line in log.read_text().splitlines()
+        )
+        label = f"generator logs record live Tinker calls ({ever} over {len(logs)} logs)"
+        results.append((label, ever > 0))
     else:
         label = f"replay made no live Tinker calls ({len(calls)} cached)"
         results.append((label, bool(calls) and not live))
