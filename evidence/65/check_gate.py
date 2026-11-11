@@ -99,7 +99,7 @@ def stand_in(run: Path) -> None:
 def real(run: Path) -> None:
     up = text(run, "colab-up")
     check(
-        exited(run, "colab-up") == "0" and "A100-SXM4-40GB" in up,
+        exited(run, "colab-up") == "0" and "Tesla T4" in up,
         "known answer: up, with its colab exec, works from the Mac with SSL_CERT_FILE and the "
         "request timeout unset in the shell",
     )

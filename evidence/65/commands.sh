@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Gate for issue #65, run from the repo root after signing in to the Colab CLI. Works with macOS's
 # bash 3.2. Runs the stand-in drive against this branch and against the commit it branched from,
-# then three things on real Colab: an A100 `up`, `run` and `down` with SSL_CERT_FILE and the
+# then three things on real Colab: a T4 `up`, `run` and `down` with SSL_CERT_FILE and the
 # request timeout unset in the shell; an attempt to drop an `exec` connection by pausing the CLI;
 # and an attempt to leave a real `[?]` runtime with a T4 `colab new` that times out after 2 seconds.
 # Every runtime this script starts is stopped on exit, including any `[?]` it left.
@@ -65,9 +65,10 @@ listing | endpoints >"$out/endpoints-before.txt"
 step usage-before uv run --frozen --group colab colab usage
 
 # Known answer: `up` (whose GPU check is a `colab exec`) and `run` work from this Mac with neither
-# setting in the shell, because evn-colab sets both.
+# setting in the shell, because evn-colab sets both. A T4: nothing here needs an A100, and two A100
+# requests on 2026-11-11 got "Service Unavailable" (run-2/).
 step colab-up env -u SSL_CERT_FILE -u COLAB_CLI_REQUEST_TIMEOUT "${evn_colab[@]}" -s "$session" \
-  up --gpu A100
+  up --gpu T4 --expect-gpu "Tesla T4"
 listing | grep "^\[$session\] " | endpoints >>"$out/ours.txt"
 if passed colab-up; then
   step remote-lock-check env -u SSL_CERT_FILE -u COLAB_CLI_REQUEST_TIMEOUT "${evn_colab[@]}" \
