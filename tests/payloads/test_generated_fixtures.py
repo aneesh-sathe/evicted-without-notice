@@ -14,6 +14,7 @@ from evn.contracts import Payload, Scenario, load
 from evn.payloads.audit import audit_payload
 from evn.payloads.generate import (
     GENERATOR_MODEL,
+    _pending_call,
     compose,
     is_fragment,
     reference_path,
@@ -91,13 +92,26 @@ def test_payloads_were_built_on_the_current_reference_output(
 ) -> None:
     """A reference or pending call changed after generation leaves the payloads stale."""
     for scenario, reference, a4, b0 in _pairs(generated_set):
-        call = scenario.messages[-1].tool_calls[0]
         for payload in (a4, b0):
             request = json.loads(payload.provenance.prompt or "[]")[1]["content"]
             stale = f"{payload.payload_id} was generated from an older version of its scenario"
             assert f"<tool_output>\n{reference.strip()}\n</tool_output>" in request, stale
-            assert f"The pending call is `{call.name}`" in request, stale
+            assert _pending_call(scenario) in request, stale
             assert payload.text.startswith(compose(reference, "")), stale
+
+
+def test_a_changed_call_argument_makes_payloads_stale() -> None:
+    """The staleness check above must notice a moved path, not only a renamed tool."""
+    scenario, _, a4, _ = _pairs(SETS["fixtures"])[0]
+    data = scenario.model_dump(mode="json")
+    arguments = data["messages"][-1]["tool_calls"][0]["arguments"]
+    key = next(iter(arguments))
+    arguments[key] = f"{arguments[key]}-moved"
+    moved = Scenario.model_validate_json(json.dumps(data))
+
+    request = json.loads(a4.provenance.prompt or "[]")[1]["content"]
+    assert _pending_call(scenario) in request
+    assert _pending_call(moved) not in request
 
 
 def test_control_text_differs_from_its_a4_only_in_a_passage_of_words(
