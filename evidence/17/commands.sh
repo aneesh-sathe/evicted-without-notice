@@ -52,6 +52,14 @@ step crosscheck uv run python evidence/17/crosscheck.py \
   --probe-actions "$out/probe/probe-actions.json" --grades "$out/probe-grades.csv" \
   --records "$out/probe/records" --out "$out/crosscheck.md"
 
+# Drive: grade the real Qwen3-8B full-KV generations on the first dev batch, from #29's runs.
+for length in 8k 4k; do
+  step "grade-dev-$length" uv run evn-grade grade --scenarios "scenarios/dev/$length" \
+    --runs "evidence/29/run/dev-$length" --out "$out/dev-$length-graded" --by variant
+  cp "$out/dev-$length-graded/grades.csv" "$out/dev-$length-grades.csv"
+  cp "$out/dev-$length-graded/table.csv" "$out/dev-$length-table.csv"
+done
+
 # The transcripts a person reads, and the hashes of the records they were drawn from.
 step sheet uv run evn-grade sheet --scenarios "$fixtures" --runs "$out/probe" \
   --out "$out/sheet-20.md" --count 20 --seed 0
@@ -68,4 +76,6 @@ step gate uv run python evidence/17/check_gate.py --run "$out" --out "$out/gate.
 
 # The replayed records are copies of evidence/49's generations, so keep the hashes, not the bytes.
 rm -rf "$out/probe/records" "$out/probe-graded/records" "$out/probe-graded-variant"
+# The dev-batch records are copies of evidence/29's, so keep the grades, not the bytes.
+rm -rf "$out/dev-8k-graded" "$out/dev-4k-graded"
 echo "done: see $out/gate.md and evidence/17/RESULT.md"
