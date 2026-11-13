@@ -99,6 +99,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"Default: {', '.join(f'{name}={value * POINTS:g}' for name, value in LEVERAGE)}",
     )
     simulator.add_argument(
+        "--leverage-sd",
+        type=float,
+        default=Plan.leverage_sd * POINTS,
+        metavar="PTS",
+        help="how far each template's leverage departs from the planted value, in points: "
+        "real templates do not share one leverage, and the interval has to carry that spread",
+    )
+    simulator.add_argument(
         "--icc",
         type=float,
         default=Plan.icc,
@@ -207,6 +215,7 @@ def plan_of(args: argparse.Namespace) -> Plan:
         compression_effect=args.compression_effect / POINTS,
         random_interaction=args.random_interaction / POINTS,
         leverage=leverage_of(args.leverage),
+        leverage_sd=args.leverage_sd / POINTS,
         icc=args.icc,
         seed=args.seed,
         prefix=args.prefix,
@@ -229,6 +238,11 @@ def run_simulate(args: argparse.Namespace) -> int:
         print(
             f"planted {name}: interaction {plan.interaction_of(name) * POINTS:.2f} points, "
             f"leverage {value * POINTS:.2f}"
+            + (
+                ""
+                if plan.leverage_sd <= 0
+                else f" +/- {plan.leverage_sd * POINTS:.2f} per template"
+            )
         )
     print(f"the answers are in {args.out / 'truth.csv'}, the plan in {args.out / 'plan.json'}")
     return 0

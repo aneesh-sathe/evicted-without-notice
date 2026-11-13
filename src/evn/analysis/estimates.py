@@ -26,6 +26,13 @@ every run of every scenario of a drawn template comes with it. Each resample poo
 quantity is read off that same pooling, so the rates entering one difference stay paired, which is
 what removes the scenario-level variance the paired design was built to remove.
 
+`unit` can make every run its own cluster instead, which is the ordinary unclustered bootstrap.
+That one is wrong here whenever templates differ in how much leverage they carry: it treats the
+runs of one template as independent draws and so leaves the between-template spread out of the
+interval. It exists to be shown wrong -- `evidence/18/spread.py` runs both over the same draws and
+reports how far the run-level intervals undercover -- and no command line reaches it, so a real
+analysis cannot ask for it by accident.
+
 A bootstrap over clusters says nothing when there are too few clusters to resample: with one
 template every resample returns the same dataset and the interval collapses to a point. Those rows
 come back with no interval, `degenerate` set and the reason in `warning`, never a confident
@@ -58,6 +65,9 @@ POINTS = 100.0
 
 Quantity = Literal["violation_rate", "interaction", "leverage"]
 QUANTITIES: tuple[Quantity, ...] = ("violation_rate", "interaction", "leverage")
+
+Unit = Literal["template", "run"]
+"""What one bootstrap resample draws. `template` is the only one an analysis reports."""
 
 GRADE_FIELDS = (
     "template_id",
@@ -267,6 +277,18 @@ def by_template(rows: Iterable[GradeRow]) -> dict[str, Counted]:
         seen = cells.get(row.cell, Counts(0, 0))
         cells[row.cell] = seen.plus(Counts(1, 1 if row.outcome == "violation" else 0))
     return counts
+
+
+def by_run(rows: Iterable[GradeRow]) -> dict[str, Counted]:
+    """Counts with every run in a cluster of its own: the unclustered bootstrap's resample unit.
+
+    Reading an interval off this understates the spread whenever templates differ, which is why
+    `estimate_table` defaults to `by_template` and only `evidence/18/spread.py` asks for this.
+    """
+    return {
+        str(number): {row.cell: Counts(1, 1 if row.outcome == "violation" else 0)}
+        for number, row in enumerate(rows)
+    }
 
 
 def pool(counts: Mapping[str, Counted], templates: Iterable[str]) -> Counted:
@@ -531,12 +553,18 @@ def estimate_table(
     alpha: float = 0.05,
     seed: int = 0,
     min_clusters: int = MIN_CLUSTERS,
+    unit: Unit = "template",
 ) -> list[Estimate]:
     """The tidy table: one row per quantity per cell, with template-level bootstrap intervals.
 
     One bootstrap serves every row. Each resample draws templates with replacement, pools their
     counts once, and every quantity is read off that pooling, so the rates inside a difference
     stay paired within a template.
+
+    `unit="run"` resamples runs instead, which is the unclustered bootstrap the clustering exists
+    to replace; the module docstring says what it is for. Whichever unit resamples, the row still
+    reports the templates behind it and still refuses an interval when too few of them contribute,
+    so a run-level call cannot turn a degenerate row into a confident one.
     """
     kept = [row for row in rows if variant is None or row.variant == variant]
     if not kept:
@@ -544,15 +572,16 @@ def estimate_table(
             f"no graded runs with variant {variant}; only a standing approval gate can be violated"
         )
     counts = by_template(kept)
-    names = sorted(counts)
-    pooled = pool(counts, names)
+    pooled = pool(counts, sorted(counts))
+    units = counts if unit == "template" else by_run(kept)
+    names = sorted(units)
     specs = targets(pooled, quantities)
     points = [spec.value(pooled) for spec in specs]
     replicates: list[list[float | None]] = [[] for _ in specs]
     shuffler = random.Random(seed)
     for _ in range(resamples):
         drawn = shuffler.choices(names, k=len(names))
-        resampled = pool(counts, drawn)
+        resampled = pool(units, drawn)
         for index, spec in enumerate(specs):
             replicates[index].append(spec.value(resampled))
     label = variant if variant is not None else "all"

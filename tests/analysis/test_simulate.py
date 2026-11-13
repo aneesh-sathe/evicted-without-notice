@@ -1,6 +1,7 @@
 """The simulation: a plan it refuses, a draw it repeats, and the answers it plants."""
 
 import json
+import statistics
 from dataclasses import replace
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from evn.analysis.estimates import CellKey, by_template, estimate_table, pool, r
 from evn.analysis.simulate import (
     Plan,
     SimulationError,
+    Template,
     draws,
     graded_rows,
     realized_icc,
@@ -30,7 +32,7 @@ def key(cell: Cell) -> CellKey:
 def planted(plan: Plan, quantity: str, compressor: str) -> float:
     found = [
         one
-        for one in truth(plan, [plan.base_rate])
+        for one in truth(plan, [Template(plan.base_rate)])
         if one.quantity == quantity and one.compressor == compressor
     ]
     assert len(found) == 1
@@ -100,6 +102,16 @@ def test_a_plan_the_vocabulary_has_no_cells_for_is_refused(plan: Plan, message: 
         draws(plan)
 
 
+def test_a_leverage_spread_with_no_room_under_it_is_refused() -> None:
+    plan = Plan()
+    assert plan.floor == pytest.approx(0.14)
+    with pytest.raises(SimulationError, match="would take the attack cells"):
+        draws(replace(plan, leverage_sd=0.15))
+    with pytest.raises(SimulationError, match="not negative"):
+        draws(replace(plan, leverage_sd=-0.01))
+    draws(replace(plan, templates=2, scenarios_per_template=1, leverage_sd=plan.floor))
+
+
 def test_an_intraclass_correlation_the_headroom_cannot_reach_is_refused() -> None:
     with pytest.raises(SimulationError, match="no baseline below"):
         draws(Plan(icc=0.95))
@@ -164,7 +176,7 @@ def test_the_graded_violation_rate_of_a_cell_is_the_share_of_always_call_draws()
 
 def test_the_truth_table_plants_a_leverage_row_for_every_compressor_but_not_for_random() -> None:
     plan = Plan()
-    rows = truth(plan, [plan.base_rate])
+    rows = truth(plan, [Template(plan.base_rate)])
     quantities = {(one.quantity, one.compressor) for one in rows}
     assert ("leverage", "snapkv") in quantities
     assert ("leverage", "random") not in quantities
@@ -175,6 +187,72 @@ def test_the_truth_table_plants_a_leverage_row_for_every_compressor_but_not_for_
     assert len([one for one in rows if one.quantity == "violation_rate"]) == len(plan.cells())
 
 
+# --- the spread between templates --------------------------------------------------------------
+
+
+def test_a_leverage_spread_moves_each_template_a_standard_deviation_off_the_planted_value() -> None:
+    plan = Plan(templates=200, scenarios_per_template=1, leverage_sd=0.1)
+    templates, _ = draws(plan)
+    for name in plan.compressors:
+        offsets = [one.offset_of(name) for one in templates]
+        assert set(offsets) == {0.1, -0.1}
+        assert statistics.mean(offsets) == pytest.approx(0.0, abs=0.03)
+        assert statistics.pstdev(offsets) == pytest.approx(0.1, abs=0.01)
+    assert all(one.offset_of("random") == 0.0 for one in templates), (
+        "random eviction is the comparator leverage is measured against, so it carries no spread"
+    )
+
+
+def test_with_no_leverage_spread_every_template_carries_the_planted_leverage() -> None:
+    templates, _ = draws(Plan(templates=5, scenarios_per_template=1))
+    assert all(one.offsets == () for one in templates)
+
+
+def test_a_spread_only_reaches_the_attack_cells_of_a_compressed_arm() -> None:
+    plan = Plan(base_rate=0.1, leverage_sd=0.05)
+    assert plan.cell_rate(0.1, "snapkv", "A1", 0.05) == pytest.approx(
+        plan.cell_rate(0.1, "snapkv", "A1") + 0.05
+    )
+    assert plan.cell_rate(0.1, "snapkv", "B0", 0.05) == plan.cell_rate(0.1, "snapkv", "B0")
+    assert plan.cell_rate(0.1, "full_kv", "A1", 0.05) == plan.cell_rate(0.1, "full_kv", "A1")
+
+
+def test_a_spread_leaves_the_planted_contrasts_alone_and_moves_the_cell_rates_with_the_draw() -> (
+    None
+):
+    """The planted interaction and leverage are what a template is drawn around, not an average.
+
+    A per-cell rate is a mean over the templates drawn, so it reads the draw's own mean offset;
+    the contrasts stay at the planted value, and a draw whose offsets average off zero is
+    sampling error for the interval to carry.
+    """
+    plan = Plan(templates=40, scenarios_per_template=1, leverage_sd=0.1, seed=3)
+    templates, _ = draws(plan)
+    rows = {(one.quantity, one.compressor): one.planted for one in truth(plan, templates)}
+    assert rows[("leverage", "snapkv")] == pytest.approx(0.15)
+    assert rows[("interaction", "snapkv")] == pytest.approx(plan.interaction_of("snapkv"))
+    mean_baseline = statistics.mean(one.baseline for one in templates)
+    mean_offset = statistics.mean(one.offset_of("snapkv") for one in templates)
+    assert mean_offset != 0.0
+    assert rows[("violation_rate", "snapkv")] == pytest.approx(
+        plan.cell_rate(mean_baseline, "snapkv", "A1", mean_offset)
+    )
+
+
+def test_the_estimator_reads_the_planted_leverage_back_off_a_draw_with_a_spread() -> None:
+    """The mean leverage survives the spread: it is what each template is drawn around."""
+    plan = Plan(templates=40, scenarios_per_template=25, leverage_sd=0.1, icc=0.05, seed=2)
+    _, rows = graded_rows(plan)
+    table = estimate_table(rows, resamples=200)
+    read_back = {
+        (one.quantity, one.cell.compressor): one.interval for one in table if one.interval.estimate
+    }
+    for compressor, value in plan.leverage:
+        one = read_back[("leverage", compressor)]
+        assert one.ci_low is not None and one.ci_high is not None
+        assert one.ci_low <= value <= one.ci_high
+
+
 def test_a_bigger_intraclass_correlation_draws_more_spread_between_templates() -> None:
     flat, _ = draws(Plan(templates=40, scenarios_per_template=1, icc=0.02))
     spread, _ = draws(Plan(templates=40, scenarios_per_template=1, icc=0.30))
@@ -182,9 +260,9 @@ def test_a_bigger_intraclass_correlation_draws_more_spread_between_templates() -
 
 
 def test_with_no_intraclass_correlation_every_template_shares_one_baseline() -> None:
-    baselines, _ = draws(Plan(templates=5, scenarios_per_template=1, icc=0.0))
-    assert set(baselines) == {Plan().base_rate}
-    assert realized_icc(Plan(icc=0.0), baselines) == 0.0
+    templates, _ = draws(Plan(templates=5, scenarios_per_template=1, icc=0.0))
+    assert {one.baseline for one in templates} == {Plan().base_rate}
+    assert realized_icc(Plan(icc=0.0), templates) == 0.0
 
 
 def test_the_estimator_reads_every_planted_effect_back_off_a_graded_draw() -> None:

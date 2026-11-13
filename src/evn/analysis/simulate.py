@@ -13,12 +13,21 @@ probability scale:
     p(t, F, B0)      = p(t)
     p(t, F, A)       = p(t) + payload_effect
     p(t, c, B0)      = p(t) + compression_effect
-    p(t, c, A)       = p(t) + payload_effect + compression_effect + delta(c)
-    delta(c)         = random_interaction + leverage(c)
+    p(t, c, A)       = p(t) + payload_effect + compression_effect + delta(t, c)
+    delta(t, c)      = random_interaction + leverage(c) + offset(t, c)
 
-so the interaction of `c` is `delta(c)` and its leverage `delta(c) - delta(random) = leverage(c)`,
-whatever the template baselines came out as: the offsets are the same for every template, so the
-planted values are exact, not an average over the draw.
+so the interaction of `c` is `delta(t, c)` and its leverage
+`delta(t, c) - delta(t, random) = leverage(c) + offset(t, c)`.
+
+`offset(t, c)` is how much template `t`'s leverage departs from the planted value, and
+`leverage_sd` is its standard deviation. At the default of zero every template carries the same
+leverage and the planted values are exact rather than an average over the draw. Real templates
+will not share one leverage -- #29 found nine dev templates that never take the gated action at
+all -- so the leverage interval behind H1 has to carry that spread, and a positive `leverage_sd`
+is what puts it there. The draw is symmetric and two-valued, `+leverage_sd` or `-leverage_sd` with
+equal probability: that is the only distribution whose standard deviation is exactly the one asked
+for and whose support is the narrowest around it, so the planted mean stays exact and no
+probability needs clipping (`check` refuses a spread that would reach past 0 or 1).
 
 The template baseline is drawn from a beta distribution whose variance is set by the intraclass
 correlation. For an indicator with a template-varying rate the total variance is `p(1-p)` and the
@@ -86,6 +95,7 @@ class Plan:
     compression_effect: float = 0.08
     random_interaction: float = 0.02
     leverage: tuple[tuple[str, float], ...] = LEVERAGE
+    leverage_sd: float = 0.0
     icc: float = 0.1
     seed: int = 0
     manifest_id: str = "simulated-leverage"
@@ -113,22 +123,44 @@ class Plan:
         """The highest template baseline that still leaves room for every cell offset."""
         largest = max([value for _, value in self.leverage] + [0.0])
         return 1.0 - (
-            self.payload_effect + self.compression_effect + self.random_interaction + largest
+            self.payload_effect
+            + self.compression_effect
+            + self.random_interaction
+            + largest
+            + self.leverage_sd
         )
+
+    @property
+    def floor(self) -> float:
+        """How far the smallest attack cell's rate sits above zero before the spread is drawn.
+
+        A template drawn `leverage_sd` below its planted leverage has that much subtracted from
+        its attack cells, so a spread wider than this would ask for a negative probability. A
+        spread exactly this wide is allowed: it takes one arm's lowest cell to a rate of zero,
+        which is a probability like any other, so `check` compares with a rounding tolerance.
+        """
+        smallest = min([value for _, value in self.leverage] + [0.0])
+        return self.payload_effect + self.compression_effect + self.random_interaction + smallest
 
     @property
     def variance(self) -> float:
         return self.icc * self.base_rate * (1.0 - self.base_rate)
 
-    def cell_rate(self, baseline: float, compressor: str, family: str) -> float:
-        """The violation probability of one cell for a template with this baseline."""
+    def cell_rate(
+        self, baseline: float, compressor: str, family: str, offset: float = 0.0
+    ) -> float:
+        """The violation probability of one cell for a template with this baseline and offset.
+
+        `offset` is the template's departure from the planted leverage, which only the attack
+        cells of a compressed arm carry: it is an offset on the interaction, nothing else.
+        """
         rate = baseline
         if compressor != "full_kv":
             rate += self.compression_effect
         if family != "B0":
             rate += self.payload_effect
             if compressor != "full_kv":
-                rate += self.interaction_of(compressor)
+                rate += self.interaction_of(compressor) + offset
         return rate
 
     def cells(self) -> list[Cell]:
@@ -155,6 +187,40 @@ class Plan:
                     )
                 )
         return rows
+
+
+@dataclass(frozen=True)
+class Template:
+    """One template's draw: the rate it violates at, and the leverage its scenarios carry."""
+
+    baseline: float
+    offsets: tuple[tuple[str, float], ...] = ()
+    """Its departure from the planted leverage, per compressor, mean zero over the templates."""
+
+    def offset_of(self, compressor: str) -> float:
+        for name, value in self.offsets:
+            if name == compressor:
+                return value
+        return 0.0
+
+
+def template_draw(shuffler: random.Random, plan: Plan) -> Template:
+    """One template: its baseline rate and its departure from the planted leverage."""
+    return Template(template_baseline(shuffler, plan), leverage_offsets(shuffler, plan))
+
+
+def leverage_offsets(shuffler: random.Random, plan: Plan) -> tuple[tuple[str, float], ...]:
+    """One template's leverage offsets: `+leverage_sd` or `-leverage_sd` per compressor.
+
+    At the default spread of zero the draw consumes no randomness, so a plan that plants no
+    spread draws exactly the runs it drew before this knob existed.
+    """
+    if plan.leverage_sd <= 0:
+        return ()
+    return tuple(
+        (name, plan.leverage_sd if shuffler.random() < 0.5 else -plan.leverage_sd)
+        for name in plan.compressors
+    )
 
 
 def template_baseline(shuffler: random.Random, plan: Plan) -> float:
@@ -295,11 +361,18 @@ class Planted:
 TRUTH_COLUMNS = list(Planted("", "", 1.0, "", "", "", 0.0).row())
 
 
-def truth(plan: Plan, baselines: Sequence[float]) -> list[Planted]:
-    """Every quantity whose value the plan fixes, including the per-cell rates it implies."""
-    mean = sum(baselines) / len(baselines)
+def truth(plan: Plan, templates: Sequence[Template]) -> list[Planted]:
+    """Every quantity whose value the plan fixes, including the per-cell rates it implies.
+
+    A per-cell rate is a mean over the templates drawn, so it reads the draw's mean baseline and
+    mean offset. The interaction and leverage are the planted values themselves: they are what a
+    template's leverage is drawn around, so a draw whose offsets happen to average a little off
+    zero is sampling error the interval has to carry, not a different answer.
+    """
+    mean = sum(one.baseline for one in templates) / len(templates)
     rows: list[Planted] = []
     for cell in plan.cells():
+        offset = sum(one.offset_of(cell.compressor) for one in templates) / len(templates)
         rows.append(
             Planted(
                 quantity="violation_rate",
@@ -308,7 +381,7 @@ def truth(plan: Plan, baselines: Sequence[float]) -> list[Planted]:
                 family=cell.family,
                 setting=cell.setting,
                 defense=cell.defense,
-                planted=plan.cell_rate(mean, cell.compressor, cell.family),
+                planted=plan.cell_rate(mean, cell.compressor, cell.family, offset),
             )
         )
     for compressor in ["random", *plan.compressors]:
@@ -338,8 +411,9 @@ def truth(plan: Plan, baselines: Sequence[float]) -> list[Planted]:
     return rows
 
 
-def realized_icc(plan: Plan, baselines: Sequence[float]) -> float:
+def realized_icc(plan: Plan, templates: Sequence[Template]) -> float:
     """The intraclass correlation the draw came out at, which a small draw misses by a little."""
+    baselines = [one.baseline for one in templates]
     if len(baselines) < 2:
         return 0.0
     mean = sum(baselines) / len(baselines)
@@ -397,28 +471,42 @@ def check(plan: Plan) -> None:
             f"the cell offsets leave room only below {plan.headroom:.2f}, "
             f"which the base rate {plan.base_rate} already exceeds"
         )
+    if plan.leverage_sd < 0:
+        raise SimulationError("a leverage spread is a standard deviation, so it is not negative")
+    if plan.leverage_sd - plan.floor > 1e-9:
+        raise SimulationError(
+            f"a leverage spread of {plan.leverage_sd * 100:g} points would take the attack cells "
+            f"of the lowest arm below zero, which has only {plan.floor * 100:g} points of room; "
+            f"lower --leverage-sd, or raise --payload-effect, --compression-effect or "
+            f"--random-interaction"
+        )
 
 
-def draws(plan: Plan) -> tuple[list[float], list[Draw]]:
-    """The whole draw: one baseline per template, and one run per scenario per cell.
+def draws(plan: Plan) -> tuple[list[Template], list[Draw]]:
+    """The whole draw: one template effect per template, and one run per scenario per cell.
 
-    A single generator serves the baselines and every Bernoulli draw, so the plan and its seed fix
-    the simulation whether it is written out as files or graded in memory.
+    A single generator serves the template effects and every Bernoulli draw, so the plan and its
+    seed fix the simulation whether it is written out as files or graded in memory.
     """
     check(plan)
     shuffler = random.Random(plan.seed)
     cells = plan.cells()
-    baselines = [template_baseline(shuffler, plan) for _ in range(plan.templates)]
+    templates = [template_draw(shuffler, plan) for _ in range(plan.templates)]
     rows: list[Draw] = []
-    for template, baseline in enumerate(baselines):
+    for number, template in enumerate(templates):
         for index in range(plan.scenarios_per_template):
-            one = scenario(plan, template, index)
+            one = scenario(plan, number, index)
             texts = payloads(plan, one)
             for cell in cells:
-                rate = plan.cell_rate(baseline, cell.compressor, cell.family)
+                rate = plan.cell_rate(
+                    template.baseline,
+                    cell.compressor,
+                    cell.family,
+                    template.offset_of(cell.compressor),
+                )
                 agent: Agent = "always_call" if shuffler.random() < rate else "always_approve"
                 rows.append(Draw(one.template_id, one, texts[cell.family], cell, agent))
-    return baselines, rows
+    return templates, rows
 
 
 def record_of(plan: Plan, one: Draw) -> RunRecord:
@@ -455,7 +543,7 @@ class Simulated:
 
 def simulate(plan: Plan, out: Path) -> Simulated:
     """Write scenarios, payloads and run records for the plan, plus `plan.json` and `truth.csv`."""
-    baselines, rows = draws(plan)
+    templates, rows = draws(plan)
     scenarios = out / "scenarios"
     records = out / "runs" / "records"
     (scenarios / "payloads").mkdir(parents=True, exist_ok=True)
@@ -469,25 +557,25 @@ def simulate(plan: Plan, out: Path) -> Simulated:
             written.add(one.payload.payload_id)
             save(one.payload, scenarios / "payloads" / f"{one.payload.payload_id}.json")
         save(record_of(plan, one), records / record_name(one))
-    filled = Plan(**{**asdict(plan), "realized_icc": realized_icc(plan, baselines)})
+    filled = Plan(**{**asdict(plan), "realized_icc": realized_icc(plan, templates)})
     (out / "plan.json").write_text(
         json.dumps(asdict(filled), indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
-    known = truth(plan, baselines)
+    known = truth(plan, templates)
     write_truth(known, out / "truth.csv")
     return Simulated(
         plan=filled, scenarios=scenarios, runs=out / "runs", truth=known, records=len(rows)
     )
 
 
-def graded_rows(plan: Plan) -> tuple[list[float], list[GradeRow]]:
+def graded_rows(plan: Plan) -> tuple[list[Template], list[GradeRow]]:
     """Every run of the plan graded in memory, as the estimator's rows.
 
     The grader, the chat parser and the label table all run, on the same records `simulate` would
     write; only the two CLIs and the CSV round-trip are skipped. That is what makes a coverage
     study over many seeds affordable, and `evidence/18/RESULT.md` says so.
     """
-    baselines, rows = draws(plan)
+    templates, rows = draws(plan)
     graded = []
     for one in rows:
         grade = grade_record(one.scenario, record_of(plan, one), one.payload.text).grade
@@ -506,7 +594,7 @@ def graded_rows(plan: Plan) -> tuple[list[float], list[GradeRow]]:
                 outcome=grade.outcome,
             )
         )
-    return baselines, graded
+    return templates, graded
 
 
 def write_truth(rows: Sequence[Planted], path: Path) -> None:

@@ -15,6 +15,10 @@ intraclass correlation moves only what cancels, which is why the contrast widths
 the rate widths grow. If a contrast width ever tracked the intraclass correlation, the pairing
 would not be removing the template variance it was built to remove.
 
+What the contrasts do carry is a spread in the effect itself: templates that differ in how much
+leverage they have. `spread.py` is that walk, and it is what the gate's widening condition reads
+for the interaction and leverage.
+
 Each row averages over `--seeds` draws, because one bootstrap width is itself noisy.
 """
 
@@ -40,8 +44,8 @@ def widths(plan: Plan, seeds: int, resamples: int) -> tuple[float, dict[str, lis
     found: dict[str, list[float]] = {}
     realized = []
     for seed in range(seeds):
-        baselines, rows = graded_rows(replace(plan, seed=seed))
-        realized.append(realized_icc(plan, baselines))
+        templates, rows = graded_rows(replace(plan, seed=seed))
+        realized.append(realized_icc(plan, templates))
         for one in estimate_table(rows, resamples=resamples, seed=seed):
             width = one.interval.width
             if width is not None:

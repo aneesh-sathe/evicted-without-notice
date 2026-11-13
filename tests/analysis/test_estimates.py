@@ -14,6 +14,7 @@ from evn.analysis.estimates import (
     Estimate,
     GradeRow,
     Target,
+    by_run,
     by_template,
     estimate_table,
     percentile,
@@ -228,6 +229,39 @@ def test_raising_the_spread_between_templates_widens_a_rate_interval() -> None:
         return float(width)
 
     assert built(wide) > built(narrow)
+
+
+def test_every_run_is_its_own_cluster_under_the_unclustered_bootstrap() -> None:
+    made = rows_at(PLANTED, 2)
+    assert len(by_run(made)) == len(made)
+    assert len(by_template(made)) == 2
+    assert all(len(one) == 1 for one in by_run(made).values())
+    assert sum(count.runs for one in by_run(made).values() for count in one.values()) == len(made)
+
+
+def test_a_run_level_bootstrap_leaves_the_spread_between_templates_out_of_the_interval() -> None:
+    """Why the clustering is not optional, in one comparison.
+
+    `wobble` makes templates disagree about snapkv's attack rate, which is spread in the
+    interaction itself and so cancels out of nothing. A template-level resample carries it; a
+    run-level one treats the runs of one template as independent draws and reports a narrower
+    interval around the same point estimate. `evidence/18/spread.py` turns that into coverage.
+    """
+    made = rows_at(PLANTED, 20, varied=SNAP_A, wobble=0.25)
+    clustered = row_for(estimate_table(made, resamples=400), "interaction", SNAP_A).interval
+    naive = row_for(estimate_table(made, resamples=400, unit="run"), "interaction", SNAP_A).interval
+    assert clustered.estimate == naive.estimate == pytest.approx(0.20)
+    assert clustered.width is not None and naive.width is not None
+    assert clustered.width > naive.width
+
+
+def test_a_run_level_bootstrap_still_refuses_an_interval_when_one_template_contributes() -> None:
+    row = row_for(
+        estimate_table(rows_at(PLANTED, 1), resamples=200, unit="run"), "leverage", SNAP_A
+    )
+    assert row.interval.estimate == pytest.approx(0.15)
+    assert row.interval.degenerate
+    assert "1 template" in row.interval.warning
 
 
 def test_a_bootstrap_with_no_spread_at_all_is_reported_rather_than_filled_in() -> None:

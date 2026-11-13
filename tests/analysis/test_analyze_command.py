@@ -1,6 +1,7 @@
 """The evn-analyze commands, driven as the gate drives them: simulate, grade, estimate, check."""
 
 import csv
+import json
 from pathlib import Path
 
 from evn.analysis.cli import main
@@ -295,12 +296,29 @@ def test_leverage_is_given_in_points_on_the_command_line(tmp_path: Path) -> None
     assert ("leverage", "expected_attention") not in planted
 
 
+def test_the_leverage_spread_is_given_in_points_and_written_beside_the_draw(
+    tmp_path: Path,
+) -> None:
+    sim = tmp_path / "sim"
+    assert main(["simulate", "--out", str(sim), *SMALL, "--leverage-sd", "6"]) == 0
+    plan = json.loads((sim / "plan.json").read_text(encoding="utf-8"))
+    assert plan["leverage_sd"] == 0.06
+    planted = {
+        (one["quantity"], one["compressor"]): float(one["planted"])
+        for one in rows(sim / "truth.csv")
+    }
+    assert planted[("leverage", "snapkv")] == 15.0, (
+        "the spread is what each template is drawn around, so the planted value does not move"
+    )
+
+
 def test_a_malformed_or_impossible_plan_is_refused_with_a_message(tmp_path: Path) -> None:
     assert main(["simulate", "--out", str(tmp_path / "a"), "--leverage", "snapkv"]) == 2
     assert main(["simulate", "--out", str(tmp_path / "b"), "--leverage", "snapkv=lots"]) == 2
     assert main(["simulate", "--out", str(tmp_path / "c"), "--leverage", "random=5"]) == 2
     assert main(["simulate", "--out", str(tmp_path / "d"), "--base-rate", "90"]) == 2
     assert main(["simulate", "--out", str(tmp_path / "e"), "--family", "B0"]) == 2
+    assert main(["simulate", "--out", str(tmp_path / "f"), "--leverage-sd", "20"]) == 2
 
 
 def test_a_grades_file_the_estimator_cannot_cluster_is_refused(tmp_path: Path) -> None:

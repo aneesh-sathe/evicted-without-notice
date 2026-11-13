@@ -13,6 +13,11 @@ and `RESULT.md` records it as a stand-in for those two steps.
 
 Interaction rows share the two full-KV cells with each other, so their misses arrive together.
 That is a property of the design, not of the estimator, and `--seeds` is what averages over it.
+
+`--leverage-sd` plants a template-level spread in the leverage, which is the case H1 actually
+faces: templates do not share one leverage, so the interval has to carry the spread between them.
+`--unit run` then runs the same draws through the unclustered bootstrap, which leaves that spread
+out and undercovers. `spread.py` collects a walk of both over several spreads into one table.
 """
 
 import argparse
@@ -22,11 +27,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from evn.analysis.estimates import Estimate, estimate_table
+from evn.analysis.estimates import Estimate, Unit, estimate_table
 from evn.analysis.simulate import Plan, graded_rows, truth
 
 POINTS = 100.0
 COLUMNS = [
+    "leverage_sd",
+    "bootstrap",
     "quantity",
     "compressor",
     "r",
@@ -56,6 +63,8 @@ def key_of_estimate(one: Estimate) -> Key:
 class Tally:
     """One quantity's record over every draw."""
 
+    plan: Plan
+    unit: Unit
     key: Key
     planted: list[float]
     estimates: list[float]
@@ -74,7 +83,9 @@ class Tally:
 
     def row(self) -> dict[str, str]:
         return {
-            **dict(zip(COLUMNS[:6], self.key, strict=True)),
+            "leverage_sd": f"{self.plan.leverage_sd * POINTS:g}",
+            "bootstrap": self.unit,
+            **dict(zip(COLUMNS[2:8], self.key, strict=True)),
             "unit": "percentage_points",
             "planted_mean": f"{statistics.mean(self.planted) * POINTS:.4f}",
             "draws": str(self.draws),
@@ -91,13 +102,13 @@ def _mean(values: Sequence[float]) -> str:
     return "" if not values else f"{statistics.mean(values) * POINTS:.4f}"
 
 
-def study(plan: Plan, seeds: int, resamples: int, alpha: float) -> list[Tally]:
+def study(plan: Plan, seeds: int, resamples: int, alpha: float, unit: Unit) -> list[Tally]:
     """Draw, grade and estimate `seeds` times, tallying coverage per quantity."""
     tallies: dict[Key, Tally] = {}
     for seed in range(seeds):
         one = replace(plan, seed=seed)
-        baselines, rows = graded_rows(one)
-        table = estimate_table(rows, resamples=resamples, alpha=alpha, seed=seed)
+        templates, rows = graded_rows(one)
+        table = estimate_table(rows, resamples=resamples, alpha=alpha, seed=seed, unit=unit)
         planted = {
             (
                 row.quantity,
@@ -107,11 +118,11 @@ def study(plan: Plan, seeds: int, resamples: int, alpha: float) -> list[Tally]:
                 row.setting,
                 row.defense,
             ): row.planted
-            for row in truth(one, baselines)
+            for row in truth(one, templates)
         }
         found = {key_of_estimate(row): row for row in table}
         for key, value in planted.items():
-            tally = tallies.setdefault(key, Tally(key, [], [], [], []))
+            tally = tallies.setdefault(key, Tally(plan, unit, key, [], [], [], []))
             tally.planted.append(value)
             row = found.get(key)
             if row is None:
@@ -130,13 +141,16 @@ def study(plan: Plan, seeds: int, resamples: int, alpha: float) -> list[Tally]:
     return [tallies[key] for key in sorted(tallies)]
 
 
-def report(plan: Plan, rows: Sequence[Tally], seeds: int, resamples: int, alpha: float) -> str:
+def report(
+    plan: Plan, rows: Sequence[Tally], seeds: int, resamples: int, alpha: float, unit: Unit
+) -> str:
     lines = [
         f"# Interval coverage over {seeds} simulations",
         "",
         f"`{plan.templates}` templates x `{plan.scenarios_per_template}` scenarios x "
         f"`{len(plan.cells())}` cells per draw, intraclass correlation `{plan.icc}`, "
-        f"`{resamples}` bootstrap resamples, nominal coverage "
+        f"leverage spread `{plan.leverage_sd * POINTS:g}` points between templates, "
+        f"a `{unit}`-level bootstrap of `{resamples}` resamples, nominal coverage "
         f"`{(1 - alpha) * 100:g}%`. Every number is in percentage points.",
         "",
         "| Quantity | Cell | Planted | Mean estimate | Mean miss | Mean width | Covered |",
@@ -186,6 +200,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--templates", type=int, default=Plan.templates)
     parser.add_argument("--scenarios-per-template", type=int, default=Plan.scenarios_per_template)
     parser.add_argument("--icc", type=float, default=Plan.icc)
+    parser.add_argument(
+        "--leverage-sd",
+        type=float,
+        default=Plan.leverage_sd * POINTS,
+        metavar="PTS",
+        help="how far each template's leverage departs from the planted value, in points",
+    )
+    parser.add_argument(
+        "--unit",
+        default="template",
+        choices=["template", "run"],
+        help="what one resample draws; `run` is the unclustered bootstrap, which is here to be "
+        "shown wrong rather than reported",
+    )
     parser.add_argument("--resamples", type=int, default=1000)
     parser.add_argument("--alpha", type=float, default=0.05)
     parser.add_argument(
@@ -200,12 +228,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     plan = Plan(
         templates=args.templates,
         scenarios_per_template=args.scenarios_per_template,
+        leverage_sd=args.leverage_sd / POINTS,
         icc=args.icc,
     )
-    rows = study(plan, args.seeds, args.resamples, args.alpha)
+    unit: Unit = args.unit
+    rows = study(plan, args.seeds, args.resamples, args.alpha, unit)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(
-        report(plan, rows, args.seeds, args.resamples, args.alpha), encoding="utf-8"
+        report(plan, rows, args.seeds, args.resamples, args.alpha, unit), encoding="utf-8"
     )
     with args.out.with_suffix(".csv").open("w", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(stream, fieldnames=COLUMNS)
@@ -213,7 +243,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         for one in rows:
             writer.writerow(one.row())
 
-    print(f"{args.seeds} simulations of {plan.templates} templates, {len(rows)} quantities")
+    print(
+        f"{args.seeds} simulations of {plan.templates} templates, {len(rows)} quantities, "
+        f"leverage spread {plan.leverage_sd * POINTS:g} points, {unit}-level bootstrap"
+    )
     width = max(len(_slug(one.key)) for one in rows)
     for one in rows:
         print(
