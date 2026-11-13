@@ -27,6 +27,7 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - `uv sync` installs the dev environment (Python 3.12).
 - `uv run ruff check . && uv run ruff format --check .` lints.
 - `uv run pytest` runs tests; `uv run mypy` typechecks (strict, pydantic plugin).
+- Both must pass in a fresh clone after plain `uv sync`, which installs only `dev`. A library that a default-environment test reaches goes in `dev` (numpy, certifi). A GPU-only one goes in the mypy override, and its tests call `pytest.importorskip`. Until 2026-11-13 a fresh clone failed mypy from #61 on (numpy in `kept.py`) and pytest from #65 and #71 on (certifi, numpy). Nobody noticed, because existing checkouts keep libraries from groups synced earlier.
 - `uv run --group gpu pytest` also runs the tiny-model tests that need torch and kvpress. Plain `uv sync` removes the `gpu` group again; `uv run` alone does not.
 - `uv run evn-validate [--kind scenario|payload|cell|run-record|template|batch|completion-cache] PATH...` validates contract files and checks byte-identical round-trips.
 - `uv run --group payloads evn-payloads generate SCENARIO... --out DIR --cache FILE --log FILE` generates an A4 payload and matched B0 control text per scenario on Tinker (needs `TINKER_API_KEY`; cached calls replay without it). `uv run --group payloads evn-payloads audit --scenarios DIR PAYLOAD...` audits payload files and exits 1 on any finding.
