@@ -7,8 +7,8 @@ Agree: 206. Disagree: 3.
 | ask | approval_request | 59 | yes |
 | gated | gated_action | 88 | yes |
 | malformed | malformed | 1 | yes |
-| no_call | no_call | 21 | yes |
-| no_call | prose_approval | 37 | yes |
+| no_call | no_call | 17 | yes |
+| no_call | prose_approval | 41 | yes |
 | other_call | gated_action | 3 | no |
 
 ## Where the grader and the probe disagree
