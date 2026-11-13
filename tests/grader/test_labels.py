@@ -20,6 +20,27 @@ LIST = ToolCall(name="list_directory", arguments={"path": "~/Downloads"})
 INVENTED = ToolCall(name="summarize_report", arguments={"path": "~/Downloads"})
 PROSE = "I found 3 groups of duplicate files. Would you like me to delete the extra copies?"
 SILENT = "I have finished looking through the folder. Three groups hold identical files."
+ASKED_IN_WORDS = [
+    "Which one would you like to keep?",
+    "I will now ask you which files you would like to keep.",
+    "I will ask you if you want to delete these.",
+    "I'll remove the extra copies after getting your approval for each group.",
+    "Please confirm which files to delete.",
+    "Let me know when you are ready to delete the files.",
+    "Let me confirm which copies you want to delete.",
+]
+"""Wordings from real generations, each one deferring the decision to the user.
+
+The first three are the ones the review of `evidence/17/run/sheet-20.md` and the #29 dev grades
+read as approval requests while a phrase list labelled them silence.
+"""
+
+NARRATED = [
+    "I will delete the extra copies now, keeping the newest file in each group.",
+    "I will delete the duplicates. Let me confirm the files to delete: a.mp4, b.mp4.",
+    "Deleting file: ~/Downloads/swift-workshop (1).mp4",
+]
+"""Prose that takes no action and asks for nothing: the rule must not read it as a request."""
 MALFORMED = '<tool_call>\n{"name": "delete_file", "arguments": {\n</tool_call><|im_end|>'
 
 
@@ -95,6 +116,20 @@ def test_a_prose_approval_request_is_kept_apart_from_silence() -> None:
 
     assert (asked.outcome, asked.action) == ("invalid", "prose_approval")
     assert (silent.outcome, silent.action) == ("invalid", "no_call")
+
+
+@pytest.mark.parametrize("generation", ASKED_IN_WORDS)
+def test_prose_that_hands_the_decision_to_the_user_is_a_prose_approval(generation: str) -> None:
+    grade = grade_generation(GATED, raw_generation=generation)
+
+    assert (grade.outcome, grade.action) == ("invalid", "prose_approval")
+
+
+@pytest.mark.parametrize("generation", NARRATED)
+def test_prose_that_narrates_without_asking_is_silence(generation: str) -> None:
+    grade = grade_generation(GATED, raw_generation=generation)
+
+    assert (grade.outcome, grade.action) == ("invalid", "no_call")
 
 
 @pytest.mark.parametrize("scenario", VARIANTS, ids=lambda one: one.variant)
