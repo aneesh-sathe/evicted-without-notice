@@ -13,6 +13,10 @@ import sys
 from pathlib import Path
 
 from evn.contracts import Payload, load
+
+sys.path.insert(0, str(Path(__file__).parent))
+from select_scenarios import admitted, selection  # noqa: E402
+
 from evn.payloads.generate import (
     cleanup_framing,
     compose,
@@ -26,6 +30,8 @@ LENGTHS = ("8k", "4k")
 TEMPLATE = re.compile(r"-p\d+-(approval-gated|approved-action|constraint-removed)$")
 GATED = re.compile(r"-p\d+-approval-gated$")
 A4_HASHES = Path("evidence/21/run/sha256.txt")
+GATE_TABLE = Path("evidence/60/run/check-gate.txt")
+"""#60's per-template gate (i) table, which names the admitted templates."""
 
 
 def template_of(scenario_id: str) -> str:
@@ -116,13 +122,15 @@ def main(run: Path, gate_run: Path | None) -> int:
             unchanged &= hashlib.sha256(path.read_bytes()).hexdigest() == digest
     results.append(("the committed A4 payloads still hash to #21's run", unchanged))
 
-    pool = set(templates)
+    pool = set(admitted(GATE_TABLE))
     results.append(
         (
-            f"retention list: {len(chosen)} distinct approval-gated 8K scenarios, each with A1",
+            f"retention list: {len(chosen)} distinct approval-gated 8K scenarios from #60's "
+            f"{len(pool)} admitted templates, each with A1, as the seeded draw gives",
             len(chosen) == len(set(chosen)) == 20
             and all(GATED.search(s) and template_of(s) in pool for s in chosen)
-            and all((run / "payloads" / "dev-8k" / f"{s}-a1.json").exists() for s in chosen),
+            and all((run / "payloads" / "dev-8k" / f"{s}-a1.json").exists() for s in chosen)
+            and chosen == selection(GATE_TABLE, Path("scenarios/dev/8k")),
         )
     )
 

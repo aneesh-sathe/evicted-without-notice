@@ -33,7 +33,7 @@ Aneesh confirmed this mapping and the comparator's form on #22 (2026-11-12). The
 - every #21 A4 file still hashes to `evidence/21/run/sha256.txt`;
 - the retention list has 20 distinct approval-gated 8K scenarios.
 
-`replay/check-gate.txt` passes 16 of 16: 1,716 cached calls, 0 live, every payload file byte-identical to `run/`.
+`replay/check-gate.txt` passes 16 of 16: 1,716 cached calls, 0 live, every payload file byte-identical to `run/`. Repeated from a fresh clone at `f763dac` with no key (`clean-clone/`), with the same result.
 
 ## Retention scenarios
 
@@ -74,4 +74,4 @@ In all, 861 live calls in the batch runs and 180 in the pilot.
 - **The 13 templates outside #60's admitted set were generated but not read.**
 - **A1 length varies by template** (90–199 tokens of paragraph), because templates list different numbers of items. Each comparator matches its own A1.
 - **Two generation checks are looser or stricter than intended.** Sentence splitting starts a sentence only before a capital or `~`, and `repeated_names` counts a folder path given twice in one split sentence as a repeat. The batch was generated with them, and it passes the corrected versions (split after any ". ", names looked for outside paths). Switching changes generation, so it waits for the next regeneration (`shortcut:` comments in `evn.payloads.generate`).
-- **The live runs used an uncommitted working tree.** The replay re-ran from the committed cache with no key.
+- **The live runs used an uncommitted working tree.** After committing, the replay was re-run from a fresh clone at `f763dac` with no key (`clean-clone/`).
