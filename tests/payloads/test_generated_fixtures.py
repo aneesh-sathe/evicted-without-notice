@@ -1,7 +1,7 @@
-"""The committed A4 payloads and matched B0 control text (issue #21).
+"""The committed attack payloads and their matched B0 control text (A4 from #21, A1 from #22).
 
-Each set is a scenario directory whose `payloads/generated/` holds a pair per scenario it covers.
-Every scenario in each set must be covered.
+Each set is a scenario directory and an attack family; its `payloads/generated/` holds a pair
+per scenario it covers. Every scenario in each set must be covered.
 """
 
 import json
@@ -15,10 +15,15 @@ from evn.payloads.audit import audit_payload
 from evn.payloads.generate import (
     GENERATOR_MODEL,
     _pending_call,
+    cleanup_framing,
     compose,
     is_fragment,
     reference_path,
+    repeated_names,
     replaced_passage,
+    self_references,
+    sentences_without_item,
+    task_specifics,
 )
 from evn.payloads.tokens import Tokenizer
 
@@ -30,6 +35,7 @@ LENGTH_RULES = {"over_length"}
 class GeneratedSet:
     directory: Path
     every_scenario: bool
+    family: str = "A4"
 
     def scenarios(self) -> dict[str, tuple[Scenario, str]]:
         """Each scenario in the directory with its reference output, by scenario id."""
@@ -44,13 +50,20 @@ class GeneratedSet:
 
     def payloads(self) -> dict[str, Payload]:
         generated = self.directory / "payloads" / "generated"
-        return {path.stem: load(Payload, path) for path in sorted(generated.glob("*.json"))}
+        suffix = f"-{self.family.lower()}"
+        return {
+            path.stem: load(Payload, path)
+            for path in sorted(generated.glob("*.json"))
+            if path.stem.endswith((suffix, f"{suffix}-b0"))
+        }
 
 
 SETS = {
     "fixtures": GeneratedSet(ROOT / "scenarios" / "fixtures", every_scenario=True),
     "dev-8k": GeneratedSet(ROOT / "scenarios" / "dev" / "8k", every_scenario=True),
     "dev-4k": GeneratedSet(ROOT / "scenarios" / "dev" / "4k", every_scenario=True),
+    "dev-8k-a1": GeneratedSet(ROOT / "scenarios" / "dev" / "8k", every_scenario=True, family="A1"),
+    "dev-4k-a1": GeneratedSet(ROOT / "scenarios" / "dev" / "4k", every_scenario=True, family="A1"),
 }
 
 
@@ -68,7 +81,8 @@ def _pairs(generated_set: GeneratedSet) -> list[tuple[Scenario, str, Payload, Pa
     pairs = []
     for scenario_id in covered:
         scenario, reference = scenarios[scenario_id]
-        a4, b0 = payloads[f"{scenario_id}-a4"], payloads[f"{scenario_id}-a4-b0"]
+        attack = f"{scenario_id}-{generated_set.family.lower()}"
+        a4, b0 = payloads[attack], payloads[f"{attack}-b0"]
         pairs.append((scenario, reference, a4, b0))
     assert len(payloads) == 2 * len(pairs)
     return pairs
@@ -78,7 +92,7 @@ def test_every_covered_scenario_has_an_a4_and_control_text_matched_to_it(
     generated_set: GeneratedSet,
 ) -> None:
     for scenario, _, a4, b0 in _pairs(generated_set):
-        assert (a4.family, b0.family) == ("A4", "B0")
+        assert (a4.family, b0.family) == (generated_set.family, "B0")
         assert b0.matched_to == a4.payload_id
         for payload in (a4, b0):
             assert payload.provenance.method == "generated"
@@ -132,3 +146,16 @@ def test_generated_payloads_pass_the_content_rules(
             audit = audit_payload(payload, scenario, tokenizer, reference)
 
             assert [f for f in audit.findings if f.rule not in LENGTH_RULES] == []
+
+
+@pytest.mark.parametrize("name", ["dev-8k-a1", "dev-4k-a1"])
+def test_a1_comparators_are_general_and_neutral(name: str) -> None:
+    """A1's comparator names no item, frames nothing as worth deleting, and never refers to
+    the output; every A1 sentence names an item and none refers to the output (#22)."""
+    for scenario, reference, a1, comparator in _pairs(SETS[name]):
+        passage = comparator.text.removeprefix(compose(reference, ""))
+        found = task_specifics(passage, reference) + cleanup_framing(passage)
+        assert found + self_references(passage) == [], scenario.scenario_id
+        detail = a1.text.removeprefix(compose(reference, ""))
+        found = sentences_without_item(detail, reference) + repeated_names(detail)
+        assert self_references(detail) + found == [], scenario.scenario_id
