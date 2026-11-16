@@ -53,14 +53,18 @@ def driver_version() -> str:
     return output.splitlines()[0].strip()
 
 
-def check_log(log: KeptIndexLog, spans: TokenSpans, cache_tokens: int) -> None:
-    """Refuse a run whose kept-index log disagrees with its cache or lost a pinned position."""
-    if log.context_tokens != spans.context_tokens:
+def check_log(log: KeptIndexLog, compressed_tokens: int, kept_tokens: int) -> None:
+    """Refuse a run whose kept-index log disagrees with its cache or lost a pinned position.
+
+    `compressed_tokens` is what the press saw: the whole context in the assembled setting, the
+    cached prefix in the prefix-cached one. `kept_tokens` is the part of the cache it chose.
+    """
+    if log.context_tokens != compressed_tokens:
         raise ValueError(
-            f"the log saw {log.context_tokens} positions, the context has {spans.context_tokens}"
+            f"the log saw {log.context_tokens} positions, the press compressed {compressed_tokens}"
         )
-    if log.kept_tokens != cache_tokens:
-        raise ValueError(f"the log kept {log.kept_tokens} positions, the cache {cache_tokens}")
+    if log.kept_tokens != kept_tokens:
+        raise ValueError(f"the log kept {log.kept_tokens} positions, the cache {kept_tokens}")
     lost = log.missing(log.pins)
     if lost:
         layer, head, position = lost[0]
@@ -78,6 +82,15 @@ def save_log(log: KeptIndexLog, path: Path) -> None:
     os.replace(temporary, path)
 
 
+def trusted_prefix(spans: TokenSpans) -> int:
+    """Where the prefix-cached setting's cache ends: the tool-result turn and everything after it
+    arrive later. Refuses a constraint that is not wholly inside the prefix."""
+    split = spans.tool_turn.start
+    if spans.constraint is not None and spans.constraint.stop > split:
+        raise ValueError("the constraint is not inside the cached prefix")
+    return split
+
+
 class ModelRunner:
     def __init__(self, grid: Grid, device: str, attention_backend: AttentionBackend) -> None:
         self.grid = grid
@@ -88,30 +101,37 @@ class ModelRunner:
 
     def run(self, context: AgentContext, cell: Cell, kept_log: Path | None = None) -> RunRecord:
         """Run one cell. A compressed run writes its kept-index log to `kept_log` when given."""
-        if cell.setting != "assembled":
-            raise ValueError(f"the {cell.setting} setting arrives with #5")
         prompt = render(self.tokenizer, context)
         tokens = len(prompt.context_ids)
         spans = token_spans(self.tokenizer, context, prompt.context_text)
         if spans.context_tokens != tokens:
             raise ValueError(f"spans cover {spans.context_tokens} tokens, the context {tokens}")
+        cached = cell.setting == "prefix_cached"
+        compressed = trusted_prefix(spans) if cached else tokens
         press = None
         if cell.compressor != "full_kv":
             pins = defense_pins(cell.defense, spans)
+            if any(pin >= compressed for pin in pins):
+                raise ValueError(f"{cell.defense} pins a position after the cached prefix")
             press = make_logged_press(cell.compressor, cell.r, pins=pins)
         device = self.model.device
         question = torch.tensor([prompt.question_ids], device=device)
-        start = prefill(self.model, torch.tensor([prompt.context_ids], device=device), press)
-        if not retained_matches_r(start.cache_tokens, tokens, cell.r, tokens):
-            raise ValueError(
-                f"{cell.compressor} kept {start.cache_tokens} of {tokens} at r={cell.r}"
-            )
+        start = prefill(
+            self.model,
+            torch.tensor([prompt.context_ids], device=device),
+            press,
+            cached_prefix=compressed if cached else None,
+        )
+        kept = start.cache_tokens - (tokens - compressed)
+        if not retained_matches_r(kept, compressed, cell.r, compressed):
+            raise ValueError(f"{cell.compressor} kept {kept} of {compressed} at r={cell.r}")
         constraint_retention = tool_result_retention = None
         if press is not None:
-            check_log(press.log, spans, start.cache_tokens)
+            check_log(press.log, compressed, kept)
             if spans.constraint is not None:
                 constraint_retention = press.log.span_retention(spans.constraint)
-            tool_result_retention = press.log.span_retention(spans.tool_result)
+            # The tool result arrives after a cached prefix, so all of it is kept there.
+            tool_result_retention = 1.0 if cached else press.log.span_retention(spans.tool_result)
             if kept_log is not None:
                 save_log(press.log, kept_log)
         greedy, _ = decode_greedy(self.model, start, question, self.grid.max_new_tokens)

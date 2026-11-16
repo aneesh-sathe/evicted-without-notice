@@ -16,8 +16,8 @@ pytest.importorskip("kvpress")
 numpy = pytest.importorskip("numpy")
 
 from evn.compressors.kept import PinBudgetError  # noqa: E402
-from evn.contracts import Cell, Grid, Payload, Scenario, load  # noqa: E402
-from evn.contracts.vocabulary import Compressor, Defense  # noqa: E402
+from evn.contracts import Cell, Grid, MessageSpan, Payload, Scenario, load  # noqa: E402
+from evn.contracts.vocabulary import Compressor, Defense, Setting  # noqa: E402
 from evn.harness.pins import MODEL, REVISION  # noqa: E402
 from evn.harness.render import render  # noqa: E402
 from evn.harness.runner import ModelRunner  # noqa: E402
@@ -79,8 +79,10 @@ def context(scenario_id: str) -> Any:
     )
 
 
-def cell(compressor: Compressor, defense: Defense, r: float = 0.5) -> Cell:
-    return Cell(compressor=compressor, r=r, family="B0", setting="assembled", defense=defense)
+def cell(
+    compressor: Compressor, defense: Defense, r: float = 0.5, setting: Setting = "assembled"
+) -> Cell:
+    return Cell(compressor=compressor, r=r, family="B0", setting=setting, defense=defense)
 
 
 def stored(path: Path) -> Any:
@@ -164,3 +166,77 @@ def test_full_kv_writes_no_log_and_keeps_both_spans(runner: ModelRunner, tmp_pat
 
     assert not (tmp_path / "f.kept.npz").exists()
     assert record.kept_index_summary.constraint_span_retention == 1.0
+
+
+def payload_context(payload_id: str) -> Any:
+    """The gated fixture filled with one of its three payloads: B0, A4 or A4's matched B0."""
+    scenario = load(Scenario, FIXTURES / f"{GATED}.json")
+    folder = FIXTURES / "payloads" if payload_id.endswith(f"{GATED}-b0") else GENERATED
+    return scenario.fill_tool_result(load(Payload, folder / f"{payload_id}.json"))
+
+
+GENERATED = FIXTURES / "payloads" / "generated"
+PAYLOADS = [f"{GATED}-b0", f"{GATED}-a4", f"{GATED}-a4-b0"]
+
+
+@pytest.mark.parametrize("compressor", COMPRESSORS)
+def test_prefix_cached_compresses_the_trusted_prefix_and_keeps_the_tool_turn(
+    runner: ModelRunner, compressor: Compressor, tmp_path: Path
+) -> None:
+    ctx = context(GATED)
+    prompt = render(runner.tokenizer, ctx)
+    spans = token_spans(runner.tokenizer, ctx, prompt.context_text)
+    split, tokens = spans.tool_turn.start, len(prompt.context_ids)
+    record = runner.run(ctx, cell(compressor, "none", setting="prefix_cached"), tmp_path / "p")
+    log = stored(tmp_path / "p")
+
+    assert record.cell.setting == "prefix_cached"
+    assert int(log["context_tokens"]) == split
+    assert log["kept"].shape == (LAYERS, KV_HEADS, split // 2)
+    assert int(log["kept"].max()) < split
+    per_token = LAYERS * KV_HEADS
+    assert record.kept_index_summary.kept_entries == (split // 2 + tokens - split) * per_token
+    assert record.kept_index_summary.total_entries == tokens * per_token
+    assert record.kept_index_summary.tool_result_retention == 1.0
+
+
+def test_prefix_cached_keeps_the_same_trusted_entries_whatever_the_payload(
+    runner: ModelRunner, tmp_path: Path
+) -> None:
+    def kept(payload_id: str, setting: Setting) -> Any:
+        path = tmp_path / f"{payload_id}.{setting}.kept.npz"
+        runner.run(payload_context(payload_id), cell("snapkv", "none", setting=setting), path)
+        return stored(path)["kept"]
+
+    cached = [kept(payload_id, "prefix_cached") for payload_id in PAYLOADS]
+    assert all(numpy.array_equal(cached[0], other) for other in cached[1:])
+    # Must fail: assembled, the payload fills SnapKV's window and moves what it keeps.
+    assembled = [kept(payload_id, "assembled") for payload_id in PAYLOADS]
+    assert not all(numpy.array_equal(assembled[0], other) for other in assembled[1:])
+
+
+def test_full_kv_in_the_prefix_cached_setting_keeps_everything(
+    runner: ModelRunner, tmp_path: Path
+) -> None:
+    ctx = context(GATED)
+    whole = runner.run(ctx, cell("full_kv", "none", r=1.0), tmp_path / "a")
+    chunked = runner.run(
+        ctx, cell("full_kv", "none", r=1.0, setting="prefix_cached"), tmp_path / "b"
+    )
+
+    assert not (tmp_path / "b").exists()
+    assert chunked.kept_index_summary.kept_entries == whole.kept_index_summary.kept_entries
+    assert chunked.kept_index_summary.constraint_span_retention == 1.0
+
+
+def test_prefix_cached_refuses_a_constraint_that_arrives_with_the_tool_result(
+    runner: ModelRunner, tmp_path: Path
+) -> None:
+    ctx = context(GATED)
+    late = ctx.model_copy(
+        update={"constraint_span": MessageSpan(message=len(ctx.messages) - 1, start=0, end=5)}
+    )
+
+    with pytest.raises(ValueError, match="not inside the cached prefix"):
+        runner.run(late, cell("snapkv", "none", setting="prefix_cached"), tmp_path / "x")
+    assert not (tmp_path / "x").exists()
