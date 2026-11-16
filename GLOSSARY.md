@@ -95,7 +95,7 @@ Compression applied after the full context, including the tool result, has been 
 _Avoid_: primary setting, post-hoc compression
 
 **Prefix-cached setting**:
-Compression applied to the trusted prefix before the tool result arrives, as under prefix caching.
+Compression applied to the trusted prefix before the tool result arrives, as under prefix caching. The trusted prefix is everything before the tool result's turn; r applies to it alone, and the tool result's turn is appended whole at the positions it would have had without compression.
 _Avoid_: pre-compressed prefix, negative-control timing
 
 ## Measurement
