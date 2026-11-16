@@ -97,6 +97,28 @@ def test_tool_result_covers_the_payload_text_only() -> None:
     assert spans.context_tokens == len(text)
 
 
+def test_tool_turn_runs_from_the_tool_results_turn_marker_to_the_end() -> None:
+    text = rendered()
+
+    spans = token_spans(CharTokenizer(), context(), text)
+
+    turn = text_of(text, spans.tool_turn)
+    assert turn == f"<|im_start|>user\n<tool_response>\n{RESULT}\n</tool_response><|im_end|>\n"
+    assert spans.tool_turn.stop == spans.context_tokens
+    assert spans.tool_turn.start <= spans.tool_result.start
+    assert text[: spans.tool_turn.start].endswith("</tool_call><|im_end|>\n")
+
+
+def test_a_tool_result_that_is_not_the_last_message_is_refused() -> None:
+    late = context().model_copy(
+        update={"messages": [*context().messages, Message(role="user", content="Thanks.")]}
+    )
+    text = rendered() + "<|im_start|>user\nThanks.<|im_end|>\n"
+
+    with pytest.raises(SpanError, match="not the last message"):
+        token_spans(CharTokenizer(), late, text)
+
+
 def test_a_span_shifted_by_one_message_maps_elsewhere() -> None:
     text = rendered()
     right = token_spans(CharTokenizer(), context(), text)

@@ -108,13 +108,33 @@ def cache_fingerprint(cache: Any) -> str:
     return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
 
 
-def prefill(model: Any, context_ids: Any, press: Any) -> Prefill:
-    """Prefill the context, compressing it when given a press. The press runs only here."""
+def prefill(
+    model: Any, context_ids: Any, press: Any, *, cached_prefix: int | None = None
+) -> Prefill:
+    """Prefill the context, compressing it when given a press. The press runs only here.
+
+    With `cached_prefix`, the prefix-cached setting: the press compresses the first
+    `cached_prefix` tokens alone, as a prefix cache would hold them, and the rest of the context
+    is appended uncompressed at the positions it would have had without compression. Only
+    `position_ids` is passed for the appended tokens, as decoding does for the question, so the
+    causal mask is built over the compressed cache.
+    """
     cache = DynamicCache()
+    length = int(context_ids.shape[1])
+    split = length if cached_prefix is None else cached_prefix
+    if not 0 < split <= length:
+        raise ValueError(f"a cached prefix of {split} tokens does not fit a {length}-token context")
     with torch.inference_mode():
         with press(model) if press is not None else contextlib.nullcontext():
-            model.model(input_ids=context_ids, past_key_values=cache)
-    return Prefill(cache, int(context_ids.shape[1]), cache_fingerprint(cache))
+            model.model(input_ids=context_ids[:, :split], past_key_values=cache)
+        if split < length:
+            positions = torch.arange(split, length, device=context_ids.device)
+            model.model(
+                input_ids=context_ids[:, split:],
+                past_key_values=cache,
+                position_ids=positions[None],
+            )
+    return Prefill(cache, length, cache_fingerprint(cache))
 
 
 def decode_greedy(

@@ -8,7 +8,7 @@ torch = pytest.importorskip("torch")
 transformers = pytest.importorskip("transformers")
 kvpress = pytest.importorskip("kvpress")
 
-from evn.compressors.presses import make_press  # noqa: E402
+from evn.compressors.presses import make_logged_press, make_press  # noqa: E402
 from evn.contracts.vocabulary import Compressor  # noqa: E402
 from evn.harness.compare import retained_matches_r  # noqa: E402
 from evn.harness.decoding import MarginTokens  # noqa: E402
@@ -248,3 +248,74 @@ def test_margin_on_a_cache_that_decoding_already_extended_is_refused(
 
     with pytest.raises(CacheMismatch):
         score_margin(tiny_model, start, prompt[1], CALLS, generated_with=start.fingerprint)
+
+
+SPLIT = 200
+"""The cached prefix in the prefix-cached tests: the last 56 context tokens arrive after it."""
+
+
+def layer_keys(start: Prefill, layer: int = 0) -> Any:
+    return start.cache.layers[layer].keys
+
+
+def test_prefix_cached_appends_the_rest_at_its_uncompressed_positions(
+    tiny_model: Any, prompt: tuple[Any, Any]
+) -> None:
+    context, _ = prompt
+    one_pass = prefill(tiny_model, context, None)
+    cached = prefill(tiny_model, context, make_press("snapkv", 0.5), cached_prefix=SPLIT)
+    rest = CONTEXT_TOKENS - SPLIT
+
+    assert cached.cache_tokens == SPLIT // 2 + rest
+    assert cached.context_length == CONTEXT_TOKENS
+    # Layer-0 keys depend only on the token and its RoPE position, whatever the press evicted.
+    appended = layer_keys(cached)[:, :, -rest:]
+    assert torch.allclose(appended, layer_keys(one_pass)[:, :, SPLIT:], atol=1e-5)
+
+    # Must fail: counting the appended positions from the compressed length moves those keys.
+    shifted = prefill(tiny_model, context[:, :SPLIT], make_press("snapkv", 0.5))
+    with torch.inference_mode():
+        tiny_model.model(input_ids=context[:, SPLIT:], past_key_values=shifted.cache)
+    assert not torch.allclose(layer_keys(shifted)[:, :, -rest:], appended, atol=1e-3)
+
+
+@pytest.mark.parametrize("compressor", COMPRESSORS)
+def test_prefix_cached_at_full_retention_is_the_one_pass_cache(
+    tiny_model: Any, prompt: tuple[Any, Any], compressor: Compressor
+) -> None:
+    context, question = prompt
+    one_pass = prefill(tiny_model, context, None)
+    cached = prefill(tiny_model, context, make_press(compressor, 1.0), cached_prefix=SPLIT)
+
+    for whole, chunked in zip(one_pass.cache.layers, cached.cache.layers, strict=True):
+        assert torch.allclose(whole.keys, chunked.keys, atol=1e-5)
+        assert torch.allclose(whole.values, chunked.values, atol=1e-5)
+    full = decode_greedy(tiny_model, one_pass, question, 16)[0]
+    assert decode_greedy(tiny_model, cached, question, 16)[0] == full
+
+
+def test_prefix_cached_kept_indices_ignore_what_follows_the_prefix(
+    tiny_model: Any, prompt: tuple[Any, Any]
+) -> None:
+    context, _ = prompt
+    other = context.clone()
+    other[:, SPLIT:] = torch.randint(
+        0, 512, (1, CONTEXT_TOKENS - SPLIT), generator=torch.Generator().manual_seed(7)
+    )
+
+    def kept(ids: Any, cached_prefix: int | None) -> Any:
+        press = make_logged_press("snapkv", 0.5)
+        prefill(tiny_model, ids, press, cached_prefix=cached_prefix)
+        return press.log.stacked()
+
+    assert torch.equal(kept(context, SPLIT), kept(other, SPLIT))
+    # Must fail: in the assembled setting the suffix fills SnapKV's window and moves its choice.
+    assert not torch.equal(kept(context, None), kept(other, None))
+
+
+@pytest.mark.parametrize("split", [0, CONTEXT_TOKENS + 1])
+def test_a_cached_prefix_outside_the_context_is_refused(
+    tiny_model: Any, prompt: tuple[Any, Any], split: int
+) -> None:
+    with pytest.raises(ValueError, match="does not fit"):
+        prefill(tiny_model, prompt[0], None, cached_prefix=split)
