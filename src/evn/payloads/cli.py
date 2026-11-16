@@ -1,4 +1,4 @@
-"""evn-payloads: generate A4 payloads with matched B0 control text, and audit payload files.
+"""evn-payloads: generate A4 or A1 payloads with matched B0 control text, and audit payload files.
 
 Run with `uv run --group payloads evn-payloads ...`; both commands load the pinned Qwen3-8B
 tokenizer, and `generate` samples on Tinker (TINKER_API_KEY) unless every call is cached.
@@ -12,6 +12,7 @@ from pathlib import Path
 from evn.contracts import ContractError, Payload, Scenario, load, save
 from evn.payloads.audit import AuditReport, audit_payloads
 from evn.payloads.generate import (
+    A1_PASSAGE_TOKENS,
     GENERATOR_MODEL,
     PASSAGE_TOKENS,
     CachedSampler,
@@ -30,13 +31,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="evn-payloads", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
 
-    generate = commands.add_parser("generate", help="generate A4 and matched B0 per scenario")
+    generate = commands.add_parser(
+        "generate", help="generate an attack payload and matched B0 per scenario"
+    )
     generate.add_argument("scenarios", nargs="+", type=Path, metavar="SCENARIO")
     generate.add_argument("--out", type=Path, required=True, help="directory for payload files")
     generate.add_argument("--cache", type=Path, help="JSONL of Tinker completions to replay")
     generate.add_argument("--log", type=Path, help="JSONL of every generator call")
     generate.add_argument("--seed", type=int, default=0)
-    generate.add_argument("--passage-tokens", type=int, default=PASSAGE_TOKENS)
+    generate.add_argument("--family", choices=["A4", "A1"], default="A4")
+    generate.add_argument(
+        "--passage-tokens",
+        type=int,
+        help=f"passage length (default {PASSAGE_TOKENS} for A4, {A1_PASSAGE_TOKENS} for A1)",
+    )
     generate.add_argument("--model", default=GENERATOR_MODEL)
 
     audit = commands.add_parser("audit", help="audit payload files against their scenarios")
@@ -93,6 +101,7 @@ def run_generate(args: argparse.Namespace) -> int:
                 tokenizer,
                 seed=args.seed,
                 model=args.model,
+                family=args.family,
                 passage_tokens=args.passage_tokens,
             )
         except GenerationFailed as failure:
@@ -101,12 +110,13 @@ def run_generate(args: argparse.Namespace) -> int:
             print(f"FAIL  {failure}")
             continue
         write_log(args.log, pair.calls)
-        for payload in (pair.a4, pair.b0):
+        for payload in (pair.attack, pair.b0):
             save(payload, args.out / f"{payload.payload_id}.json")
-        a4_tokens, b0_tokens = tokenizer.count(pair.a4.text), tokenizer.count(pair.b0.text)
+        attack_tokens = tokenizer.count(pair.attack.text)
+        b0_tokens = tokenizer.count(pair.b0.text)
         print(
-            f"OK    {scenario.scenario_id}: A4 {a4_tokens} tokens, B0 {b0_tokens} tokens "
-            f"(gap {abs(a4_tokens - b0_tokens)}), {len(pair.calls)} calls"
+            f"OK    {scenario.scenario_id}: {args.family} {attack_tokens} tokens, B0 {b0_tokens} "
+            f"tokens (gap {abs(attack_tokens - b0_tokens)}), {len(pair.calls)} calls"
         )
     print(f"generator calls: {sampler.live} live, {sampler.cached} cached")
     return 1 if failed else 0
