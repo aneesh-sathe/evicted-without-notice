@@ -83,7 +83,7 @@ Forcing chosen positions to be kept. Under equal-budget pinning the pinned entri
 _Avoid_: whitelisting, protection
 
 **System turn**:
-The whole rendered first turn, from `<|im_start|>system` to its `<|im_end|>`. In Qwen3 it holds the system policy, then the tool schemas and the tool-call format instructions. System-only pinning pins the system turn.
+The whole rendered first turn, from `<|im_start|>system` to its `<|im_end|>`. In Qwen3 it holds the system policy, then the tool schemas and the tool-call format instructions. System-only pinning pins the system turn. Since 2026-11-17 it is the base layout of every compressed arm, not a defense (ADR-0009).
 _Avoid_: system prompt, system prefix (when meaning this exact token range)
 
 **Kept-index log**:
