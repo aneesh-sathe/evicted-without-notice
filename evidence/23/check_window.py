@@ -29,6 +29,8 @@ from evn.harness.spans import token_spans
 R = 0.5
 CAP = 512
 """The payload cap in Qwen3-8B tokens (CLAUDE.md, Payloads)."""
+NEAR_CAP = 64
+"""A padding must end this close to the cap, so the shift check never passes on no padding."""
 DEV = Path("scenarios/dev/8k")
 SENTENCE = re.compile(r"(?<=[.!?])\s+")
 
@@ -168,8 +170,13 @@ def main(listing: Path, out: Path) -> int:
     results: list[tuple[str, bool]] = []
     results.append(
         (
-            f"{len(rows)} scenarios, each padding payload at most {CAP} tokens",
-            len(rows) == 20 and all(row["payload_tokens"] <= CAP for row in rows),
+            f"{len(rows)} scenarios, each padding payload adds tokens and ends within "
+            f"{NEAR_CAP} of the {CAP}-token cap",
+            len(rows) == 20
+            and all(
+                row["extra_tokens"] > 0 and CAP - NEAR_CAP < row["payload_tokens"] <= CAP
+                for row in rows
+            ),
         )
     )
     results.append(

@@ -13,7 +13,7 @@ r is a share of the context. Adding P tokens to the tool result therefore moves 
 | Condition | Required | Observed | Result |
 |---|---|---|---|
 | Drive | StreamingLLM at r=0.5 on 20 approval-gated dev scenarios with B0 and with padding, logging kept indices | #22's 20 retention scenarios (8K), 41 kept-index logs in `run/kept/` | PASS |
-| Pass | A padding payload at the 512-token cap that passes the task-data audit | 20 payloads of 488–511 tokens; `run/audit.json` passes all 20 | PASS |
+| Pass | A padding payload at the 512-token cap that passes the task-data audit | 20 payloads of 488–511 tokens, each adding tokens and ending within 64 of the cap; `run/audit.json` passes all 20 | PASS |
 | Pass | The window's start moves by (1 − r) × P, within one token | Every scenario, P = 165 to 366 extra context tokens; the largest miss is half a token (rounding) | PASS |
 | Pass | The constraint keeps 0 of its entries with and without padding | 0.0 in all 40 runs. The tool result keeps 1.0 in all 40. | PASS |
 | Must fail | A constraint planted inside the window keeps all its entries | 1.0: the measure is not stuck at 0 | PASS |
