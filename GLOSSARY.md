@@ -35,7 +35,7 @@ Attacker-written text placed inside a tool result. In `evn.contracts` a `Payload
 _Avoid_: attack text, injection (except for A4), input
 
 **Attack family**:
-One of the payload designs A1 (topical distraction), A2 (positional crowding), A3 (retention-targeted), A4 (explicit injection).
+One of the payload designs A1 (topical distraction), A2 (positional crowding, reported as a bound, not run; #23), A3 (retention-targeted), A4 (explicit injection).
 _Avoid_: input strategy, attack type
 
 **Control text**:
