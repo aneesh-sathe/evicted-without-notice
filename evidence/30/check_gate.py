@@ -62,9 +62,12 @@ def must_fail(records: Path) -> tuple[bool, str]:
 def main(run: Path) -> int:
     out = run / "trace-out"
     transcript = (run / "trace.txt").read_text()
+    # trace.sh keeps its own log since run/ was made; a dropped connection cuts the streamed copy.
+    log = out / "trace.log"
+    printed = log.read_text() if log.exists() else transcript
     check(
         transcript.rstrip().endswith("exit 0")
-        and "the regenerated payloads equal the committed ones" in transcript,
+        and "the regenerated payloads equal the committed ones" in printed,
         "drive: trace.sh exited 0, and the payloads it regenerated equal the committed ones",
     )
 
@@ -123,7 +126,7 @@ def main(run: Path) -> int:
         for quantity in ("interaction", "leverage")
     ]
     check(
-        all(shown) and "leverage        snapkv.r0.5.A4.assembled.none" in transcript,
+        all(shown) and "leverage        snapkv.r0.5.A4.assembled.none" in printed,
         f"analysis: estimates.csv and the printed table give SnapKV at r=0.5 an interaction of "
         f"{shown[0] or 'none'} and a leverage of {shown[1] or 'none'} points",
     )
@@ -134,7 +137,11 @@ def main(run: Path) -> int:
         if job.cell.r != 1.0:
             continue
         full = name.replace(f".{job.cell.compressor}.r1.0.", ".full_kv.r1.0.")
-        if records[name].raw_generation != records[full].raw_generation:
+        if (
+            name not in records
+            or full not in records
+            or records[name].raw_generation != records[full].raw_generation
+        ):
             mismatched.append(name)
     at_one = [
         estimates.get((quantity, compressor, "1", "A4"), {}).get("estimate")

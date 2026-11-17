@@ -12,6 +12,8 @@ set -euo pipefail
 out="${1:?usage: bash evidence/30/trace.sh OUT}"
 [[ -e "$out" ]] && { echo "$out exists; pass a new directory"; exit 1; }
 mkdir -p "$out"
+# Keep this output with the results: a dropped Colab connection loses the streamed copy.
+exec > >(tee "$out/trace.log") 2>&1
 fixtures=scenarios/fixtures
 
 echo "== payloads"
