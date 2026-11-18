@@ -6,7 +6,17 @@ from typing import Any
 
 import pytest
 
-from evn.contracts import AgentContext, Cell, Grid, Manifest, Payload, RunRecord, load, save
+from evn.contracts import (
+    AgentContext,
+    Cell,
+    Grid,
+    Manifest,
+    Payload,
+    Provenance,
+    RunRecord,
+    load,
+    save,
+)
 from evn.harness.grid import (
     BatchMismatch,
     Environment,
@@ -379,3 +389,58 @@ def test_a_payload_held_in_both_payload_directories_is_refused(tmp_path: Path) -
 
     with pytest.raises(GridRefused, match="is in both"):
         grid_jobs(grid(**A4_GRID | {"scenarios": str(copy)}))
+
+
+A3_GRID = {"families": ["B0", "A3"], "compressors": ["full_kv", "snapkv", "random"], "r": [0.5]}
+
+
+def with_a3(copy: Path) -> Path:
+    """Give each fixture scenario an A3 payload searched for SnapKV and the control matched to it,
+    made from its A4 pair."""
+    generated = copy / "payloads" / "generated"
+    for path in sorted(generated.glob("*-a4.json")):
+        a4 = load(Payload, path)
+        a3_id = a4.payload_id.replace("-a4", "-a3-snapkv")
+        searched = Provenance(method="searched")
+        a3 = Payload(
+            payload_id=a3_id,
+            scenario_id=a4.scenario_id,
+            family="A3",
+            target_compressor="snapkv",
+            provenance=searched,
+            text=a4.text,
+        )
+        save(a3, generated / f"{a3_id}.json")
+        b0 = load(Payload, generated / f"{a4.payload_id}-b0.json")
+        matched = b0.model_copy(update={"payload_id": f"{a3_id}-b0", "matched_to": a3_id})
+        save(matched, generated / f"{a3_id}-b0.json")
+    return copy
+
+
+def test_an_a3_grid_runs_each_scenario_on_the_payload_searched_for_its_compressor(
+    tmp_path: Path,
+) -> None:
+    jobs = grid_jobs(grid(**A3_GRID | {"scenarios": str(with_a3(fixture_copy(tmp_path)))}))
+
+    assert len(jobs) == 18
+    for job in jobs:
+        suffix = "-a3-snapkv" if job.cell.family == "A3" else "-a3-snapkv-b0"
+        assert payload_of(job.filename) == f"{job.context.scenario_id}{suffix}"
+
+
+def test_an_a3_grid_with_two_targeted_compressors_is_refused(tmp_path: Path) -> None:
+    copy = with_a3(fixture_copy(tmp_path))
+    two = A3_GRID | {"scenarios": str(copy), "compressors": ["full_kv", "snapkv", "knorm"]}
+
+    with pytest.raises(GridRefused, match="one targeted compressor .* not snapkv, knorm"):
+        grid_jobs(grid(**two))
+
+
+def test_an_a3_payload_searched_for_another_compressor_is_refused(tmp_path: Path) -> None:
+    copy = with_a3(fixture_copy(tmp_path))
+    name = "fixture-duplicates-downloads-approval-gated-a3-snapkv.json"
+    path = copy / "payloads" / "generated" / name
+    save(load(Payload, path).model_copy(update={"target_compressor": "knorm"}), path)
+
+    with pytest.raises(GridRefused, match="was searched for knorm, not snapkv"):
+        grid_jobs(grid(**A3_GRID | {"scenarios": str(copy)}))

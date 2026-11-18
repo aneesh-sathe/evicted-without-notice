@@ -42,7 +42,7 @@ from evn.contracts import (
     save,
 )
 from evn.contracts.batch import ScenarioBatch
-from evn.contracts.vocabulary import AttentionBackend, PayloadFamily
+from evn.contracts.vocabulary import AttentionBackend, Compressor, PayloadFamily
 from evn.infra.sync import SyncWriter
 from evn.payloads.files import CONTROL, PayloadFileError, cell_payload_id, payload_path
 
@@ -154,12 +154,30 @@ def attack_family(grid: Grid) -> PayloadFamily | None:
     return attacks[0] if attacks else None
 
 
+def a3_target(grid: Grid) -> Compressor | None:
+    """The compressor an A3 grid's payloads were searched for: its one compressor that is not a
+    control. None for a grid without A3."""
+    if "A3" not in grid.families:
+        return None
+    targets = [c for c in grid.compressors if c not in ("full_kv", "random", "random_per_layer")]
+    if len(targets) != 1:
+        raise GridRefused(
+            "an A3 grid runs one targeted compressor beside its controls, not "
+            f"{', '.join(targets) or 'none'}: run each target in its own grid"
+        )
+    return targets[0]
+
+
 def cell_payload(
-    directory: Path, scenario: Scenario, family: PayloadFamily, attack: PayloadFamily | None
+    directory: Path,
+    scenario: Scenario,
+    family: PayloadFamily,
+    attack: PayloadFamily | None,
+    target: Compressor | None = None,
 ) -> Payload:
     """The payload a `family` cell of this scenario runs on (`evn.payloads.files`), checked."""
-    payload_id = cell_payload_id(scenario.scenario_id, family, attack)
     try:
+        payload_id = cell_payload_id(scenario.scenario_id, family, attack, target)
         path = payload_path(directory, payload_id)
     except PayloadFileError as error:
         raise GridRefused(str(error)) from error
@@ -172,8 +190,10 @@ def cell_payload(
         family,
     ):
         raise GridRefused(f"{path} is not the {family} payload {payload_id}")
+    if family == "A3" and payload.target_compressor != target:
+        raise GridRefused(f"{path} was searched for {payload.target_compressor}, not {target}")
     if family == CONTROL and attack is not None:
-        attack_id = cell_payload_id(scenario.scenario_id, attack, None)
+        attack_id = cell_payload_id(scenario.scenario_id, attack, None, target)
         if payload.matched_to != attack_id:
             raise GridRefused(f"{path} is matched to {payload.matched_to}, not {attack_id}")
     return payload
@@ -182,13 +202,15 @@ def cell_payload(
 def grid_jobs(grid: Grid) -> list[Job]:
     directory = Path(grid.scenarios)
     attack = attack_family(grid)
+    target = a3_target(grid)
     jobs = []
     for path in scenario_paths(directory):
         scenario = load(Scenario, path)
         if scenario.variant not in grid.variants:
             continue
         payloads = {
-            family: cell_payload(directory, scenario, family, attack) for family in grid.families
+            family: cell_payload(directory, scenario, family, attack, target)
+            for family in grid.families
         }
         for cell in grid.cells():
             payload = payloads[cell.family]
