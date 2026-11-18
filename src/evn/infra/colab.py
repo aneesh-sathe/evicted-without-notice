@@ -57,6 +57,9 @@ REATTACH_POLL = 30.0
 STARTED_GRACE = 300.0
 """Seconds after a lost connection for the command's log to appear before `run` decides the
 command never started."""
+SENDS = 3
+"""Tries at sending a command whose connection drops before it starts. On 2026-11-17 a grid's
+exec lost its connection before the command started, and the gate script stopped a good A100."""
 NEW_SETTLE = 300.0
 """Seconds `up` watches `colab sessions` after a failed `new` for a runtime it left assigned."""
 SETTLE_POLL = 15.0
@@ -217,11 +220,11 @@ def remote_command(session: str, command: str) -> RemoteCommand:
 
 def reattach(
     session: str, remote: RemoteCommand, until: float, gone: threading.Event | None
-) -> int:
+) -> int | None:
     """After a lost connection, wait for the still-running command's exit file and return its code.
 
     Polls with `download`, which works while `exec` holds the kernel; a fresh `exec` would queue
-    behind the command. Returns 1 if the command's log never appears, so it never started, or if
+    behind the command. Returns None if the command's log never appears, so it never started, 1 if
     `until` passes, and LOST if the runtime disappears.
     """
     print(f"evn-colab: lost the connection to {session}; waiting for the command there", flush=True)
@@ -241,7 +244,7 @@ def reattach(
             now = time.monotonic()
             if not started and now >= started_by:
                 print(f"evn-colab: the command never started on {session}", flush=True)
-                return 1
+                return None
             if (gone is not None and gone.is_set()) or not session_exists(session):
                 print(f"evn-colab: session {session} is gone", flush=True)
                 return LOST
@@ -434,20 +437,28 @@ def run_remote(session: str, command: str, timeout: float, sync: SyncTarget | No
         if loop is not None:
             loop.start()
         gone = loop.gone if loop is not None else None
-        result = colab(
-            "exec",
-            "-s",
-            session,
-            "--timeout",
-            str(timeout),
-            stdin=remote.script,
-            deadline=timeout + 120,
-            cancel=gone,
-        )
-        if result.lost and EXIT_MARKER not in result.output:
+        code: int | None = None
+        for _ in range(SENDS):
+            result = colab(
+                "exec",
+                "-s",
+                session,
+                "--timeout",
+                str(timeout),
+                stdin=remote.script,
+                deadline=timeout + 120,
+                cancel=gone,
+            )
+            if not result.lost or EXIT_MARKER in result.output:
+                code = remote_exit_code(result.output)
+                break
             code = reattach(session, remote, until, gone)
-        else:
-            code = remote_exit_code(result.output)
+            if code is not None:
+                break
+            remote = remote_command(session, command)
+        if code is None:
+            print(f"evn-colab: the command never started in {SENDS} tries", flush=True)
+            code = 1
     if loop is None or sync is None:
         return code
     loop.stop()

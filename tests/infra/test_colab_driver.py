@@ -513,7 +513,17 @@ def test_a_command_that_never_started_fails_after_the_grace(
     started = time.monotonic()
 
     assert run_remote("evn-test", "true", timeout=600) == 1
-    assert time.monotonic() - started < 20
+    assert time.monotonic() - started < 30
+    assert [call.split()[0] for call in calls(fake_colab)].count("exec") == 3
+
+
+def test_a_command_that_never_started_is_sent_again(
+    fake_colab: Path, quick_reattach: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_EXEC", "lost-once")
+
+    assert run_remote("evn-test", "true", timeout=600) == 0
+    assert [call.split()[0] for call in calls(fake_colab)].count("exec") == 2
 
 
 def test_a_runtime_gone_after_a_lost_connection_is_lost(
