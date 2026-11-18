@@ -465,11 +465,19 @@ def run_remote(session: str, command: str, timeout: float, sync: SyncTarget | No
     return code
 
 
+GPU_PROBES = 3
+"""Tries at reading a fresh runtime's GPU. On 2026-11-17 the probe lost its connection on two fresh
+A100s in a row, and `up` stopped both; on a third, 1 of 4 probes lost it and the next answered."""
+
+
 def assigned_gpu(session: str) -> str:
     """The GPU name nvidia-smi reports on the runtime, or "" if it reports none."""
     query = "nvidia-smi --query-gpu=name --format=csv,noheader"
-    script = remote_command(session, query).script
-    result = colab("exec", "-s", session, "--timeout", "300", stdin=script, deadline=420)
+    for _ in range(GPU_PROBES):
+        script = remote_command(session, query).script
+        result = colab("exec", "-s", session, "--timeout", "300", stdin=script, deadline=420)
+        if not result.lost:
+            break
     lines = remote_lines(result.output)
     return lines[0] if remote_exit_code(result.output) == 0 and lines else ""
 
