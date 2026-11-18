@@ -6,8 +6,11 @@
 # runtime (about 5 GB, not fetched: the records carry the retention the pilot reads), fetches the
 # records, stops the runtime, then grades, estimates and checks the gates locally.
 #
-# If the runtime is lost mid-grid, the script stops. Resume from the synced records: push them to a
-# new runtime with `evn-colab -s NEW push "$out/sync" pilot-out` and rerun this grid step there.
+# If the runtime is lost or stopped mid-grid, the script stops with the finished records in
+# "$out/sync". Run it again on the same directory to resume: it moves the earlier step logs to
+# "$out/attempt-<time>", uploads the commit those records came from (the grid refuses any other),
+# pushes them to the new runtime, and the grid skips every finished run. The kept-index logs of
+# runs finished before the stop stay lost with that runtime; the records still carry retention.
 set -uo pipefail
 
 # Keep the Mac awake: on 2026-11-16 a closed lid lost #22's runtime mid-grid. caffeinate stops
@@ -17,7 +20,15 @@ if [[ -z "${EVN_AWAKE:-}" ]] && command -v caffeinate >/dev/null; then
 fi
 
 out="${1:-evidence/31/run}"
-[[ -e "$out" ]] && { echo "$out exists; pass a new directory"; exit 1; }
+resume=""
+if [[ -e "$out/sync/manifest.json" ]]; then
+  resume=$(jq -r .repo_commit "$out/sync/manifest.json")
+  earlier="$out/attempt-$(date -u +%Y%m%dT%H%M%SZ)"
+  mkdir "$earlier" && mv "$out"/*.txt "$earlier"/
+elif [[ -e "$out" ]]; then
+  echo "$out exists; pass a new directory"
+  exit 1
+fi
 mkdir -p "$out"
 session="${EVN_GATE_SESSION:-evn-gate-31}"
 colab=(uv run --frozen --group colab colab)
@@ -39,15 +50,19 @@ step() {
 }
 passed() { [[ "$(tail -n 1 "$out/$1.txt")" == "exit 0" ]]; }
 
-git rev-parse HEAD >"$out/commit.txt"
+echo "${resume:-$(git rev-parse HEAD)}" >"$out/commit.txt"
 step checks bash -c 'uv run --frozen --group gpu pytest -q && uv run --frozen ruff check . &&
   uv run --frozen ruff format --check . && uv run --frozen --group gpu mypy'
 passed checks || exit 1
 
 step usage-before "${colab[@]}" usage
-step colab-up "${evn_colab[@]}" up --gpu A100
+step colab-up "${evn_colab[@]}" up --gpu A100 ${resume:+--commit "$resume"}
 passed colab-up || exit 1
 step remote-lock-check "${evn_colab[@]}" run --timeout 300 -- uv sync --locked --group gpu --dry-run
+if [[ -n "$resume" ]]; then
+  step push "${evn_colab[@]}" push "$out/sync" pilot-out
+  passed push || exit 1
+fi
 step remote-grid "${evn_colab[@]}" run --timeout 36000 --sync pilot-out "$out/sync" \
   --sync-seconds 120 -- uv run --frozen --group gpu evn-grid run --grid "$grid" --out pilot-out --sync
 passed remote-grid || exit 1
