@@ -87,3 +87,16 @@ def test_the_command_refuses_a_changed_input_before_loading_a_model(
     assert code == 2
     assert f"{A4} differs from its registered hash" in capsys.readouterr().err
     assert not Path("out").exists()
+
+
+def test_a_grid_whose_scenarios_hold_no_files_is_not_registered(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    grid = load(Grid, GRID)
+    save(grid.model_copy(update={"scenarios": "scenarios/not-built"}), GRID)
+
+    code = main(["register", "--grid", str(GRID), "--analysis-commit", COMMIT, "--out", "e.json"])
+
+    assert code == 2
+    assert "scenarios/not-built, which holds no files to register" in capsys.readouterr().err
+    assert not Path("e.json").exists()

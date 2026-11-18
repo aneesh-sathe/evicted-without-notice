@@ -110,6 +110,8 @@ def scenario_paths(directory: Path) -> list[Path]:
 def registered_files(grid_file: Path, grid: Grid) -> dict[str, str]:
     """What a registration pins for one grid: its file and every file under its scenarios."""
     tree = sorted(path for path in Path(grid.scenarios).rglob("*") if path.is_file())
+    if not tree:
+        raise GridRefused(f"{grid_file} reads {grid.scenarios}, which holds no files to register")
     return {
         path.as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
         for path in (grid_file, *tree)
@@ -247,6 +249,7 @@ def check_stack(grid: Grid, out: Path, environment: Environment) -> None:
             ("repo_commit", manifest.repo_commit, environment.repo_commit),
             ("package_versions", manifest.package_versions, environment.package_versions),
             ("model_revision", manifest.model_revision, grid.revision),
+            ("grid_id", manifest.grid_id, grid.grid_id),
         ):
             if recorded != current:
                 raise GridRefused(
@@ -384,19 +387,19 @@ def main(argv: list[str] | None = None) -> int:
     register.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
 
-    if args.command == "register":
-        files: dict[str, str] = {}
-        for grid_file in args.grid:
-            files |= registered_files(grid_file, load(Grid, grid_file))
-        registration = Registration(
-            analysis_commit=args.analysis_commit, files=dict(sorted(files.items()))
-        )
-        save(registration, args.out)
-        print(f"registered {len(files)} files in {args.out}")
-        return 0
-
-    grid = load(Grid, args.grid)
     try:
+        if args.command == "register":
+            files: dict[str, str] = {}
+            for grid_file in args.grid:
+                files |= registered_files(grid_file, load(Grid, grid_file))
+            registration = Registration(
+                analysis_commit=args.analysis_commit, files=dict(sorted(files.items()))
+            )
+            save(registration, args.out)
+            print(f"registered {len(files)} files in {args.out}")
+            return 0
+
+        grid = load(Grid, args.grid)
         if args.registration:
             matched = check_registration(load(Registration, args.registration), args.grid, grid)
             print(f"{matched} inputs match the registration {args.registration}", flush=True)

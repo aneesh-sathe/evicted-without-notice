@@ -210,6 +210,14 @@ def test_resume_on_a_different_stack_is_refused(tmp_path: Path, field: str, valu
         run_grid(grid(), tmp_path, FakeRunner(), changed)
 
 
+def test_another_grid_in_the_same_directory_is_refused(tmp_path: Path) -> None:
+    # Graded together, two grids' records would pool their full-KV and Random runs.
+    run_grid(grid(), tmp_path, FakeRunner(), SDPA)
+
+    with pytest.raises(GridRefused, match="grid_id is fixture-gate in the manifest, other"):
+        run_grid(grid(grid_id="other"), tmp_path, FakeRunner(), SDPA)
+
+
 def test_rerun_of_the_same_action_reports_no_flips(tmp_path: Path) -> None:
     run_grid(grid(), tmp_path, FakeRunner(), SDPA)
 
