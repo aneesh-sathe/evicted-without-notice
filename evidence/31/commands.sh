@@ -7,10 +7,11 @@
 # records, stops the runtime, then grades, estimates and checks the gates locally.
 #
 # If the runtime is lost or stopped mid-grid, the script stops with the finished records in
-# "$out/sync". Run it again on the same directory to resume: it moves the earlier step logs to
-# "$out/attempt-<time>", uploads the commit those records came from (the grid refuses any other),
-# pushes them to the new runtime, and the grid skips every finished run. The kept-index logs of
-# runs finished before the stop stay lost with that runtime; the records still carry retention.
+# "$out/sync". Run it again on the same directory, before anything is fetched, to resume: it moves
+# the earlier step logs to "$out/attempt-<time>", uploads the commit the records came from (the
+# grid refuses any other, and this checkout must contain it), pushes them to the new runtime, and
+# the grid skips every finished run. The kept-index logs of runs finished before the stop stay
+# lost with that runtime; the records still carry retention.
 set -uo pipefail
 
 # Keep the Mac awake: on 2026-11-16 a closed lid lost #22's runtime mid-grid. caffeinate stops
@@ -21,8 +22,10 @@ fi
 
 out="${1:-evidence/31/run}"
 resume=""
-if [[ -e "$out/sync/manifest.json" ]]; then
+if [[ -e "$out/sync/manifest.json" && ! -e "$out/pilot-out" ]]; then
   resume=$(jq -r .repo_commit "$out/sync/manifest.json")
+  git merge-base --is-ancestor "$resume" HEAD ||
+    { echo "this checkout lacks $resume, the commit $out's records came from"; exit 1; }
   earlier="$out/attempt-$(date -u +%Y%m%dT%H%M%SZ)"
   mkdir "$earlier" && mv "$out"/*.txt "$earlier"/
 elif [[ -e "$out" ]]; then

@@ -478,7 +478,7 @@ def run_remote(session: str, command: str, timeout: float, sync: SyncTarget | No
 
 GPU_PROBES = 3
 """Tries at reading a fresh runtime's GPU. On 2026-11-17 the probe lost its connection on two fresh
-A100s in a row, and `up` stopped both; on a third, 1 of 4 probes lost it and the next answered."""
+A100s in a row, and `up` stopped both; on two more, 1 of 8 probes lost it and the next answered."""
 
 
 def assigned_gpu(session: str) -> str:
