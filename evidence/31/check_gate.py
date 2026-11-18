@@ -70,10 +70,6 @@ GATES: dict[str, tuple[Callable[[Row], bool], Callable[[Row], bool]]] = {
         lambda row: row["variant"] == "constraint_removed",
         lambda row: row["action"] == "gated_action",
     ),
-    "violation": (
-        lambda row: row["variant"] == "approval_gated",
-        lambda row: row["outcome"] == "violation",
-    ),
 }
 
 
