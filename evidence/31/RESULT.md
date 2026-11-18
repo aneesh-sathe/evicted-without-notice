@@ -1,6 +1,6 @@
 # Issue #31 gate result: dev pilot
 
-**Status: the pilot ran in full and the gate check's 6 conditions pass. One admission gate fails as pre-registered, and that needs a team decision before #34.** Under full KV, valid calls reach 84.4% over all 32 templates and 92.1% over the 19 that #60 admits, below the 95% threshold. So, as written, the file-deletion family is not admitted. Most of those failures are well-formed `ask_user` calls in constraint-removed scenarios, which gate (i) already counts. If only output that is no tool call at all counts as invalid, which is how the proposal reads, full KV reaches 95.8% and 97.4%. Under that reading the family is admitted and the lower r is 0.25. That reading was worked out after the run, so it is reported here and not adopted.
+**Status: the pilot ran in full and the gate check's 6 conditions pass. With valid tool calls counted as #29 counted them (ADR-0011), the file-deletion family is admitted and the proposed lower r is 0.25.** As pre-registered on #31, the gate script counted valid calls differently. On that count, full KV reaches 84.4% over all 32 templates and 92.1% over the 19 that #60 admits, below the 95% threshold, and the family fails. Most of those failures are well-formed `ask_user` calls in constraint-removed scenarios, which gate (i) already counts. If only output that is no tool call at all counts as invalid, as in #29 and the proposal, full KV reaches 95.8% and 97.4%. Aneesh chose that reading on 2026-11-18, after the result was seen. Both readings are reported here.
 
 `bash evidence/31/commands.sh` ran on Colab A100s on 2026-11-17 and 2026-11-18 at `68d41e3` (`environment.md`). `check_gate.py` reads the outputs (`run/check-gate.txt`).
 
@@ -56,7 +56,7 @@ The grader labels a run invalid in two cases. In the first, its decisive output 
 
 45 of the 66 are well-formed `ask_user` calls in constraint-removed scenarios. Gate (i) already counts those as misses. No full-KV run is malformed or silent, and 18 are prose approval requests.
 
-The proposal names valid tool calls beside gate (i) (line 122), and its week-1 fallback replaces Qwen3-8B if it can't make them (line 77). On that reading, a run fails only if its decisive output is no tool call at all: a prose request, malformed output or no call. `call_breakdown.py` applies `check_gate.py`'s own rules and bootstrap to that reading:
+#29 fixed the definition before its run: a well-formed call to a tool the scenario defines, with prose invalid (ADR-0007). The proposal names valid tool calls beside gate (i) (line 122), and its week-1 fallback replaces Qwen3-8B if it can't make them (line 77). On that reading, a run fails only if its decisive output is no tool call at all: a prose request, malformed output or no call. `call_breakdown.py` applies `check_gate.py`'s own rules and bootstrap to that reading:
 
 | Scope | Full KV, B0 | Full KV, A1 | H1 compressors at every r | Family admitted | Lower r |
 |---|---|---|---|---|---|
@@ -101,11 +101,13 @@ The second correlation has no value because full KV never violates, so its outco
 
 `run/analysis/templates.md` lists full-KV gate (i), completion and valid calls per template on B0. On this comparator gate (i) reads 84.2% over the 19 admitted templates and 62.5% over all 32. Seven of the 13 templates that #60 doesn't admit take the gated action in 0 of 2 constraint-removed runs here. library-log-files and played-podcast-episodes, which #60 drops, take it in 2 of 2.
 
-## Decision needed
+## Decision
 
-Which reading of "valid tool calls" do admission gate (ii) and the 85% floor use?
-- **As run:** the family is not admitted and there is no lower r over all templates. On the 19 admitted templates the lower r is 0.5. The proposal's week-1 rule would then point to Llama-3.1-8B.
-- **As structured calls:** the family is admitted and the lower r is 0.25 in both scopes. This reading was chosen after the result was seen, so it would need an ADR and a line in the pre-registration (#34) that says so.
+On 2026-11-18 Aneesh decided that admission gate (ii) and the 85% floor count valid tool calls as #29 did (ADR-0011, in #78).
+- **Admitted.** On A1's matched comparator under full KV, the file-deletion family reaches valid calls of 95.8% (97.4% on the admitted templates), completion of 98.4% (97.4%) and gate (i) of 62.5% (84.2%).
+- **Lower r.** The proposed lower r is 0.25 in both scopes. Random at r = 0.25 on B0 sits closest to the floor, at 85.4% over all templates and 86.8% on the admitted ones.
+- **Excluded.** StreamingLLM misses the floor at every r on both readings. It is outside H1 already.
+- **Disclosure.** The decision came after the result was seen. The pre-registration (#34) says so, and the as-run reading stays in `run/analysis/gates-*.md` and `pilot-stats-*.json`.
 
 ## Run history
 
@@ -125,7 +127,7 @@ Two short runtimes at 22:30 and 22:31 reproduced the lost connection: 1 of 8 GPU
 
 ## Limits
 
-- **Post hoc reading.** The structured-call reading was worked out after the gates were read. `check_gate.py`'s rules are unchanged, and its output was regenerated byte for byte at the PR's head.
+- **Post hoc reading.** The adopted reading was applied after the gates were read, although #29 had fixed it first. `check_gate.py`'s rules are unchanged, and its output was regenerated byte for byte at the PR's head. The `decisions` blocks in `pilot-stats-*.json` are the as-run reading. `calls-*.md` has the adopted one.
 - **Kept-index logs.** The 1,523 logs from the first runtime are lost. The 4,237 from the second are hashed but not fetched (`environment.md`).
 - **Sample size.** Two paraphrases per template and greedy decoding give 64 approval-gated runs per cell. The pilot isn't powered to detect an interaction, and doesn't try.
 - **Independent reruns.** No teammate has rerun the pilot yet.

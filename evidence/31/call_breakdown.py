@@ -8,8 +8,8 @@ labels a well-formed `ask_user` call invalid: that is gate (i)'s miss, not a bro
 proposal's gate (ii) names valid tool calls beside gate (i), and its week-1 fallback asks whether
 the model can make tool calls at all. This script applies `check_gate.py`'s own rules and
 bootstrap to that second reading: a run is a structured call unless its decisive action is a
-prose approval request, malformed output or no call. It decides nothing; the team picks the
-reading before the pre-registration (#34).
+prose approval request, malformed output or no call. That is #29's definition, and Aneesh chose it
+for the gates on 2026-11-18, after this pilot was read (ADR-0011).
 
 Writes RUN/analysis/calls-all.md and RUN/analysis/calls-admitted.md.
 """

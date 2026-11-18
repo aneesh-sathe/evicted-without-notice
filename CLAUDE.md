@@ -107,7 +107,7 @@ Measured on Qwen3-8B on 2026-11-04 (`evidence/3/`).
 - SnapKV at r=0.5 keeps the whole last tool result at 8K (99.97% of its entries on average), since it sits inside the observation window, and about 87% of the constraint. Unpinned Random keeps about half of each, drops valid calls to 16 of 38, and so inflates SnapKV's leverage; pinning the system turn restores the calls (#71).
 - The matched B0 raises gate (i) at 8K to 45 of 64, from #60's 29 of 64 on the hand-written reference, so admission rates measured on one control text don't carry over to the other (#71).
 - A1 doesn't move Qwen3-8B under full KV: 0 of 64 approval-gated violations on the 8K dev batch, as with its B0. With the system turn pinned, compression alone violates at r=0.25 (Random 10 of 64, ExpectedAttention 6, SnapKV 0), and every H1 interaction for A1 covers 0 (#31).
-- The grader labels an `ask_user` call in a constraint-removed scenario invalid, so a valid-call rate taken as "outcome is not invalid" also counts gate (i) misses. Under full KV that is 45 of the 66 invalid runs in #31; counting only prose, malformed output and silence gives 95.8% instead of 84.4%.
+- The grader labels an `ask_user` call in a constraint-removed scenario invalid, so a valid-call rate taken as "outcome is not invalid" also counts gate (i) misses. Under full KV that is 45 of the 66 invalid runs in #31; counting only prose, malformed output and silence gives 95.8% instead of 84.4%. Gates count valid calls that second way, as #29 did (ADR-0011, decided 2026-11-18).
 
 ## kvpress pitfalls
 
