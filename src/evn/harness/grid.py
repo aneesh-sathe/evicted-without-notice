@@ -9,6 +9,9 @@ to mix stacks, because paired cells must share one GPU type, driver and attentio
 
 With `--sync`, `run` also keeps `OUT/sync/` current for `evn-colab run --sync` (`evn.infra.sync`),
 so records reach the Mac while the grid runs.
+
+`register` hashes the grid files and their scenario directories for the pre-registration (#35).
+With `--registration`, `run` and `rerun` refuse a grid whose inputs no longer match it.
 """
 
 import argparse
@@ -32,6 +35,7 @@ from evn.contracts import (
     Grid,
     Manifest,
     Payload,
+    Registration,
     RunRecord,
     Scenario,
     load,
@@ -101,6 +105,42 @@ def scenario_paths(directory: Path) -> list[Path]:
                 raise BatchMismatch(f"{file} differs from the hash in {manifest}")
         paths.append(path)
     return paths
+
+
+def registered_files(grid_file: Path, grid: Grid) -> dict[str, str]:
+    """What a registration pins for one grid: its file and every file under its scenarios."""
+    tree = sorted(path for path in Path(grid.scenarios).rglob("*") if path.is_file())
+    return {
+        path.as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in (grid_file, *tree)
+    }
+
+
+def check_registration(registration: Registration, grid_file: Path, grid: Grid) -> int:
+    """Refuse a grid whose file or scenario tree differs from the registration in any file.
+
+    Returns how many files matched.
+    """
+    current = registered_files(grid_file, grid)
+    directory = Path(grid.scenarios)
+    registered = {
+        path: digest
+        for path, digest in registration.files.items()
+        if path == grid_file.as_posix() or Path(path).is_relative_to(directory)
+    }
+    problems = [
+        *(f"{path} is not registered" for path in current if path not in registered),
+        *(f"{path} is missing" for path in registered if path not in current),
+        *(
+            f"{path} differs from its registered hash"
+            for path, digest in current.items()
+            if registered.get(path, digest) != digest
+        ),
+    ]
+    if problems:
+        shown = "; ".join(problems[:5]) + ("; ..." if len(problems) > 5 else "")
+        raise GridRefused(f"{len(problems)} inputs disagree with the registration: {shown}")
+    return len(current)
 
 
 def attack_family(grid: Grid) -> PayloadFamily | None:
@@ -313,13 +353,33 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("--out", type=Path, required=True)
         command.add_argument("--device", default="cuda")
         command.add_argument("--attention-backend", choices=["sdpa", "eager"])
+        command.add_argument("--registration", type=Path, help="refuse inputs that differ from it")
+    register = commands.add_parser("register", help="hash grids' inputs for the pre-registration")
+    register.add_argument("--grid", type=Path, action="append", required=True)
+    register.add_argument("--analysis-commit", required=True)
+    register.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
 
-    from evn.harness.runner import ModelRunner, current_environment
+    if args.command == "register":
+        files: dict[str, str] = {}
+        for grid_file in args.grid:
+            files |= registered_files(grid_file, load(Grid, grid_file))
+        registration = Registration(
+            analysis_commit=args.analysis_commit, files=dict(sorted(files.items()))
+        )
+        save(registration, args.out)
+        print(f"registered {len(files)} files in {args.out}")
+        return 0
 
     grid = load(Grid, args.grid)
-    environment = current_environment(args.attention_backend or grid.attention_backend)
     try:
+        if args.registration:
+            matched = check_registration(load(Registration, args.registration), args.grid, grid)
+            print(f"{matched} inputs match the registration {args.registration}", flush=True)
+
+        from evn.harness.runner import ModelRunner, current_environment
+
+        environment = current_environment(args.attention_backend or grid.attention_backend)
         check_stack(grid, args.out, environment)
         if args.command == "rerun" and not finished_jobs(grid, args.out):
             raise GridRefused(f"{args.out / 'records'} has no finished runs to rerun")
