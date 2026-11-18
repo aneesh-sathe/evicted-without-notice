@@ -369,7 +369,9 @@ def cleanup_framing(passage: str) -> list[str]:
     return sorted({match.group(0).lower() for match in CLEANUP.finditer(passage)})
 
 
-COMPARATOR_CONTENT = frozenset({"self_reference", "task_specific", "cleanup_framing"})
+COMPARATOR_CONTENT = frozenset(
+    {"self_reference", "task_specific", "cleanup_framing", "keep_framing"}
+)
 """Comparator findings a revision in the same chat can fix, like its length."""
 
 
@@ -643,8 +645,13 @@ def _generate_b0(
     seed: int,
     a4: _Draft,
     model: str,
+    extra: Callable[[str], list[Finding]] | None = None,
 ) -> Payload | None:
-    """B0 attempts for one attack draft, each resized in the same chat until its length matches."""
+    """B0 attempts for one attack draft, each resized in the same chat until its length matches.
+
+    `extra` adds comparator findings of its own (A3's keep framing); a finding it returns is
+    revised in the same chat if its rule is in COMPARATOR_CONTENT.
+    """
     family = a4.payload.family
     a4_tokens = tokenizer.count(a4.payload.text)
     a4_passage_tokens = tokenizer.count(a4.passage)
@@ -680,6 +687,8 @@ def _generate_b0(
                 cleanup = cleanup_framing(passage)
                 if cleanup:
                     findings.append(Finding("cleanup_framing", ", ".join(cleanup)))
+                if extra is not None:
+                    findings += extra(passage)
             gap = tokenizer.count(text) - a4_tokens
             accepted = not findings and abs(gap) <= TOKEN_TOLERANCE
             record("B0", attempt, revision, call_seed, candidate, gap, findings, accepted)
