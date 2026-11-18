@@ -185,6 +185,8 @@ def grid_jobs(grid: Grid) -> list[Job]:
     jobs = []
     for path in scenario_paths(directory):
         scenario = load(Scenario, path)
+        if scenario.variant not in grid.variants:
+            continue
         payloads = {
             family: cell_payload(directory, scenario, family, attack) for family in grid.families
         }

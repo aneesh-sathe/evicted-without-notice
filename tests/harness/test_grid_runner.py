@@ -83,6 +83,15 @@ def test_grid_jobs_cover_every_scenario_and_cell() -> None:
     assert len(grid_jobs(grid())) == 12
 
 
+def test_a_grid_runs_only_the_variants_it_names() -> None:
+    jobs = grid_jobs(grid(variants=["approval_gated"]))
+
+    assert len(jobs) == 4
+    assert {job.context.scenario_id for job in jobs} == {
+        "fixture-duplicates-downloads-approval-gated"
+    }
+
+
 def test_run_writes_one_valid_record_per_job(tmp_path: Path) -> None:
     runner = FakeRunner()
 
