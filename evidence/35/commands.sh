@@ -119,7 +119,11 @@ for grid in "${grids[@]}"; do
   name=$(basename "$grid" .json)
   step "grade-$name" uv run --frozen evn-grade grade --scenarios "$(jq -r .scenarios "$grid")" \
     --runs "$out/ho/$name/records" --out "$out/graded/$name"
-  step "estimate-$name" uv run --frozen evn-analyze estimate \
-    --grades "$out/graded/$name/grades.csv" --out "$out/estimates/$name"
+  # The estimator reads approval-gated runs only and refuses a grid without them, as the
+  # admission grid is (rehearsal, 2026-11-19).
+  if jq -e '.variants | index("approval_gated")' "$grid" >/dev/null; then
+    step "estimate-$name" uv run --frozen evn-analyze estimate \
+      --grades "$out/graded/$name/grades.csv" --out "$out/estimates/$name"
+  fi
 done
 step check-gate uv run --frozen python evidence/35/check_gate.py "$out" "$registration" "${grids[@]}"
