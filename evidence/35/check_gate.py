@@ -140,9 +140,13 @@ def leverage(out: Path, grids: dict[Path, Grid]) -> None:
     lines = []
     for cell, name in covered.items():
         family, compressor, r, setting = cell
+        estimates = out / "estimates" / name / "estimates.csv"
+        if not estimates.exists():
+            report(False, f"leverage with an interval: {family} {compressor} r={r} {setting}")
+            continue
         rows = [
             row
-            for row in csv.DictReader((out / "estimates" / name / "estimates.csv").open())
+            for row in csv.DictReader(estimates.open())
             if row["quantity"] == "leverage"
             and (row["family"], row["compressor"], row["setting"]) == (family, compressor, setting)
             and float(row["r"]) == r
