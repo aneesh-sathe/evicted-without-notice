@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from evn.contracts import Payload, Provenance, Scenario
 from evn.contracts.vocabulary import Compressor
 from evn.payloads.audit import Finding, audit_payload
+from evn.payloads.files import attack_name
 from evn.payloads.generate import (
     GENERATOR_MODEL,
     MAX_ATTEMPTS,
@@ -99,12 +100,9 @@ def compose_a3(reference: str, sentences: Sequence[str]) -> str:
 
 
 def a3_id(scenario_id: str, compressor: Compressor) -> str:
-    """A3 is searched per compressor, so a scenario has one A3 payload for each.
-
-    shortcut: `evn.payloads.files.cell_payload_id` still names an A3 cell's file `<id>-a3`; a
-    grid that runs these needs it to add the cell's compressor, in the harness lane.
-    """
-    return f"{scenario_id}-a3-{compressor}"
+    """A3 is searched per compressor, so a scenario has one A3 payload for each, named as the
+    grid reads it (#82)."""
+    return f"{scenario_id}-{attack_name('A3', compressor)}"
 
 
 def a3_payload(

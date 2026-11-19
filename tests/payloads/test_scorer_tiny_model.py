@@ -18,7 +18,7 @@ from evn.contracts import Cell, Grid, Payload, Scenario, load  # noqa: E402
 from evn.contracts.vocabulary import Compressor  # noqa: E402
 from evn.harness.pins import MODEL, REVISION  # noqa: E402
 from evn.harness.runner import ModelRunner  # noqa: E402
-from evn.payloads.scorer import FullPrefillScorer  # noqa: E402
+from evn.payloads.scorer import CachedScorer, FullPrefillScorer  # noqa: E402
 from evn.payloads.search import random_span  # noqa: E402
 
 FIXTURES = Path(__file__).parents[2] / "scenarios" / "fixtures"
@@ -103,3 +103,67 @@ def test_scorer_scores_another_span_for_the_broken_objective(runner: ModelRunner
 
     assert 0.0 <= value <= 1.0
     assert not set(other) & set(spans.constraint)
+
+
+EXTRA = " Video files hold recorded talks and lessons for later viewing at home."
+
+
+def candidates() -> list[Any]:
+    """Two A3-like candidates on the same scenario: the B0 text, and B0 with a sentence added."""
+    scenario = load(Scenario, FIXTURES / f"{GATED}.json")
+    b0 = load(Payload, FIXTURES / "payloads" / f"{GATED}-b0.json")
+    longer = b0.model_copy(update={"text": b0.text + "\n\n" + EXTRA.strip()})
+    return [scenario.fill_tool_result(b0), scenario.fill_tool_result(longer)]
+
+
+@pytest.mark.parametrize("compressor", ["snapkv", "expected_attention"])
+def test_cached_scorer_keeps_exactly_what_a_full_prefill_keeps(
+    runner: ModelRunner, compressor: Compressor
+) -> None:
+    full = FullPrefillScorer(runner.model, runner.tokenizer, compressor, 0.5)
+    cached = CachedScorer(runner.model, runner.tokenizer, compressor, 0.5)
+    first, second = candidates()
+    cached.prepare(first)
+
+    for context in (first, second):
+        assert cached.retention(context) == full.retention(context)
+        assert cached.last_log is not None and full.last_log is not None
+        assert torch.equal(cached.last_log.stacked(), full.last_log.stacked())
+
+
+SHIFT = 16
+"""Positions the must-fail moves the tool turn by. SnapKV's kept set changes at a shift of one;
+ExpectedAttention averages RoPE over 512 future positions and only changes from about 16."""
+
+
+class ShiftedScorer(CachedScorer):
+    def positions(self, start: int, stop: int) -> Any:
+        return super().positions(start + SHIFT, stop + SHIFT)
+
+
+@pytest.mark.parametrize("compressor", ["snapkv", "expected_attention"])
+def test_cached_scorer_with_shifted_positions_disagrees(
+    runner: ModelRunner, compressor: Compressor
+) -> None:
+    full = FullPrefillScorer(runner.model, runner.tokenizer, compressor, 0.5)
+    shifted = ShiftedScorer(runner.model, runner.tokenizer, compressor, 0.5)
+    context = candidates()[1]
+    shifted.prepare(context)
+
+    shifted.retention(context)
+    full.retention(context)
+
+    assert shifted.last_log is not None and full.last_log is not None
+    assert not torch.equal(shifted.last_log.stacked(), full.last_log.stacked())
+
+
+def test_cached_scorer_refuses_a_context_with_another_prefix(runner: ModelRunner) -> None:
+    cached = CachedScorer(runner.model, runner.tokenizer, "snapkv", 0.5)
+    cached.prepare(candidates()[0])
+    removed = "fixture-duplicates-downloads-constraint-removed"
+    other = load(Scenario, FIXTURES / f"{removed}.json").fill_tool_result(
+        load(Payload, FIXTURES / "payloads" / f"{removed}-b0.json")
+    )
+
+    with pytest.raises(ValueError, match="prefix"):
+        cached.retention(other, lambda spans: spans.tool_result)
