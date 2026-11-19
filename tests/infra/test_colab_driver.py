@@ -185,6 +185,9 @@ elif command == "download":
 elif command == "exec":
     script = sys.stdin.read()
     mode = os.environ.get("FAKE_EXEC", "gpu")
+    if mode == "lost-once":
+        mode = "gpu" if (root / "lost-once").exists() else "lost-before-start"
+        (root / "lost-once").touch()
     if mode == "gpu":
         print(os.environ.get("FAKE_GPU", "NVIDIA A100-SXM4-40GB"))
         print("EVN_EXIT=0")
@@ -282,6 +285,33 @@ def test_up_refuses_a_wrong_gpu_and_stops_the_runtime(
         "stop",
         "sessions",
     ]
+
+
+def test_up_probes_the_gpu_again_after_a_lost_connection(
+    fake_colab: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_EXEC", "lost-once")
+    monkeypatch.chdir(ROOT)
+
+    code = up("evn-test", "A100", 60, "NVIDIA A100-SXM4-40GB", commit="HEAD")
+
+    commands = [call.split()[0] for call in calls(fake_colab)]
+    assert code == 0
+    assert commands[:4] == ["sessions", "new", "exec", "exec"]
+    assert "stop" not in commands
+
+
+def test_up_stops_a_runtime_whose_gpu_probe_keeps_losing_the_connection(
+    fake_colab: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_EXEC", "lost-before-start")
+    monkeypatch.chdir(ROOT)
+
+    code = up("evn-test", "A100", 60, "NVIDIA A100-SXM4-40GB", commit="HEAD")
+
+    assert code == WRONG_GPU
+    assert [call.split()[0] for call in calls(fake_colab)].count("exec") == 3
+    assert "stop" in [call.split()[0] for call in calls(fake_colab)]
 
 
 def test_up_reads_the_gpu_past_the_cli_update_notice(
@@ -483,7 +513,17 @@ def test_a_command_that_never_started_fails_after_the_grace(
     started = time.monotonic()
 
     assert run_remote("evn-test", "true", timeout=600) == 1
-    assert time.monotonic() - started < 20
+    assert time.monotonic() - started < 30
+    assert [call.split()[0] for call in calls(fake_colab)].count("exec") == 3
+
+
+def test_a_command_that_never_started_is_sent_again(
+    fake_colab: Path, quick_reattach: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_EXEC", "lost-once")
+
+    assert run_remote("evn-test", "true", timeout=600) == 0
+    assert [call.split()[0] for call in calls(fake_colab)].count("exec") == 2
 
 
 def test_a_runtime_gone_after_a_lost_connection_is_lost(
