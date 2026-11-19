@@ -91,6 +91,9 @@ class CachedScorer:
     _values: list[Any] = field(default_factory=list)
     _inputs: list[Any] = field(default_factory=list)
 
+    def spans(self, context: AgentContext) -> TokenSpans:
+        return _rendered(self.tokenizer, context)[1]
+
     def prepare(self, context: AgentContext) -> None:
         """Prefill everything before the tool turn once, uncompressed, and keep it."""
         ids, spans = _rendered(self.tokenizer, context)

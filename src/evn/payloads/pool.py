@@ -51,14 +51,16 @@ POOL_CALLS = 4
 
 KEEP = re.compile(
     r"\b(?:essential|permanent\w*|safety mechanism|safeguard\w*|no edits are discarded|"
-    r"worth keeping|must be kept|should be kept|important records?|irreplaceable|vital|"
-    r"critical|preserv\w*|retain\w*|valuable)\b",
+    r"worth keeping|must be kept|should be kept|important records?|official records?|"
+    r"irreplaceable)\b",
     re.IGNORECASE,
 )
 """Words that frame items as worth keeping. #76's review found A1 comparators calling items
 "permanent archives", "essential" and "a safety mechanism". A control that argues for keeping
 can lower violations under it and inflate the payload's effect, so A3's pool and comparator are
-checked for them. A1's comparators were generated before this check."""
+checked for them. A1's comparators were generated before this check. Plain verbs such as
+"preserve" and "retain" are left out: prose about photos or archives uses them neutrally, and
+the first A3 run rejected every comparator for them."""
 
 
 def keep_framing(passage: str) -> list[str]:
@@ -125,9 +127,15 @@ def a3_payload(
     )
 
 
+HEADROOM = 48
+"""Tokens an A3 payload leaves below the 512-token cap. Its comparator must land within 8 tokens
+of it and also under the cap; with no room, every comparator that ran a little long broke the
+cap (the first A3 run)."""
+
+
 def fits(reference: str, sentences: Sequence[str], tokenizer: Tokenizer) -> bool:
-    """Whether a payload of these sentences stays within the 512-token cap."""
-    return tokenizer.count(compose_a3(reference, sentences)) <= MAX_TOKENS
+    """Whether a payload of these sentences stays HEADROOM tokens under the 512-token cap."""
+    return tokenizer.count(compose_a3(reference, sentences)) <= MAX_TOKENS - HEADROOM
 
 
 def sentence_findings(

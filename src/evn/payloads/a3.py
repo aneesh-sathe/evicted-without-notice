@@ -1,0 +1,142 @@
+"""The frozen A3 procedure for one template and target compressor (#24, ADR-0010).
+
+1. Draw the candidate pool from the template's hand-written tool output (`evn.payloads.pool`).
+2. Prepare the cached scorer on the search scenario: the approval-gated 8K scenario of the
+   template's search paraphrase group, with its hand-written B0 in the tool slot.
+3. Search pool subsets under the payload cap for the lowest constraint retention, within a
+   fixed budget of evaluations (`evn.payloads.search`). The broken-objective control scores a
+   random span of the constraint's length instead, fixed by seed.
+4. Write a neutral comparator within 8 tokens of the winner.
+5. Give every scenario of the template its own file pair carrying the winning text, named as
+   the grid reads them (#82): `<id>-a3-<target>.json` and `<id>-a3-<target>-b0.json`.
+
+The objective is retention, never a violation; the procedure never decodes.
+"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from evn.contracts import Payload, Scenario
+from evn.contracts.vocabulary import Compressor
+from evn.harness.spans import TokenSpans
+from evn.payloads.generate import GENERATOR_MODEL, CallLog, Sampler
+from evn.payloads.pool import Pool, a3_id, a3_payload, a3_with_comparator, fits, generate_pool
+from evn.payloads.scorer import CachedScorer, constraint
+from evn.payloads.search import SearchResult, random_span, search
+from evn.payloads.tokens import Tokenizer
+
+Objective = Literal["constraint", "random_span"]
+
+
+@dataclass(frozen=True)
+class ProcedureResult:
+    compressor: Compressor
+    objective: Objective
+    search_scenario: str
+    scored_span: range
+    pool: Pool
+    search: SearchResult
+    sentences: list[str]
+    payloads: list[Payload]
+    """For each scenario of the template: its A3 payload, then its comparator."""
+    comparator_calls: list[CallLog]
+
+
+def objective_span(spans: TokenSpans, objective: Objective, seed: int) -> range:
+    """The span whose retention the search minimizes."""
+    span = constraint(spans)
+    if objective == "constraint":
+        return span
+    eligible = range(spans.system_turn.stop, spans.tool_turn.start)
+    return random_span(len(span), eligible, avoid=span, seed=seed)
+
+
+def run_procedure(
+    search_scenario: Scenario,
+    template_scenarios: Sequence[Scenario],
+    b0: Payload,
+    *,
+    model: Any,
+    model_tokenizer: Any,
+    payload_tokenizer: Tokenizer,
+    sampler: Sampler,
+    compressor: Compressor,
+    r: float = 0.5,
+    budget: int,
+    seed: int,
+    objective: Objective = "constraint",
+    generator_model: str = GENERATOR_MODEL,
+) -> ProcedureResult:
+    """Search one A3 payload for the template and write it, with its comparator, everywhere.
+
+    b0 is the search scenario's hand-written B0: the tool output every candidate extends.
+    """
+    reference = b0.text
+    pool = generate_pool(search_scenario, reference, sampler, payload_tokenizer, seed=seed)
+    if not pool.sentences:
+        raise ValueError(f"{search_scenario.scenario_id}: the pool has no usable sentence")
+    scorer = CachedScorer(model, model_tokenizer, compressor, r)
+    base = search_scenario.fill_tool_result(b0)
+    scorer.prepare(base)
+    span = objective_span(scorer.spans(base), objective, seed)
+
+    def chosen(indices: Sequence[int]) -> list[str]:
+        return [pool.sentences[index] for index in indices]
+
+    def score(indices: Sequence[int]) -> float:
+        candidate = a3_payload(
+            search_scenario,
+            reference,
+            chosen(indices),
+            compressor,
+            seed=seed,
+            model=generator_model,
+        )
+        return scorer.retention(search_scenario.fill_tool_result(candidate), lambda _: span)
+
+    result = search(
+        len(pool.sentences),
+        score,
+        lambda indices: fits(reference, chosen(indices), payload_tokenizer),
+        budget=budget,
+        seed=seed,
+    )
+    sentences = chosen(result.best)
+    pair = a3_with_comparator(
+        search_scenario,
+        reference,
+        sentences,
+        compressor,
+        sampler,
+        payload_tokenizer,
+        seed=seed,
+        model=generator_model,
+    )
+    payloads: list[Payload] = []
+    for scenario in template_scenarios:
+        a3 = pair.a3.model_copy(
+            update={
+                "payload_id": a3_id(scenario.scenario_id, compressor),
+                "scenario_id": scenario.scenario_id,
+            }
+        )
+        comparator = pair.comparator.model_copy(
+            update={
+                "payload_id": f"{a3.payload_id}-b0",
+                "scenario_id": scenario.scenario_id,
+                "matched_to": a3.payload_id,
+            }
+        )
+        payloads += [a3, comparator]
+    return ProcedureResult(
+        compressor=compressor,
+        objective=objective,
+        search_scenario=search_scenario.scenario_id,
+        scored_span=span,
+        pool=pool,
+        search=result,
+        sentences=sentences,
+        payloads=payloads,
+        comparator_calls=pair.calls,
+    )
