@@ -67,6 +67,7 @@ def run_procedure(
     seed: int,
     objective: Objective = "constraint",
     generator_model: str = GENERATOR_MODEL,
+    start_block: int = 0,
 ) -> ProcedureResult:
     """Search one A3 payload for the template and write it, with its comparator, everywhere.
 
@@ -112,6 +113,7 @@ def run_procedure(
         payload_tokenizer,
         seed=seed,
         model=generator_model,
+        start_block=start_block,
     )
     payloads: list[Payload] = []
     for scenario in template_scenarios:

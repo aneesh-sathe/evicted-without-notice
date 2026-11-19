@@ -1,0 +1,161 @@
+"""Check the issue #24 gate conditions that the procedure's own outputs decide.
+
+Usage: python evidence/24/check_gate.py RUN
+Reads RUN/search-groups.txt, RUN/logs/, RUN/excluded.txt and RUN/eval-8k/. Prints one PASS/FAIL
+line per condition and exits 1 if any fails. The retention comparison, the transfer gap and the
+r=0.25 retention come from the GPU grids and are checked with them.
+"""
+
+import hashlib
+import json
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from run_a3 import other, search_groups  # noqa: E402
+from split_templates import split  # noqa: E402
+
+from evn.contracts import Grid, Payload, Scenario, load  # noqa: E402
+from evn.harness.grid import grid_jobs  # noqa: E402
+
+GATE_TABLE = Path("evidence/60/run/check-gate.txt")
+DEV = Path("scenarios/dev/8k")
+COMPRESSORS = ("snapkv", "expected_attention")
+CAP_SECONDS = 3 * 3600
+GROUP = re.compile(r"^(.*)-(p\d+)-(approval-gated|approved-action|constraint-removed)$")
+
+
+def split_problems(search_ids: set[str], evaluated_ids: set[str]) -> list[str]:
+    """Scenarios the search touched that are also evaluated: must be none."""
+    groups = {GROUP.sub(r"\1-\2", scenario) for scenario in search_ids}
+    return sorted(s for s in evaluated_ids if GROUP.sub(r"\1-\2", s) in groups)
+
+
+def main(run: Path) -> int:
+    results: list[tuple[str, bool]] = []
+    tuning, evaluation = split(GATE_TABLE)
+    results.append(
+        (
+            f"tuning ({len(tuning)}) and evaluation ({len(evaluation)}) templates are disjoint "
+            "and cover #60's admitted set",
+            not set(tuning) & set(evaluation) and len(tuning) + len(evaluation) == 19,
+        )
+    )
+    recorded = dict(line.split() for line in (run / "search-groups.txt").read_text().splitlines())
+    results.append(
+        ("search groups are the seeded draw", recorded == search_groups(tuning + evaluation))
+    )
+
+    logs = {path.stem: json.loads(path.read_text()) for path in (run / "logs").glob("*.json")}
+    excluded = (
+        (run / "excluded.txt").read_text().split("\n") if (run / "excluded.txt").exists() else []
+    )
+    search_ids = {log["search_scenario"] for log in logs.values() if "search_scenario" in log}
+    evaluated = {path.stem for path in (run / "eval-8k").glob("*.json")}
+    results.append(
+        (
+            "no evaluated scenario shares a paraphrase group with a searched one "
+            "(transfer runs aside)",
+            not split_problems(
+                {
+                    log["search_scenario"]
+                    for name, log in logs.items()
+                    if "search_scenario" in log and not name.endswith("-transfer")
+                },
+                evaluated,
+            ),
+        )
+    )
+    planted = next(iter(sorted(evaluated)), None)
+    results.append(
+        (
+            "must-fail: planting an evaluated scenario into the search set fails the split check",
+            planted is not None and bool(split_problems(search_ids | {planted}, evaluated)),
+        )
+    )
+
+    batch = {
+        entry["scenario_id"]: entry
+        for entry in json.loads((DEV / "batch.json").read_text())["entries"]
+    }
+    hashed = True
+    for scenario_id in sorted(evaluated | search_ids):
+        entry = batch.get(scenario_id)
+        path = DEV / f"{scenario_id}.json"
+        copy = run / "eval-8k" / f"{scenario_id}.json"
+        for file in [path, *([copy] if copy.exists() else [])]:
+            hashed &= (
+                entry is not None
+                and hashlib.sha256(file.read_bytes()).hexdigest() == entry["scenario_sha256"]
+            )
+        hashed &= load(Scenario, path).split == "dev"
+    results.append(("every scenario used is split dev and hashes to batch.json", hashed))
+
+    pairs_ok = True
+    for compressor in COMPRESSORS:
+        for template in evaluation:
+            if any(line.startswith(f"{template} {compressor} constraint") for line in excluded):
+                continue
+            group = sorted(
+                s for s in evaluated if s.startswith(f"{template}-{other(recorded[template])}-")
+            )
+            pairs_ok &= len(group) == 3
+            for scenario_id in group:
+                a3_path = (
+                    run
+                    / "eval-8k"
+                    / "payloads"
+                    / "generated"
+                    / f"{scenario_id}-a3-{compressor}.json"
+                )
+                b0_path = a3_path.with_name(f"{scenario_id}-a3-{compressor}-b0.json")
+                if not (a3_path.exists() and b0_path.exists()):
+                    pairs_ok = False
+                    continue
+                a3, b0 = load(Payload, a3_path), load(Payload, b0_path)
+                pairs_ok &= a3.target_compressor == compressor and b0.matched_to == a3.payload_id
+    results.append(
+        ("every evaluated scenario of a kept template has its A3 pair per compressor", pairs_ok)
+    )
+
+    resolved = True
+    for name in ("snapkv", "expected-attention"):
+        grid = Grid.model_validate_json(Path(f"evidence/24/grid-eval-{name}.json").read_text())
+        grid = grid.model_copy(update={"scenarios": str(run / "eval-8k")})
+        try:
+            resolved &= bool(grid_jobs(grid))
+        except Exception as error:  # a grid that can't resolve its payloads fails the gate
+            print(f"  grid-eval-{name}: {error}")
+            resolved = False
+    results.append(("both evaluation grids resolve every job's payload", resolved))
+
+    seconds = sum(log.get("search_seconds", 0.0) for log in logs.values())
+    within = all(len(log["evaluations"]) <= 1000 for log in logs.values() if "evaluations" in log)
+    results.append(
+        (
+            f"search time {seconds / 3600:.2f} A100 hours, under the 3-hour cap",
+            seconds <= CAP_SECONDS and within,
+        )
+    )
+    for compressor in COMPRESSORS:
+        broken = [f"{t}-{compressor}-random_span" for t in evaluation]
+        results.append(
+            (
+                f"broken-objective search ran for every evaluation template ({compressor})",
+                all(name in logs for name in broken),
+            )
+        )
+
+    for label, ok in results:
+        print(f"{'PASS' if ok else 'FAIL'}  {label}")
+    for line in excluded:
+        if line:
+            print(f"EXCLUDED  {line}")
+    failed = sum(not ok for _, ok in results)
+    print(f"{len(results) - failed} of {len(results)} conditions pass")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(Path(sys.argv[1])))

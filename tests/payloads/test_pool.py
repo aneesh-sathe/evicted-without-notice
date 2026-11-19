@@ -182,3 +182,26 @@ def test_comparator_retries_fresh_seed_blocks_then_excludes_the_template(
             gated_scenario, report_text, [DETAIL, GENERAL], "snapkv", never, tokenizer, seed=0
         )
     assert max(never.seeds) == COMPARATOR_SEED_BLOCKS * MAX_ATTEMPTS - 1
+
+
+def test_a_rejected_block_is_skipped_on_the_next_run(
+    gated_scenario: Scenario, tokenizer: Tokenizer, report_text: str
+) -> None:
+    passage = f"{DETAIL} {GENERAL}"
+    neutral = ("Recorded talks are video files people watch to learn a topic at their pace. " * 3)[
+        : len(passage)
+    ].rstrip()
+    sampler = KeepingThenNeutral(neutral, fresh=0)
+
+    a3_with_comparator(
+        gated_scenario,
+        report_text,
+        [DETAIL, GENERAL],
+        "snapkv",
+        sampler,
+        tokenizer,
+        seed=0,
+        start_block=1,
+    )
+
+    assert min(sampler.seeds) == MAX_ATTEMPTS

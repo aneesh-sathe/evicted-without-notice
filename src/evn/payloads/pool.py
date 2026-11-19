@@ -265,11 +265,13 @@ def a3_with_comparator(
     *,
     seed: int,
     model: str = GENERATOR_MODEL,
+    start_block: int = 0,
 ) -> A3Pair:
     """The searched A3 payload and a neutral comparator within 8 tokens of it.
 
     The comparator is A1's: general prose about the kind of item, naming no item, written from
-    the passage's length only, with keep framing checked as well.
+    the passage's length only, with keep framing checked as well. start_block skips the blocks
+    whose comparators a reader rejected under rule A, so each rejection costs one block.
     """
     a3 = a3_payload(scenario, reference, sentences, compressor, seed=seed, model=model)
     passage = a3.text.removeprefix(compose(reference, ""))
@@ -300,7 +302,7 @@ def a3_with_comparator(
             )
         )
 
-    for block in range(COMPARATOR_SEED_BLOCKS):
+    for block in range(start_block, COMPARATOR_SEED_BLOCKS):
         comparator = _generate_b0(
             scenario,
             reference,

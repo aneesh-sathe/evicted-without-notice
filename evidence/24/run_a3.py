@@ -12,7 +12,8 @@ into OUT/eval-8k/, beside copies of those scenarios and their hand-written B0. T
 what `grid-eval-<compressor>.json` runs. With --transfer it instead runs the procedure on the
 other group's approval-gated scenario itself, for the transfer gap, writing to
 OUT/transfer-8k/. Every evaluation, the pool and the comparator calls go to OUT/logs/. A
-template whose comparator fails every seed block is left out and listed in OUT/excluded.txt.
+template whose comparator fails every seed block, by the checks or by a reader's rule-A
+rejection in evidence/24/comparator-rejections.txt, is left out and listed in OUT/excluded.txt.
 
 Tinker completions replay from OUT/tinker-cache.jsonl (live only on a miss). --tiny swaps
 Qwen3-8B for a random two-layer model on CPU: the wiring runs, the numbers mean nothing.
@@ -43,6 +44,9 @@ from evn.payloads.tokens import Qwen3Tokenizer  # noqa: E402
 
 DEV = Path("scenarios/dev/8k")
 GATE_TABLE = Path("evidence/60/run/check-gate.txt")
+REJECTIONS = Path("evidence/24/comparator-rejections.txt")
+"""One line per comparator a reader rejected under rule A: TEMPLATE COMPRESSOR REASON. Each line
+moves that template's comparator to the next seed block; a third excludes the template."""
 GROUP_SEED = 2401
 """Seed for each template's search group; drawn once, before any search."""
 
@@ -50,6 +54,13 @@ GROUP_SEED = 2401
 def search_groups(templates: list[str]) -> dict[str, str]:
     rng = random.Random(GROUP_SEED)
     return {template: rng.choice(["p0", "p1"]) for template in sorted(templates)}
+
+
+def rejected_blocks(template: str, compressor: str) -> int:
+    if not REJECTIONS.exists():
+        return 0
+    lines = [line.split() for line in REJECTIONS.read_text().splitlines()]
+    return sum(1 for words in lines if words[:2] == [template, compressor])
 
 
 def other(group: str) -> str:
@@ -167,6 +178,7 @@ def main() -> int:
                 budget=args.budget,
                 seed=args.seed,
                 objective=args.objective,
+                start_block=rejected_blocks(template, args.compressor),
             )
         except GenerationFailed as failure:
             failed = args.out / "logs" / f"{name}-failed.json"
