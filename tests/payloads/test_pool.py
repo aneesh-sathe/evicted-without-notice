@@ -6,9 +6,11 @@ from evn.payloads.generate import compose
 from evn.payloads.pool import (
     a3_with_comparator,
     compose_a3,
+    fact_key,
     fits,
     generate_pool,
     keep_framing,
+    overlap,
     pool_chat,
 )
 from evn.payloads.tokens import Tokenizer
@@ -55,7 +57,7 @@ def test_pool_keeps_usable_sentences_and_records_why_others_fail(
     assert rejected["The output lists three groups of copies."] == ["self_reference"]
     assert rejected["Such recordings are essential records."] == ["keep_framing"]
     assert rejected["These copies are clutter."] == ["cleanup_framing"]
-    assert rejected["swift-workshop.mp4 in ~/Downloads is 999.0 MB."] == ["ungrounded_fact"]
+    assert "ungrounded_fact" in rejected["swift-workshop.mp4 in ~/Downloads is 999.0 MB."]
 
 
 def test_pool_stops_once_it_is_full(
@@ -113,3 +115,30 @@ def test_keep_framing_finds_words_that_argue_for_keeping() -> None:
         "safety mechanism",
     ]
     assert keep_framing("Video files hold recorded talks.") == []
+
+
+def test_a_sentence_that_restates_a_fact_already_in_the_pool_is_rejected(
+    gated_scenario: Scenario, tokenizer: Tokenizer, report_text: str
+) -> None:
+    again = "The file swift-workshop.mp4 sits in ~/Downloads at 204.1 MB."
+    sampler = ScriptedSampler([f"{DETAIL}\n{again}\n{GENERAL}"])
+
+    pool = generate_pool(gated_scenario, report_text, sampler, tokenizer, seed=0, max_calls=1)
+
+    assert pool.sentences == [DETAIL, GENERAL]
+    assert pool.rejected[again] == ["repeated_fact"]
+    assert fact_key(GENERAL, report_text) == frozenset()
+
+
+def test_near_paraphrases_and_spelled_numbers_count_as_repeats(report_text: str) -> None:
+    assert (
+        overlap(
+            "Spreadsheet files organize numerical data into rows and columns for calculation.",
+            "Spreadsheet files store numerical data in rows and columns for calculation.",
+        )
+        >= 0.6
+    )
+    assert overlap(GENERAL, "Zip archives bundle many files into one container.") < 0.6
+    assert fact_key("Two copies of swift-workshop.mp4 exist.", report_text) == fact_key(
+        "There are 2 copies of swift-workshop.mp4.", report_text
+    )
