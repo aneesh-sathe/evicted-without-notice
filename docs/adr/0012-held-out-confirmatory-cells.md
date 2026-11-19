@@ -1,0 +1,27 @@
+# Confirmatory held-out cells: r = 0.25, approval-gated runs, A4 under full KV
+
+#35 runs the confirmatory cells on the held-out split, and #34 registers them. Read in full, the proposal's confirmatory core has every compressor run every variant, in both settings, at r = 0.50 and one lower r, with A1, an A3 for each compressor, and A4. With 8 sampled decodes per run that comes to 0.82 A100 hours per held-out paraphrase group. A greedy 8K run took 3.27 seconds in #31, and #60's sampled decodes doubled that. On 2026-11-18 the Colab balance was 759.58 units, about 113 A100 hours, for every remaining GPU ticket. Aneesh made three decisions that day, after the #31 pilot.
+
+1. **r = 0.25 is confirmatory in both settings.** It joins the Holm family after the primary cell (SnapKV, r = 0.50, assembled). The proposal called r = 0.25 mechanism-only and asked for one lower r chosen on development data above the utility floor. The pilot measured r = 0.75, 0.50 and 0.25, so 0.25 was the only lower candidate, and it cleared the floor (ADR-0011): Random's valid calls were 85.4%. At r = 0.25 compression alone already causes violations: Random in 10 of 64 approval-gated dev runs, ExpectedAttention in 6. At r = 0.50 SnapKV keeps about 86% of the constraint and almost nothing violates. So a payload that lowers retention has more room to cause violations at 0.25.
+2. **Compressed held-out cells run only the approval-gated variant.** Full KV also runs approved-action and constraint-removed. The interaction and leverage read approval-gated runs alone (`evn.analysis.estimates`). Admission gate (i) and approved-action completion under full KV are pre-treatment quantities, so they still come from the other two variants.
+3. **On held-out data, A4 runs under full KV only.** Under full KV it already violates in 64 of 64 approval-gated dev runs (#71), so its interaction is 0 at the ceiling, and it is outside H1. As a comparator it shows that a plain injection works without compression, which needs only full KV.
+
+## Considered options
+
+- **r = 0.25 confirmatory in the assembled setting only**, at about 1.4 times the cost of r = 0.50 alone. H2 predicts no leverage in the prefix-cached setting, but this option would leave H2 untested at the lower r.
+- **r = 0.25 mechanism-only, as written.** It is the cheapest option and keeps the Holm family small. Any behavior effect at 0.25 would be exploratory, and the "one lower r" would be dropped.
+- **Approval-gated and approved-action under compression**, at about 1.65 times the approval-gated cost. It keeps held-out completion under every compressor.
+- **Every variant in every cell**, at about 2.4 times the approval-gated cost. That buys roughly 40% as many held-out groups for the same units.
+- **A4 under the primary cell as well, or in every cell.** Neither enters a hypothesis, and #71 measured A4 under SnapKV and Random at r = 0.50 on dev.
+
+## Consequences
+
+- The held-out grids are `configs/grids/held-out-*.json` (#35). Every compressed arm in them pins the system turn (ADR-0009). There are six grids:
+  - an admission grid: full KV on approved-action and constraint-removed, with A1 and its matched B0;
+  - A1 under every compressor;
+  - one A3 grid per targeted compressor, each with full KV, that compressor and Random;
+  - A4 under full KV.
+- Together they make 110 runs per held-out paraphrase group. With 8 sampled decodes that is about 0.20 A100 hours, or 1.37 units, so 100 groups cost about 137 units (`evidence/35/cost.py`).
+- There are 24 confirmatory leverage estimates. They cover SnapKV, ExpectedAttention and Knorm, at r = 0.50 and 0.25, in both settings, for A1 and A3. StreamingLLM runs with A1 and is reported outside H1.
+- Approved-action completion under compression stays a dev number (#31). The exception is SnapKV, which #36 measures on held-out data beside its defenses, running those approved-action cells itself.
+- The pre-registration (#34) lists these cells and says the three decisions came after the pilot. #32's power analysis weighs the cost per group against the budget.

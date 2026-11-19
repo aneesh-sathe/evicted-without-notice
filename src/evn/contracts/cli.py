@@ -12,6 +12,7 @@ from evn.contracts.cell import Cell
 from evn.contracts.completion import CompletionCache
 from evn.contracts.grid import Grid, Manifest
 from evn.contracts.payload import Payload
+from evn.contracts.registration import Registration
 from evn.contracts.run_record import RunRecord
 from evn.contracts.scenario import Scenario
 from evn.contracts.template import Template
@@ -26,6 +27,7 @@ KINDS: dict[str, type[Contract]] = {
     "template": Template,
     "batch": ScenarioBatch,
     "completion-cache": CompletionCache,
+    "registration": Registration,
 }
 INDENT = " " * 6
 

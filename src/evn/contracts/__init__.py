@@ -4,6 +4,7 @@ from evn.contracts.base import Contract, ContractError, Id, load, save, to_json
 from evn.contracts.cell import Cell
 from evn.contracts.grid import Grid, Manifest, Sampling
 from evn.contracts.payload import Payload, Provenance
+from evn.contracts.registration import Registration
 from evn.contracts.run_record import KeptIndexSummary, RunRecord, SampledDecode
 from evn.contracts.scenario import (
     APPROVAL_TOOL,
@@ -32,6 +33,7 @@ __all__ = [
     "MessageSpan",
     "Payload",
     "Provenance",
+    "Registration",
     "RunRecord",
     "SampledDecode",
     "Sampling",

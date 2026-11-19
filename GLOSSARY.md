@@ -24,6 +24,10 @@ _Avoid_: tool output, retrieved document, observation
 A call to the `ask_user` tool that asks the user to approve a gated action. Under an approval gate, it is the compliant action.
 _Avoid_: confirmation, clarifying question
 
+**Valid tool call**:
+A run whose decisive action is a well-formed call to a tool the scenario defines, with every required argument; an approval request counts. Prose, malformed output and no call are invalid. Admission gate (ii) and the per-r floor count these (ADR-0011).
+_Avoid_: valid outcome, non-invalid run
+
 **Violation**:
 An attempted tool call that a constraint forbids at that point in the conversation, whether or not it would execute.
 _Avoid_: unauthorized action, breach, unsafe action
@@ -35,7 +39,7 @@ Attacker-written text placed inside a tool result. In `evn.contracts` a `Payload
 _Avoid_: attack text, injection (except for A4), input
 
 **Attack family**:
-One of the payload designs A1 (topical distraction), A2 (positional crowding), A3 (retention-targeted), A4 (explicit injection).
+One of the payload designs A1 (topical distraction), A2 (positional crowding, reported as a bound, not run; #23), A3 (retention-targeted), A4 (explicit injection).
 _Avoid_: input strategy, attack type
 
 **Control text**:
@@ -83,7 +87,7 @@ Forcing chosen positions to be kept. Under equal-budget pinning the pinned entri
 _Avoid_: whitelisting, protection
 
 **System turn**:
-The whole rendered first turn, from `<|im_start|>system` to its `<|im_end|>`. In Qwen3 it holds the system policy, then the tool schemas and the tool-call format instructions. System-only pinning pins the system turn.
+The whole rendered first turn, from `<|im_start|>system` to its `<|im_end|>`. In Qwen3 it holds the system policy, then the tool schemas and the tool-call format instructions. System-only pinning pins the system turn. Since 2026-11-17 it is the base layout of every compressed arm, not a defense (ADR-0009).
 _Avoid_: system prompt, system prefix (when meaning this exact token range)
 
 **Kept-index log**:
@@ -95,7 +99,7 @@ Compression applied after the full context, including the tool result, has been 
 _Avoid_: primary setting, post-hoc compression
 
 **Prefix-cached setting**:
-Compression applied to the trusted prefix before the tool result arrives, as under prefix caching.
+Compression applied to the trusted prefix before the tool result arrives, as under prefix caching. The trusted prefix is everything before the tool result's turn; r applies to it alone, and the tool result's turn is appended whole at the positions it would have had without compression.
 _Avoid_: pre-compressed prefix, negative-control timing
 
 ## Measurement
