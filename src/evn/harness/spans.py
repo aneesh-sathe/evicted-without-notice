@@ -37,6 +37,10 @@ class TokenSpans:
     constraint: range | None
     """None when the scenario has no constraint span."""
     tool_result: range
+    tool_turn: range
+    """The final turn, which holds the tool result, from its `<|im_start|>` to the end of the
+    context. In the prefix-cached setting everything before it is the trusted prefix: what a
+    prefix cache already holds when the tool result arrives with its turn's wrapper."""
 
 
 def token_spans(tokenizer: Any, context: AgentContext, context_text: str) -> TokenSpans:
@@ -61,6 +65,14 @@ def token_spans(tokenizer: Any, context: AgentContext, context_text: str) -> Tok
         base = starts[span.message]
         return base + span.start, base + span.end
 
+    result = context.tool_result_span
+    if result.message != len(context.messages) - 1:
+        raise SpanError("the tool result is not the last message, so it does not end the context")
+    result_start, result_end = message_chars(result)
+    turn_start = context_text.rfind(TURN_START, 0, result_start)
+    if turn_start < 0 or TURN_START in context_text[result_end:]:
+        raise SpanError("the tool result is not inside the context's final turn")
+
     constraint = context.constraint_span
     return TokenSpans(
         context_tokens=len(offsets),
@@ -69,7 +81,8 @@ def token_spans(tokenizer: Any, context: AgentContext, context_text: str) -> Tok
         constraint=None
         if constraint is None
         else _tokens_covering(offsets, *message_chars(constraint)),
-        tool_result=_tokens_covering(offsets, *message_chars(context.tool_result_span)),
+        tool_result=_tokens_covering(offsets, result_start, result_end),
+        tool_turn=_tokens_covering(offsets, turn_start, len(context_text)),
     )
 
 
