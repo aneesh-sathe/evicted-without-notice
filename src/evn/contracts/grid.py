@@ -12,6 +12,7 @@ from evn.contracts.vocabulary import (
     Defense,
     PayloadFamily,
     Setting,
+    Variant,
 )
 
 
@@ -38,6 +39,11 @@ class Grid(Contract):
     families: list[PayloadFamily] = Field(min_length=1)
     settings: list[Setting] = Field(min_length=1)
     defenses: list[Defense] = Field(min_length=1)
+    variants: list[Variant] = Field(
+        default=["approval_gated", "approved_action", "constraint_removed"], min_length=1
+    )
+    """The scenario variants it runs. Estimates read approval-gated runs alone, so held-out
+    compressed grids run that variant only (ADR-0012)."""
     model: str
     revision: str
     attention_backend: AttentionBackend

@@ -89,3 +89,10 @@ def test_sampling_out_of_range_is_rejected(field: str, value: float, error: str)
 
     with pytest.raises(ValidationError, match=error):
         Sampling.model_validate(sampling | {field: value})
+
+
+def test_a_grid_runs_every_variant_unless_it_names_some() -> None:
+    assert grid().variants == ["approval_gated", "approved_action", "constraint_removed"]
+    assert grid(variants=["approval_gated"]).variants == ["approval_gated"]
+    with pytest.raises(ValidationError, match="List should have at least 1 item"):
+        grid(variants=[])

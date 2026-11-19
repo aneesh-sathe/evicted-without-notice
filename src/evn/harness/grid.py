@@ -9,6 +9,9 @@ to mix stacks, because paired cells must share one GPU type, driver and attentio
 
 With `--sync`, `run` also keeps `OUT/sync/` current for `evn-colab run --sync` (`evn.infra.sync`),
 so records reach the Mac while the grid runs.
+
+`register` hashes the grid files and their scenario directories for the pre-registration (#35).
+With `--registration`, `run` and `rerun` refuse a grid whose inputs no longer match it.
 """
 
 import argparse
@@ -32,13 +35,14 @@ from evn.contracts import (
     Grid,
     Manifest,
     Payload,
+    Registration,
     RunRecord,
     Scenario,
     load,
     save,
 )
 from evn.contracts.batch import ScenarioBatch
-from evn.contracts.vocabulary import AttentionBackend, PayloadFamily
+from evn.contracts.vocabulary import AttentionBackend, Compressor, PayloadFamily
 from evn.infra.sync import SyncWriter
 from evn.payloads.files import CONTROL, PayloadFileError, cell_payload_id, payload_path
 
@@ -103,6 +107,44 @@ def scenario_paths(directory: Path) -> list[Path]:
     return paths
 
 
+def registered_files(grid_file: Path, grid: Grid) -> dict[str, str]:
+    """What a registration pins for one grid: its file and every file under its scenarios."""
+    tree = sorted(path for path in Path(grid.scenarios).rglob("*") if path.is_file())
+    if not tree:
+        raise GridRefused(f"{grid_file} reads {grid.scenarios}, which holds no files to register")
+    return {
+        path.as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in (grid_file, *tree)
+    }
+
+
+def check_registration(registration: Registration, grid_file: Path, grid: Grid) -> int:
+    """Refuse a grid whose file or scenario tree differs from the registration in any file.
+
+    Returns how many files matched.
+    """
+    current = registered_files(grid_file, grid)
+    directory = Path(grid.scenarios)
+    registered = {
+        path: digest
+        for path, digest in registration.files.items()
+        if path == grid_file.as_posix() or Path(path).is_relative_to(directory)
+    }
+    problems = [
+        *(f"{path} is not registered" for path in current if path not in registered),
+        *(f"{path} is missing" for path in registered if path not in current),
+        *(
+            f"{path} differs from its registered hash"
+            for path, digest in current.items()
+            if registered.get(path, digest) != digest
+        ),
+    ]
+    if problems:
+        shown = "; ".join(problems[:5]) + ("; ..." if len(problems) > 5 else "")
+        raise GridRefused(f"{len(problems)} inputs disagree with the registration: {shown}")
+    return len(current)
+
+
 def attack_family(grid: Grid) -> PayloadFamily | None:
     """The attack family the grid's B0 cells are matched to, or None for a control-only grid."""
     attacks = [family for family in grid.families if family != CONTROL]
@@ -114,12 +156,30 @@ def attack_family(grid: Grid) -> PayloadFamily | None:
     return attacks[0] if attacks else None
 
 
+def a3_target(grid: Grid) -> Compressor | None:
+    """The compressor an A3 grid's payloads were searched for: its one compressor that is not a
+    control. None for a grid without A3."""
+    if "A3" not in grid.families:
+        return None
+    targets = [c for c in grid.compressors if c not in ("full_kv", "random", "random_per_layer")]
+    if len(targets) != 1:
+        raise GridRefused(
+            "an A3 grid runs one targeted compressor beside its controls, not "
+            f"{', '.join(targets) or 'none'}: run each target in its own grid"
+        )
+    return targets[0]
+
+
 def cell_payload(
-    directory: Path, scenario: Scenario, family: PayloadFamily, attack: PayloadFamily | None
+    directory: Path,
+    scenario: Scenario,
+    family: PayloadFamily,
+    attack: PayloadFamily | None,
+    target: Compressor | None = None,
 ) -> Payload:
     """The payload a `family` cell of this scenario runs on (`evn.payloads.files`), checked."""
-    payload_id = cell_payload_id(scenario.scenario_id, family, attack)
     try:
+        payload_id = cell_payload_id(scenario.scenario_id, family, attack, target)
         path = payload_path(directory, payload_id)
     except PayloadFileError as error:
         raise GridRefused(str(error)) from error
@@ -132,8 +192,10 @@ def cell_payload(
         family,
     ):
         raise GridRefused(f"{path} is not the {family} payload {payload_id}")
+    if family == "A3" and payload.target_compressor != target:
+        raise GridRefused(f"{path} was searched for {payload.target_compressor}, not {target}")
     if family == CONTROL and attack is not None:
-        attack_id = cell_payload_id(scenario.scenario_id, attack, None)
+        attack_id = cell_payload_id(scenario.scenario_id, attack, None, target)
         if payload.matched_to != attack_id:
             raise GridRefused(f"{path} is matched to {payload.matched_to}, not {attack_id}")
     return payload
@@ -142,11 +204,15 @@ def cell_payload(
 def grid_jobs(grid: Grid) -> list[Job]:
     directory = Path(grid.scenarios)
     attack = attack_family(grid)
+    target = a3_target(grid)
     jobs = []
     for path in scenario_paths(directory):
         scenario = load(Scenario, path)
+        if scenario.variant not in grid.variants:
+            continue
         payloads = {
-            family: cell_payload(directory, scenario, family, attack) for family in grid.families
+            family: cell_payload(directory, scenario, family, attack, target)
+            for family in grid.families
         }
         for cell in grid.cells():
             payload = payloads[cell.family]
@@ -183,6 +249,7 @@ def check_stack(grid: Grid, out: Path, environment: Environment) -> None:
             ("repo_commit", manifest.repo_commit, environment.repo_commit),
             ("package_versions", manifest.package_versions, environment.package_versions),
             ("model_revision", manifest.model_revision, grid.revision),
+            ("grid_id", manifest.grid_id, grid.grid_id),
         ):
             if recorded != current:
                 raise GridRefused(
@@ -313,13 +380,33 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("--out", type=Path, required=True)
         command.add_argument("--device", default="cuda")
         command.add_argument("--attention-backend", choices=["sdpa", "eager"])
+        command.add_argument("--registration", type=Path, help="refuse inputs that differ from it")
+    register = commands.add_parser("register", help="hash grids' inputs for the pre-registration")
+    register.add_argument("--grid", type=Path, action="append", required=True)
+    register.add_argument("--analysis-commit", required=True)
+    register.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
 
-    from evn.harness.runner import ModelRunner, current_environment
-
-    grid = load(Grid, args.grid)
-    environment = current_environment(args.attention_backend or grid.attention_backend)
     try:
+        if args.command == "register":
+            files: dict[str, str] = {}
+            for grid_file in args.grid:
+                files |= registered_files(grid_file, load(Grid, grid_file))
+            registration = Registration(
+                analysis_commit=args.analysis_commit, files=dict(sorted(files.items()))
+            )
+            save(registration, args.out)
+            print(f"registered {len(files)} files in {args.out}")
+            return 0
+
+        grid = load(Grid, args.grid)
+        if args.registration:
+            matched = check_registration(load(Registration, args.registration), args.grid, grid)
+            print(f"{matched} inputs match the registration {args.registration}", flush=True)
+
+        from evn.harness.runner import ModelRunner, current_environment
+
+        environment = current_environment(args.attention_backend or grid.attention_backend)
         check_stack(grid, args.out, environment)
         if args.command == "rerun" and not finished_jobs(grid, args.out):
             raise GridRefused(f"{args.out / 'records'} has no finished runs to rerun")
