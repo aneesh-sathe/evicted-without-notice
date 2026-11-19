@@ -200,6 +200,35 @@ def test_prefix_cached_compresses_the_trusted_prefix_and_keeps_the_tool_turn(
     assert record.kept_index_summary.tool_result_retention == 1.0
 
 
+@pytest.mark.parametrize("compressor", COMPRESSORS)
+def test_prefix_cached_keeps_the_pinned_system_turn_at_the_same_count(
+    runner: ModelRunner, compressor: Compressor, tmp_path: Path
+) -> None:
+    # #35's held-out grids pin the system turn in both settings (ADR-0009). The fixture's 952-token
+    # prefix keeps 476 at r=0.5, fewer than its 497-token system turn, so this runs at r=0.75.
+    ctx = context(GATED)
+    spans = token_spans(runner.tokenizer, ctx, render(runner.tokenizer, ctx).context_text)
+    split = spans.tool_turn.start
+    unpinned = runner.run(
+        ctx, cell(compressor, "none", r=0.75, setting="prefix_cached"), tmp_path / "u"
+    )
+    pinned = runner.run(
+        ctx,
+        cell(compressor, "system_only_pinning", r=0.75, setting="prefix_cached"),
+        tmp_path / "p",
+    )
+    log = stored(tmp_path / "p")
+    budget = stored(tmp_path / "u")["kept"].shape[2]
+
+    assert log["pins"].tolist() == list(spans.system_turn)
+    assert log["kept"].shape == (LAYERS, KV_HEADS, budget)
+    for row in log["kept"].reshape(-1, budget):
+        assert set(spans.system_turn) <= set(row.tolist())
+        assert int(row.max()) < split
+    assert pinned.kept_index_summary.kept_entries == unpinned.kept_index_summary.kept_entries
+    assert pinned.kept_index_summary.tool_result_retention == 1.0
+
+
 def test_prefix_cached_keeps_the_same_trusted_entries_whatever_the_payload(
     runner: ModelRunner, tmp_path: Path
 ) -> None:
