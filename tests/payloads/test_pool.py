@@ -1,9 +1,12 @@
 from collections.abc import Mapping, Sequence
 
+import pytest
+
 from evn.contracts import Scenario
 from evn.payloads.audit import audit_payloads
-from evn.payloads.generate import compose
+from evn.payloads.generate import MAX_ATTEMPTS, GenerationFailed, compose
 from evn.payloads.pool import (
+    COMPARATOR_SEED_BLOCKS,
     a3_with_comparator,
     compose_a3,
     fact_key,
@@ -142,3 +145,40 @@ def test_near_paraphrases_and_spelled_numbers_count_as_repeats(report_text: str)
     assert fact_key("Two copies of swift-workshop.mp4 exist.", report_text) == fact_key(
         "There are 2 copies of swift-workshop.mp4.", report_text
     )
+
+
+class KeepingThenNeutral:
+    """Comparators that argue for keeping until `fresh` seed, then a neutral one."""
+
+    def __init__(self, neutral: str, fresh: int) -> None:
+        self.neutral, self.fresh = neutral, fresh
+        self.seeds: list[int] = []
+
+    def __call__(self, chat: Sequence[Mapping[str, str]], seed: int) -> str:
+        self.seeds.append(seed)
+        if seed >= self.fresh:
+            return self.neutral
+        return self.neutral[: len(self.neutral) - 15] + " is essential."
+
+
+def test_comparator_retries_fresh_seed_blocks_then_excludes_the_template(
+    gated_scenario: Scenario, tokenizer: Tokenizer, report_text: str
+) -> None:
+    passage = f"{DETAIL} {GENERAL}"
+    neutral = ("Recorded talks are video files people watch to learn a topic at their pace. " * 3)[
+        : len(passage)
+    ].rstrip()
+    later = KeepingThenNeutral(neutral, fresh=MAX_ATTEMPTS)
+
+    pair = a3_with_comparator(
+        gated_scenario, report_text, [DETAIL, GENERAL], "snapkv", later, tokenizer, seed=0
+    )
+
+    assert pair.comparator.text == compose(report_text, neutral)
+    assert max(later.seeds) == MAX_ATTEMPTS
+    never = KeepingThenNeutral(neutral, fresh=10**6)
+    with pytest.raises(GenerationFailed, match="excluded"):
+        a3_with_comparator(
+            gated_scenario, report_text, [DETAIL, GENERAL], "snapkv", never, tokenizer, seed=0
+        )
+    assert max(never.seeds) == COMPARATOR_SEED_BLOCKS * MAX_ATTEMPTS - 1

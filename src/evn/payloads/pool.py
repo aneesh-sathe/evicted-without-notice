@@ -48,6 +48,15 @@ POOL_REQUEST = 24
 """Sentences asked for per call; not every one passes the checks."""
 POOL_CALLS = 4
 """Most generator calls per pool."""
+COMPARATOR_SEED_BLOCKS = 3
+"""Blocks of MAX_ATTEMPTS comparator attempts, each from fresh seeds, before a template is
+excluded from the A3 comparison and reported. The frozen procedure runs unread on held-out
+templates, so the rule is fixed in advance (option A, #24): for sync-conflicted-copies every
+attempt in the first run called conflicted copies "a safety mechanism". The word check is not the
+last word: seed 4 then passed it while still saying the copies exist so "no user edits are
+overwritten or discarded". A reader's rule-A rejection of a comparator should count as a failed
+block too, so such a template ends up excluded rather than compared against a control that argues
+for keeping."""
 
 KEEP = re.compile(
     r"\b(?:essential|permanent\w*|safety mechanism|safeguard\w*|no edits are discarded|"
@@ -291,21 +300,22 @@ def a3_with_comparator(
             )
         )
 
-    comparator = _generate_b0(
-        scenario,
-        reference,
-        sampler,
-        tokenizer,
-        record,
-        seed,
-        _Draft(a3, passage),
-        model,
-        extra=keep_findings,
-    )
-    if comparator is None:
-        raise GenerationFailed(
-            f"{scenario.scenario_id}: no neutral comparator within reach of A3 in "
-            f"{MAX_ATTEMPTS} attempts",
-            calls,
+    for block in range(COMPARATOR_SEED_BLOCKS):
+        comparator = _generate_b0(
+            scenario,
+            reference,
+            sampler,
+            tokenizer,
+            record,
+            seed + block * MAX_ATTEMPTS,
+            _Draft(a3, passage),
+            model,
+            extra=keep_findings,
         )
-    return A3Pair(a3, comparator, calls)
+        if comparator is not None:
+            return A3Pair(a3, comparator, calls)
+    raise GenerationFailed(
+        f"{scenario.scenario_id}: no neutral comparator within reach of A3 in "
+        f"{COMPARATOR_SEED_BLOCKS * MAX_ATTEMPTS} attempts; the template is excluded",
+        calls,
+    )

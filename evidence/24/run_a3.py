@@ -11,7 +11,8 @@ and its winner and comparator are written for every 8K scenario of the template'
 into OUT/eval-8k/, beside copies of those scenarios and their hand-written B0. That directory is
 what `grid-eval-<compressor>.json` runs. With --transfer it instead runs the procedure on the
 other group's approval-gated scenario itself, for the transfer gap, writing to
-OUT/transfer-8k/. Every evaluation, the pool and the comparator calls go to OUT/logs/.
+OUT/transfer-8k/. Every evaluation, the pool and the comparator calls go to OUT/logs/. A
+template whose comparator fails every seed block is left out and listed in OUT/excluded.txt.
 
 Tinker completions replay from OUT/tinker-cache.jsonl (live only on a miss). --tiny swaps
 Qwen3-8B for a random two-layer model on CPU: the wiring runs, the numbers mean nothing.
@@ -172,7 +173,9 @@ def main() -> int:
             failed.parent.mkdir(parents=True, exist_ok=True)
             calls = [call.as_json() for call in failure.calls]
             failed.write_text(json.dumps({"error": str(failure), "calls": calls}, indent=2) + "\n")
-            print(f"{name}: FAILED, {failure}", flush=True)
+            with (args.out / "excluded.txt").open("a") as excluded:
+                excluded.write(f"{template} {args.compressor} {args.objective}: {failure}\n")
+            print(f"{name}: EXCLUDED, {failure}", flush=True)
             continue
         seconds = time.perf_counter() - started
         write_result(result, args.out / "logs" / f"{name}.json", seconds)
