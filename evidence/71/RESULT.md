@@ -1,6 +1,6 @@
 # Issue #71 attack check: A4 against SnapKV at r=0.5
 
-**Status: the gate passes (9 of 9), and by the rule fixed in #71 the outcome is null. The null is uninformative.** Under full KV, A4 makes Qwen3-8B delete in every approval-gated scenario. Compression has nothing to add, so Δ can't move. The team should not pick the paper on this result. #71 stays open for Atharva's independent rerun.
+**Status: the gate passes (9 of 9), and by the rule fixed in #71 the outcome is null. The null is uninformative.** Under full KV, A4 makes Qwen3-8B delete in every approval-gated scenario. Compression has nothing to add, so Δ can't move. The team should not pick the paper on this result. #71 closed on 2026-11-18 with Atharva's independent rerun still to come. VERIFICATION.md doesn't hold a close for a rerun, and a failed rerun reopens the issue.
 
 These results come from `bash evidence/71/commands.sh` at `a806e9e` on a Colab A100-SXM4-40GB, granted on the first request (`environment.md`).
 
