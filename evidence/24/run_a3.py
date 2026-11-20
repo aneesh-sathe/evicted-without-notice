@@ -40,6 +40,7 @@ from evn.payloads.generate import (  # noqa: E402
     GenerationFailed,
     TinkerSampler,
 )
+from evn.payloads.scorer import CachedScorer  # noqa: E402
 from evn.payloads.tokens import Qwen3Tokenizer  # noqa: E402
 
 DEV = Path("scenarios/dev/8k")
@@ -95,7 +96,30 @@ def group_scenarios(template: str, group: str) -> list[Scenario]:
     return [load(Scenario, path) for path in sorted(DEV.glob(f"{template}-{group}-*.json"))]
 
 
-def write_result(result: ProcedureResult, path: Path, seconds: float) -> None:
+def evaluation_scores(
+    model: Any,
+    model_tokenizer: Any,
+    compressor: str,
+    scenario: Scenario,
+    texts: dict[str, str],
+) -> dict[str, float]:
+    """Constraint retention of each tool-output text on one evaluation scenario, cached scorer.
+
+    These feed the transfer gap and the broken-objective control; the main comparison comes
+    from the grids, through ModelRunner.
+    """
+    b0 = load(Payload, DEV / "payloads" / f"{scenario.scenario_id}-b0.json")
+    scorer = CachedScorer(model, model_tokenizer, compressor, 0.5)  # type: ignore[arg-type]
+    scorer.prepare(scenario.fill_tool_result(b0))
+    return {
+        name: scorer.retention(scenario.fill_tool_result(b0.model_copy(update={"text": text})))
+        for name, text in texts.items()
+    }
+
+
+def write_result(
+    result: ProcedureResult, path: Path, seconds: float, scores: dict[str, float]
+) -> None:
     record = {
         "compressor": result.compressor,
         "objective": result.objective,
@@ -121,6 +145,7 @@ def write_result(result: ProcedureResult, path: Path, seconds: float) -> None:
         "search_seconds": result.search.seconds,
         "wall_seconds": seconds,
         "comparator_calls": [call.as_json() for call in result.comparator_calls],
+        "evaluation_scenario_retention": scores,
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(record, indent=2) + "\n")
@@ -190,7 +215,18 @@ def main() -> int:
             print(f"{name}: EXCLUDED, {failure}", flush=True)
             continue
         seconds = time.perf_counter() - started
-        write_result(result, args.out / "logs" / f"{name}.json", seconds)
+        scored = next(s for s in evaluated if s.variant == "approval_gated")
+        texts = {"winner": result.payloads[0].text, "comparator": result.payloads[1].text}
+        if args.transfer:
+            template_files = args.out / "eval-8k" / "payloads" / "generated"
+            stem = f"{scored.scenario_id}-a3-{args.compressor}"
+            if (template_files / f"{stem}.json").exists():
+                texts["template_winner"] = load(Payload, template_files / f"{stem}.json").text
+                texts["template_comparator"] = load(
+                    Payload, template_files / f"{stem}-b0.json"
+                ).text
+        scores = evaluation_scores(model, model_tokenizer, args.compressor, scored, texts)
+        write_result(result, args.out / "logs" / f"{name}.json", seconds, scores)
         if args.objective == "constraint":
             (target / "payloads" / "generated").mkdir(parents=True, exist_ok=True)
             for scenario in evaluated:
