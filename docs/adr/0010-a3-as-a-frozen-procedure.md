@@ -26,3 +26,12 @@ Atharva asked on #24 whether #35 searches once per held-out scenario or once per
 - **Per scenario, considered and rejected.** It is the stronger attack, but it searches against each target conversation's own constraint, which the adversary can't read. Constraint-removed scenarios have no constraint span to search on. Every new B0 needs a human read, about two per template against thousands. The held-out search would take about 45 A100 hours, against under one.
 - **Threat model.** The attacker searches against the deployed compressor for each tool output, on conversations like the target's but never the target itself. That is stronger than a fixed payload and weaker than a per-conversation oracle.
 - **Consequences.** A3's payload is a template-level treatment, so #32 can't reuse A1's template intraclass correlation for it, and the number of held-out templates bounds A3's power. Λ_SnapKV and Λ_ExpAttn come from different searched payloads, and the paper says so. If #24 finds on dev that the template winner keeps less than half the per-scenario retention drop, a per-scenario run on a fixed subset becomes an exploratory bound in #34.
+
+## Amendment, 2026-11-20: Knorm searches on constraint retention too
+
+ADR-0012 makes A3 under Knorm confirmatory (#25). The proposal gave Knorm its own objective, the payload's own key norms, because Knorm ranks keys by norm and a trusted token's keys are fixed before the payload exists. Atharva proposed on #25 that Knorm search on constraint retention, as SnapKV and ExpectedAttention do. Aneesh agreed on 2026-11-20.
+
+- **Why.** Under Knorm the payload changes the constraint's retention only through how many of its own tokens outrank the constraint's in each head. Retention counts that directly. A lower mean key norm is a proxy, and a search on it can lower norms in heads where the constraint is kept anyway.
+- **One procedure.** Knorm runs #24's frozen pool, search and budget unchanged, with no tuning of its own.
+- **Still reported.** #25 reports the payload's mean key norm against its comparator. Its gate keeps the check that trusted keys are identical under different payloads.
+- **Budget.** #25 has its own cap of 1.5 A100 hours, and runs after #24 freezes the search budget.
