@@ -1,45 +1,65 @@
 #!/usr/bin/env bash
-# The A3 procedure (#24) on the dev batch, in stages, run from the repo root on one A100:
-#   bash evidence/24/commands.sh timing    # ~5 min: per-evaluation time for both compressors
-#   bash evidence/24/commands.sh tune      # the 9 tuning templates, both compressors
-#   bash evidence/24/commands.sh evaluate  # frozen procedure on the 10 evaluation templates
-#   bash evidence/24/commands.sh grids     # A3 against its comparator, full KV / target / Random
-#   bash evidence/24/commands.sh analyze   # A3 vs comparator, transfer gap, broken objective
-#   bash evidence/24/commands.sh check     # the gate conditions the outputs decide
+# The A3 procedure (#24) on the dev batch, in stages, run from the repo root. Tinker runs only
+# on the local stages; the GPU stages replay the committed cache and fail on a miss, so the
+# runtime needs no Tinker key.
+#   bash evidence/24/commands.sh pool        # local: every template's pool into the cache
+#   bash evidence/24/commands.sh timing      # GPU, ~5 min: per-evaluation time, both compressors
+#   bash evidence/24/commands.sh tune        # GPU: the 9 tuning templates, both compressors
+#   bash evidence/24/commands.sh evaluate    # GPU: frozen search, broken objective, transfer
+#   bash evidence/24/commands.sh comparator  # local: comparators and file pairs, then the read
+#   bash evidence/24/commands.sh score       # GPU: comparators' retention on evaluation scenarios
+#   bash evidence/24/commands.sh grids       # GPU: A3 against its comparator, full KV/target/Random
+#   bash evidence/24/commands.sh analyze     # local: A3 vs comparator, transfer gap, control
+#   bash evidence/24/commands.sh check       # local: the gate conditions the outputs decide
 # Every stage writes into evidence/24/run/ (the grids read evidence/24/run/eval-8k/). GPU time is
-# capped at 3 A100 hours for the whole issue: `timing` first, and stop and report if the sum of
-# search_seconds in run/logs/ and the grids' time would pass the cap. BUDGET is the frozen
-# number of evaluations per search; `tune` is where it is chosen, and evidence/24/RESULT.md
-# records the choice before `evaluate` runs.
+# capped at 3 A100 hours: `timing` first, and stop and report if the searches and grids would
+# pass the cap. BUDGET is the frozen number of evaluations per search; `tune` is where it is
+# chosen, and evidence/24/RESULT.md records the choice before `evaluate` runs.
 set -uo pipefail
 
-stage="${1:?stage: timing, tune, evaluate, grids, analyze or check}"
+stage="${1:?stage: pool, timing, tune, evaluate, comparator, score, grids, analyze or check}"
 out=evidence/24/run
 BUDGET="${BUDGET:-200}"
-a3=(uv run --frozen --group gpu --group payloads python evidence/24/run_a3.py "$out")
+a3=(uv run --frozen --group gpu --group payloads python evidence/24/run_a3.py)
 mkdir -p "$out"
 
 case "$stage" in
+pool)
+  "${a3[@]}" pool "$out" --templates all 2>&1 | tee "$out/pool.txt"
+  ;;
 timing)
   for compressor in snapkv expected_attention; do
-    "${a3[@]}" --templates tuning --only desktop-screenshots --compressor "$compressor" \
-      --budget 20 2>&1 | tee "$out/timing-$compressor.txt"
+    "${a3[@]}" search "$out" --templates tuning --only desktop-screenshots \
+      --compressor "$compressor" --budget 20 2>&1 | tee "$out/timing-$compressor.txt"
   done
   ;;
 tune)
   for compressor in snapkv expected_attention; do
-    "${a3[@]}" --templates tuning --compressor "$compressor" --budget "$BUDGET" 2>&1 |
-      tee "$out/tune-$compressor.txt"
+    "${a3[@]}" search "$out" --templates tuning --compressor "$compressor" --budget "$BUDGET" \
+      2>&1 | tee "$out/tune-$compressor.txt"
   done
   ;;
 evaluate)
   for compressor in snapkv expected_attention; do
     for objective in constraint random_span; do
-      "${a3[@]}" --templates evaluation --compressor "$compressor" --objective "$objective" \
-        --budget "$BUDGET" 2>&1 | tee "$out/evaluate-$compressor-$objective.txt"
+      "${a3[@]}" search "$out" --templates evaluation --compressor "$compressor" \
+        --objective "$objective" --budget "$BUDGET" 2>&1 |
+        tee "$out/evaluate-$compressor-$objective.txt"
     done
-    "${a3[@]}" --templates evaluation --compressor "$compressor" --transfer \
+    "${a3[@]}" search "$out" --templates evaluation --compressor "$compressor" --transfer \
       --budget "$BUDGET" 2>&1 | tee "$out/transfer-$compressor.txt"
+  done
+  ;;
+comparator)
+  for compressor in snapkv expected_attention; do
+    "${a3[@]}" comparator "$out" --templates evaluation --compressor "$compressor" 2>&1 |
+      tee "$out/comparator-$compressor.txt"
+  done
+  ;;
+score)
+  for compressor in snapkv expected_attention; do
+    "${a3[@]}" score "$out" --templates evaluation --compressor "$compressor" 2>&1 |
+      tee "$out/score-$compressor.txt"
   done
   ;;
 grids)

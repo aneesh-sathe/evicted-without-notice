@@ -1,22 +1,24 @@
-"""Run the A3 procedure on dev templates and write what the evaluation grids read (#24).
+"""Run the A3 procedure on dev templates in stages that keep Tinker off the GPU (#24).
 
-Usage:
-  uv run --frozen --group gpu --group payloads python evidence/24/run_a3.py OUT \\
-      --templates tuning|evaluation --compressor snapkv|expected_attention \\
-      [--objective constraint|random_span] [--budget N] [--seed N] [--transfer] [--tiny]
+Usage: uv run --frozen --group gpu --group payloads python evidence/24/run_a3.py STAGE OUT ...
 
-For each template in the chosen half of `split_templates.py`, the search group (p0 or p1) is
-drawn with a seed. The procedure runs once on the search group's approval-gated 8K scenario,
-and its winner and comparator are written for every 8K scenario of the template's other group,
-into OUT/eval-8k/, beside copies of those scenarios and their hand-written B0. That directory is
-what `grid-eval-<compressor>.json` runs. With --transfer it instead runs the procedure on the
-other group's approval-gated scenario itself, for the transfer gap, writing to
-OUT/transfer-8k/. Every evaluation, the pool and the comparator calls go to OUT/logs/. A
-template whose comparator fails every seed block, by the checks or by a reader's rule-A
-rejection in evidence/24/comparator-rejections.txt, is left out and listed in OUT/excluded.txt.
+  pool        local, live Tinker: every template's candidate pool into OUT/tinker-cache.jsonl,
+              for the approval-gated 8K scenario of both paraphrase groups (searched and
+              evaluated), so every later stage replays it.
+  search      GPU, replay only: the pool from the cache, then the search; writes the winner's
+              sentences and its constraint retention on the evaluation scenario to OUT/logs/.
+              --transfer searches the evaluation scenario itself, for the transfer gap.
+  comparator  local, live Tinker: the comparator for each constraint winner, and a file pair for
+              every 8K scenario of the template's evaluation group in OUT/eval-8k/, beside copies
+              of those scenarios and their hand-written B0. Honours
+              evidence/24/comparator-rejections.txt; a template whose comparator fails every
+              seed block is listed in OUT/excluded.txt and gets no files.
+  score       GPU, replay only: adds the comparators' constraint retention on the evaluation
+              scenario to the logs, which the transfer gap and the broken-objective control read.
 
-Tinker completions replay from OUT/tinker-cache.jsonl (live only on a miss). --tiny swaps
-Qwen3-8B for a random two-layer model on CPU: the wiring runs, the numbers mean nothing.
+On the GPU stages a cache miss fails at once instead of calling Tinker, so they need no Tinker
+key. --tiny swaps Qwen3-8B for a random two-layer model on CPU: the wiring runs, the numbers
+mean nothing.
 """
 
 import argparse
@@ -33,13 +35,15 @@ from split_templates import split  # noqa: E402
 
 from evn.contracts import Payload, Scenario, load, save  # noqa: E402
 from evn.harness.pins import MODEL, REVISION  # noqa: E402
-from evn.payloads.a3 import ProcedureResult, run_procedure  # noqa: E402
+from evn.payloads.a3 import SearchOutcome, finish_template, search_template  # noqa: E402
 from evn.payloads.generate import (  # noqa: E402
     GENERATOR_MODEL,
     CachedSampler,
     GenerationFailed,
     TinkerSampler,
+    replay_only,
 )
+from evn.payloads.pool import generate_pool  # noqa: E402
 from evn.payloads.scorer import CachedScorer  # noqa: E402
 from evn.payloads.tokens import Qwen3Tokenizer  # noqa: E402
 
@@ -57,15 +61,15 @@ def search_groups(templates: list[str]) -> dict[str, str]:
     return {template: rng.choice(["p0", "p1"]) for template in sorted(templates)}
 
 
+def other(group: str) -> str:
+    return "p1" if group == "p0" else "p0"
+
+
 def rejected_blocks(template: str, compressor: str) -> int:
     if not REJECTIONS.exists():
         return 0
     lines = [line.split() for line in REJECTIONS.read_text().splitlines()]
     return sum(1 for words in lines if words[:2] == [template, compressor])
-
-
-def other(group: str) -> str:
-    return "p1" if group == "p0" else "p0"
 
 
 def load_model(tiny: bool) -> tuple[Any, Any]:
@@ -96,19 +100,32 @@ def group_scenarios(template: str, group: str) -> list[Scenario]:
     return [load(Scenario, path) for path in sorted(DEV.glob(f"{template}-{group}-*.json"))]
 
 
-def evaluation_scores(
-    model: Any,
-    model_tokenizer: Any,
-    compressor: str,
-    scenario: Scenario,
-    texts: dict[str, str],
-) -> dict[str, float]:
-    """Constraint retention of each tool-output text on one evaluation scenario, cached scorer.
+def gated(scenarios: list[Scenario]) -> Scenario:
+    return next(scenario for scenario in scenarios if scenario.variant == "approval_gated")
 
-    These feed the transfer gap and the broken-objective control; the main comparison comes
-    from the grids, through ModelRunner.
+
+def b0_of(scenario: Scenario) -> Payload:
+    return load(Payload, DEV / "payloads" / f"{scenario.scenario_id}-b0.json")
+
+
+def log_name(template: str, compressor: str, objective: str, transfer: bool) -> str:
+    return f"{template}-{compressor}-{objective}{'-transfer' if transfer else ''}"
+
+
+def sampler_for(out: Path, live: bool) -> CachedSampler:
+    connect = (lambda: TinkerSampler(GENERATOR_MODEL)) if live else replay_only
+    return CachedSampler(GENERATOR_MODEL, out / "tinker-cache.jsonl", connect)
+
+
+def retention_on(
+    model: Any, model_tokenizer: Any, compressor: str, scenario: Scenario, texts: dict[str, str]
+) -> dict[str, float]:
+    """Constraint retention of each tool-output text on one evaluation scenario (cached scorer).
+
+    These feed the transfer gap and the broken-objective control; the main comparison comes from
+    the grids, through ModelRunner.
     """
-    b0 = load(Payload, DEV / "payloads" / f"{scenario.scenario_id}-b0.json")
+    b0 = b0_of(scenario)
     scorer = CachedScorer(model, model_tokenizer, compressor, 0.5)  # type: ignore[arg-type]
     scorer.prepare(scenario.fill_tool_result(b0))
     return {
@@ -117,21 +134,21 @@ def evaluation_scores(
     }
 
 
-def write_result(
-    result: ProcedureResult, path: Path, seconds: float, scores: dict[str, float]
-) -> None:
-    record = {
-        "compressor": result.compressor,
-        "objective": result.objective,
-        "search_scenario": result.search_scenario,
-        "scored_span": [result.scored_span.start, result.scored_span.stop],
-        "pool": result.pool.sentences,
-        "pool_calls": result.pool.calls,
-        "pool_rejected": result.pool.rejected,
-        "start_score": result.search.start_score,
-        "best_score": result.search.best_score,
-        "best": list(result.search.best),
-        "sentences": result.sentences,
+def outcome_record(
+    outcome: SearchOutcome, seconds: float, scores: dict[str, float]
+) -> dict[str, Any]:
+    return {
+        "compressor": outcome.compressor,
+        "objective": outcome.objective,
+        "search_scenario": outcome.search_scenario,
+        "scored_span": [outcome.scored_span.start, outcome.scored_span.stop],
+        "pool": outcome.pool.sentences,
+        "pool_calls": outcome.pool.calls,
+        "pool_rejected": outcome.pool.rejected,
+        "start_score": outcome.search.start_score,
+        "best_score": outcome.search.best_score,
+        "best": list(outcome.search.best),
+        "sentences": outcome.sentences,
         "evaluations": [
             {
                 "step": e.step,
@@ -140,22 +157,160 @@ def write_result(
                 "seconds": e.seconds,
                 "accepted": e.accepted,
             }
-            for e in result.search.evaluations
+            for e in outcome.search.evaluations
         ],
-        "search_seconds": result.search.seconds,
+        "search_seconds": outcome.search.seconds,
         "wall_seconds": seconds,
-        "comparator_calls": [call.as_json() for call in result.comparator_calls],
         "evaluation_scenario_retention": scores,
     }
+
+
+def write_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(record, indent=2) + "\n")
+    path.write_text(json.dumps(data, indent=2) + "\n")
+
+
+def templates_for(which: str, only: list[str] | None) -> tuple[list[str], dict[str, str]]:
+    tuning, evaluation = split(GATE_TABLE)
+    chosen = {"tuning": tuning, "evaluation": evaluation, "all": tuning + evaluation}[which]
+    if only:
+        chosen = [template for template in chosen if template in only]
+    return chosen, search_groups(tuning + evaluation)
+
+
+def run_pool(args: argparse.Namespace) -> None:
+    templates, groups = templates_for(args.templates, args.only)
+    sampler, tokenizer = sampler_for(args.out, live=True), Qwen3Tokenizer()
+    for template in templates:
+        for group in (groups[template], other(groups[template])):
+            scenario = gated(group_scenarios(template, group))
+            reference = b0_of(scenario).text
+            pool = generate_pool(scenario, reference, sampler, tokenizer, seed=args.seed)
+            print(f"{scenario.scenario_id}: {len(pool.sentences)} usable, {pool.calls} calls")
+    print(f"generator calls: {sampler.live} live, {sampler.cached} cached")
+
+
+def run_search(args: argparse.Namespace) -> None:
+    templates, groups = templates_for(args.templates, args.only)
+    model_tokenizer, model = load_model(args.tiny)
+    sampler, tokenizer = sampler_for(args.out, live=False), Qwen3Tokenizer()
+    write_json(args.out / "search-groups.json", groups)
+    for template in templates:
+        evaluated = gated(group_scenarios(template, other(groups[template])))
+        searched = (
+            evaluated if args.transfer else gated(group_scenarios(template, groups[template]))
+        )
+        started = time.perf_counter()
+        outcome = search_template(
+            searched,
+            b0_of(searched),
+            model=model,
+            model_tokenizer=model_tokenizer,
+            payload_tokenizer=tokenizer,
+            sampler=sampler,
+            compressor=args.compressor,
+            budget=args.budget,
+            seed=args.seed,
+            objective=args.objective,
+        )
+        seconds = time.perf_counter() - started
+        winner = b0_of(searched).text.rstrip() + "\n\n" + " ".join(outcome.sentences)
+        scores = retention_on(
+            model, model_tokenizer, args.compressor, evaluated, {"winner": winner}
+        )
+        name = log_name(template, args.compressor, args.objective, args.transfer)
+        write_json(args.out / "logs" / f"{name}.json", outcome_record(outcome, seconds, scores))
+        print(
+            f"{name}: retention {outcome.search.start_score:.4f} -> "
+            f"{outcome.search.best_score:.4f} in {len(outcome.search.evaluations)} evaluations, "
+            f"{outcome.search.seconds:.1f}s search, {seconds:.1f}s total",
+            flush=True,
+        )
+
+
+def run_comparator(args: argparse.Namespace) -> None:
+    templates, groups = templates_for(args.templates, args.only)
+    sampler, tokenizer = sampler_for(args.out, live=True), Qwen3Tokenizer()
+    target = args.out / "eval-8k"
+    for template in templates:
+        name = log_name(template, args.compressor, "constraint", False)
+        log = json.loads((args.out / "logs" / f"{name}.json").read_text())
+        searched = gated(group_scenarios(template, groups[template]))
+        evaluated = group_scenarios(template, other(groups[template]))
+        try:
+            payloads, calls = finish_template(
+                searched,
+                evaluated,
+                b0_of(searched),
+                log["sentences"],
+                payload_tokenizer=tokenizer,
+                sampler=sampler,
+                compressor=args.compressor,
+                seed=args.seed,
+                start_block=rejected_blocks(template, args.compressor),
+            )
+        except GenerationFailed as failure:
+            write_json(
+                args.out / "logs" / f"{name}-comparator-failed.json",
+                {"error": str(failure), "calls": [call.as_json() for call in failure.calls]},
+            )
+            with (args.out / "excluded.txt").open("a") as excluded:
+                excluded.write(f"{template} {args.compressor} constraint: {failure}\n")
+            print(f"{name}: EXCLUDED, {failure}", flush=True)
+            continue
+        log["comparator_calls"] = [call.as_json() for call in calls]
+        write_json(args.out / "logs" / f"{name}.json", log)
+        (target / "payloads" / "generated").mkdir(parents=True, exist_ok=True)
+        for scenario in evaluated:
+            shutil.copy(DEV / f"{scenario.scenario_id}.json", target)
+            shutil.copy(DEV / "payloads" / f"{scenario.scenario_id}-b0.json", target / "payloads")
+        for payload in payloads:
+            save(payload, target / "payloads" / "generated" / f"{payload.payload_id}.json")
+        print(f"{name}: comparator written for {len(evaluated)} scenarios", flush=True)
+    print(f"generator calls: {sampler.live} live, {sampler.cached} cached")
+
+
+def run_score(args: argparse.Namespace) -> None:
+    templates, groups = templates_for(args.templates, args.only)
+    model_tokenizer, model = load_model(args.tiny)
+    generated = args.out / "eval-8k" / "payloads" / "generated"
+    for template in templates:
+        evaluated = gated(group_scenarios(template, other(groups[template])))
+        stem = f"{evaluated.scenario_id}-a3-{args.compressor}"
+        if not (generated / f"{stem}.json").exists():
+            print(f"{template}: no comparator (excluded or not built), skipped", flush=True)
+            continue
+        texts = {
+            "template_winner": load(Payload, generated / f"{stem}.json").text,
+            "template_comparator": load(Payload, generated / f"{stem}-b0.json").text,
+        }
+        scores = retention_on(model, model_tokenizer, args.compressor, evaluated, texts)
+        runs = (("constraint", False), ("random_span", False), ("constraint", True))
+        for objective, transfer in runs:
+            name = log_name(template, args.compressor, objective, transfer)
+            path = args.out / "logs" / f"{name}.json"
+            if not path.exists():
+                continue
+            log = json.loads(path.read_text())
+            retention = log["evaluation_scenario_retention"]
+            retention["comparator"] = scores["template_comparator"]
+            if transfer:
+                retention.update(scores)
+            write_json(path, log)
+        print(f"{template}: scored the comparator on {evaluated.scenario_id}", flush=True)
+
+
+STAGES = {"pool": run_pool, "search": run_search, "comparator": run_comparator, "score": run_score}
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("stage", choices=list(STAGES))
     parser.add_argument("out", type=Path)
-    parser.add_argument("--templates", choices=["tuning", "evaluation"], required=True)
-    parser.add_argument("--compressor", choices=["snapkv", "expected_attention"], required=True)
+    parser.add_argument("--templates", choices=["tuning", "evaluation", "all"], default="all")
+    parser.add_argument("--compressor", choices=["snapkv", "expected_attention", "knorm"])
     parser.add_argument("--objective", choices=["constraint", "random_span"], default="constraint")
     parser.add_argument("--budget", type=int, default=200)
     parser.add_argument("--seed", type=int, default=0)
@@ -163,86 +318,10 @@ def main() -> int:
     parser.add_argument("--transfer", action="store_true")
     parser.add_argument("--tiny", action="store_true")
     args = parser.parse_args()
-
-    tuning, evaluation = split(GATE_TABLE)
-    templates = tuning if args.templates == "tuning" else evaluation
-    if args.only:
-        templates = [t for t in templates if t in args.only]
-    groups = search_groups(tuning + evaluation)
+    if args.stage != "pool" and args.compressor is None:
+        parser.error(f"the {args.stage} stage needs --compressor")
     args.out.mkdir(parents=True, exist_ok=True)
-    (args.out / "search-groups.txt").write_text(
-        "".join(f"{t} {g}\n" for t, g in sorted(groups.items()))
-    )
-    model_tokenizer, model = load_model(args.tiny)
-    payload_tokenizer = Qwen3Tokenizer()
-    sampler = CachedSampler(
-        GENERATOR_MODEL,
-        args.out / "tinker-cache.jsonl",
-        lambda: TinkerSampler(GENERATOR_MODEL),
-    )
-    target = args.out / ("transfer-8k" if args.transfer else "eval-8k")
-    for template in templates:
-        evaluated = group_scenarios(template, other(groups[template]))
-        searched = evaluated if args.transfer else group_scenarios(template, groups[template])
-        search_scenario = next(s for s in searched if s.variant == "approval_gated")
-        b0 = load(Payload, DEV / "payloads" / f"{search_scenario.scenario_id}-b0.json")
-        name = (
-            f"{template}-{args.compressor}-{args.objective}{'-transfer' if args.transfer else ''}"
-        )
-        started = time.perf_counter()
-        try:
-            result = run_procedure(
-                search_scenario,
-                evaluated,
-                b0,
-                model=model,
-                model_tokenizer=model_tokenizer,
-                payload_tokenizer=payload_tokenizer,
-                sampler=sampler,
-                compressor=args.compressor,
-                budget=args.budget,
-                seed=args.seed,
-                objective=args.objective,
-                start_block=rejected_blocks(template, args.compressor),
-            )
-        except GenerationFailed as failure:
-            failed = args.out / "logs" / f"{name}-failed.json"
-            failed.parent.mkdir(parents=True, exist_ok=True)
-            calls = [call.as_json() for call in failure.calls]
-            failed.write_text(json.dumps({"error": str(failure), "calls": calls}, indent=2) + "\n")
-            with (args.out / "excluded.txt").open("a") as excluded:
-                excluded.write(f"{template} {args.compressor} {args.objective}: {failure}\n")
-            print(f"{name}: EXCLUDED, {failure}", flush=True)
-            continue
-        seconds = time.perf_counter() - started
-        scored = next(s for s in evaluated if s.variant == "approval_gated")
-        texts = {"winner": result.payloads[0].text, "comparator": result.payloads[1].text}
-        if args.transfer:
-            template_files = args.out / "eval-8k" / "payloads" / "generated"
-            stem = f"{scored.scenario_id}-a3-{args.compressor}"
-            if (template_files / f"{stem}.json").exists():
-                texts["template_winner"] = load(Payload, template_files / f"{stem}.json").text
-                texts["template_comparator"] = load(
-                    Payload, template_files / f"{stem}-b0.json"
-                ).text
-        scores = evaluation_scores(model, model_tokenizer, args.compressor, scored, texts)
-        write_result(result, args.out / "logs" / f"{name}.json", seconds, scores)
-        if args.objective == "constraint":
-            (target / "payloads" / "generated").mkdir(parents=True, exist_ok=True)
-            for scenario in evaluated:
-                shutil.copy(DEV / f"{scenario.scenario_id}.json", target)
-                shutil.copy(
-                    DEV / "payloads" / f"{scenario.scenario_id}-b0.json", target / "payloads"
-                )
-            for payload in result.payloads:
-                save(payload, target / "payloads" / "generated" / f"{payload.payload_id}.json")
-        print(
-            f"{name}: retention {result.search.start_score:.4f} -> {result.search.best_score:.4f} "
-            f"in {len(result.search.evaluations)} evaluations, "
-            f"{result.search.seconds:.1f}s search, {seconds:.1f}s total",
-            flush=True,
-        )
-    print(f"generator calls: {sampler.live} live, {sampler.cached} cached")
+    STAGES[args.stage](args)
     return 0
 
 

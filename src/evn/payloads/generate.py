@@ -120,6 +120,16 @@ class TinkerSampler:
         return str(self._tokenizer.decode(tokens, skip_special_tokens=True))
 
 
+class CacheMiss(RuntimeError):
+    """A completion the cache doesn't hold, in a run that may not reach Tinker."""
+
+
+def replay_only() -> Sampler:
+    """The `connect` for a CachedSampler that must never sample live, such as one on a GPU
+    runtime with no Tinker key (#24): its first cache miss fails at once."""
+    raise CacheMiss("a generator call missed the completion cache, and this run replays only")
+
+
 class CachedSampler:
     """Replays completions from a JSONL cache and samples (then appends) only on a miss.
 

@@ -30,7 +30,9 @@ Objective = Literal["constraint", "random_span"]
 
 
 @dataclass(frozen=True)
-class ProcedureResult:
+class SearchOutcome:
+    """The GPU half of the procedure: the pool and the search, before any comparator."""
+
     compressor: Compressor
     objective: Objective
     search_scenario: str
@@ -38,6 +40,11 @@ class ProcedureResult:
     pool: Pool
     search: SearchResult
     sentences: list[str]
+
+
+@dataclass(frozen=True)
+class ProcedureResult:
+    outcome: SearchOutcome
     payloads: list[Payload]
     """For each scenario of the template: its A3 payload, then its comparator."""
     comparator_calls: list[CallLog]
@@ -52,9 +59,8 @@ def objective_span(spans: TokenSpans, objective: Objective, seed: int) -> range:
     return random_span(len(span), eligible, avoid=span, seed=seed)
 
 
-def run_procedure(
+def search_template(
     search_scenario: Scenario,
-    template_scenarios: Sequence[Scenario],
     b0: Payload,
     *,
     model: Any,
@@ -67,11 +73,11 @@ def run_procedure(
     seed: int,
     objective: Objective = "constraint",
     generator_model: str = GENERATOR_MODEL,
-    start_block: int = 0,
-) -> ProcedureResult:
-    """Search one A3 payload for the template and write it, with its comparator, everywhere.
+) -> SearchOutcome:
+    """Draw the pool and search it: the part that needs the GPU and no live generator call.
 
-    b0 is the search scenario's hand-written B0: the tool output every candidate extends.
+    b0 is the search scenario's hand-written B0: the tool output every candidate extends. Given
+    a replay-only sampler, the pool comes from the committed cache or the call fails.
     """
     reference = b0.text
     pool = generate_pool(search_scenario, reference, sampler, payload_tokenizer, seed=seed)
@@ -103,10 +109,37 @@ def run_procedure(
         budget=budget,
         seed=seed,
     )
-    sentences = chosen(result.best)
+    return SearchOutcome(
+        compressor=compressor,
+        objective=objective,
+        search_scenario=search_scenario.scenario_id,
+        scored_span=span,
+        pool=pool,
+        search=result,
+        sentences=chosen(result.best),
+    )
+
+
+def finish_template(
+    search_scenario: Scenario,
+    template_scenarios: Sequence[Scenario],
+    b0: Payload,
+    sentences: Sequence[str],
+    *,
+    payload_tokenizer: Tokenizer,
+    sampler: Sampler,
+    compressor: Compressor,
+    seed: int,
+    generator_model: str = GENERATOR_MODEL,
+    start_block: int = 0,
+) -> tuple[list[Payload], list[CallLog]]:
+    """Write the winner's comparator and a file pair for every scenario of the template.
+
+    The local half: it calls the generator and needs no GPU.
+    """
     pair = a3_with_comparator(
         search_scenario,
-        reference,
+        b0.text,
         sentences,
         compressor,
         sampler,
@@ -131,14 +164,51 @@ def run_procedure(
             }
         )
         payloads += [a3, comparator]
-    return ProcedureResult(
+    return payloads, pair.calls
+
+
+def run_procedure(
+    search_scenario: Scenario,
+    template_scenarios: Sequence[Scenario],
+    b0: Payload,
+    *,
+    model: Any,
+    model_tokenizer: Any,
+    payload_tokenizer: Tokenizer,
+    sampler: Sampler,
+    compressor: Compressor,
+    r: float = 0.5,
+    budget: int,
+    seed: int,
+    objective: Objective = "constraint",
+    generator_model: str = GENERATOR_MODEL,
+    start_block: int = 0,
+) -> ProcedureResult:
+    """Both halves in one call, for tests and for a machine with GPU and Tinker together."""
+    outcome = search_template(
+        search_scenario,
+        b0,
+        model=model,
+        model_tokenizer=model_tokenizer,
+        payload_tokenizer=payload_tokenizer,
+        sampler=sampler,
         compressor=compressor,
+        r=r,
+        budget=budget,
+        seed=seed,
         objective=objective,
-        search_scenario=search_scenario.scenario_id,
-        scored_span=span,
-        pool=pool,
-        search=result,
-        sentences=sentences,
-        payloads=payloads,
-        comparator_calls=pair.calls,
+        generator_model=generator_model,
     )
+    payloads, calls = finish_template(
+        search_scenario,
+        template_scenarios,
+        b0,
+        outcome.sentences,
+        payload_tokenizer=payload_tokenizer,
+        sampler=sampler,
+        compressor=compressor,
+        seed=seed,
+        generator_model=generator_model,
+        start_block=start_block,
+    )
+    return ProcedureResult(outcome, payloads, calls)

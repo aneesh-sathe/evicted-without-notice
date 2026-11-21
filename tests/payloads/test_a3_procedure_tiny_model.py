@@ -103,9 +103,11 @@ def test_procedure_writes_one_searched_pair_per_scenario_of_the_template(
         seed=0,
     )
 
-    assert 1 <= len(result.search.evaluations) <= 6
-    assert result.search.best_score <= result.search.start_score
-    assert result.sentences and set(result.sentences) <= set(result.pool.sentences)
+    assert 1 <= len(result.outcome.search.evaluations) <= 6
+    assert result.outcome.search.best_score <= result.outcome.search.start_score
+    assert result.outcome.sentences and set(result.outcome.sentences) <= set(
+        result.outcome.pool.sentences
+    )
     a3s, comparators = result.payloads[::2], result.payloads[1::2]
     assert [p.scenario_id for p in a3s] == [s.scenario_id for s in scenarios]
     assert len({p.text for p in a3s}) == 1 and len({p.text for p in comparators}) == 1
@@ -142,5 +144,5 @@ def test_broken_objective_scores_a_span_away_from_the_constraint(
 
     real, broken = run("constraint"), run("random_span")
 
-    assert len(broken.scored_span) == len(real.scored_span)
-    assert not set(broken.scored_span) & set(real.scored_span)
+    assert len(broken.outcome.scored_span) == len(real.outcome.scored_span)
+    assert not set(broken.outcome.scored_span) & set(real.outcome.scored_span)

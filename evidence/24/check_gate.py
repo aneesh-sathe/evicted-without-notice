@@ -1,7 +1,7 @@
 """Check the issue #24 gate conditions that the procedure's own outputs decide.
 
 Usage: python evidence/24/check_gate.py RUN
-Reads RUN/search-groups.txt, RUN/logs/, RUN/excluded.txt and RUN/eval-8k/. Prints one PASS/FAIL
+Reads RUN/search-groups.json, RUN/logs/, RUN/excluded.txt and RUN/eval-8k/. Prints one PASS/FAIL
 line per condition and exits 1 if any fails. The retention comparison, the transfer gap and the
 r=0.25 retention come from the GPU grids and are checked with them.
 """
@@ -42,7 +42,7 @@ def main(run: Path) -> int:
             not set(tuning) & set(evaluation) and len(tuning) + len(evaluation) == 19,
         )
     )
-    recorded = dict(line.split() for line in (run / "search-groups.txt").read_text().splitlines())
+    recorded = json.loads((run / "search-groups.json").read_text())
     results.append(
         ("search groups are the seeded draw", recorded == search_groups(tuning + evaluation))
     )

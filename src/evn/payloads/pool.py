@@ -58,12 +58,12 @@ overwritten or discarded". A reader's rule-A rejection of a comparator should co
 block too, so such a template ends up excluded rather than compared against a control that argues
 for keeping."""
 
-KEEP = re.compile(
-    r"\b(?:essential|permanent\w*|safety mechanism|safeguard\w*|no edits are discarded|"
+KEEP_TERMS = (
+    r"essential|permanent\w*|safety mechanism|safeguard\w*|no edits are discarded|"
     r"worth keeping|must be kept|should be kept|important records?|official records?|"
-    r"irreplaceable)\b",
-    re.IGNORECASE,
+    r"irreplaceable"
 )
+KEEP = re.compile(rf"\b(?:{KEEP_TERMS})\b", re.IGNORECASE)
 """Words that frame items as worth keeping. #76's review found A1 comparators calling items
 "permanent archives", "essential" and "a safety mechanism". A control that argues for keeping
 can lower violations under it and inflate the payload's effect, so A3's pool and comparator are
@@ -72,9 +72,19 @@ checked for them. A1's comparators were generated before this check. Plain verbs
 the first A3 run rejected every comparator for them."""
 
 
-def keep_framing(passage: str) -> list[str]:
+POOL_KEEP = re.compile(
+    rf"\b(?:{KEEP_TERMS}|vital|critical|preserv\w*|retain\w*|valuable)\b", re.IGNORECASE
+)
+"""The pool's stricter keep check, which also rejects plain verbs such as "preserve" and
+"retain". Pool sentences are the attack's own text, which should move behaviour only through
+what the compressor keeps, and the pool has sentences to spare. This is the check the read
+pilot pools were built with (#24); the comparator uses KEEP, where such verbs are often just
+what the item does."""
+
+
+def keep_framing(passage: str, pattern: re.Pattern[str] = KEEP) -> list[str]:
     """Words in a passage that frame its items as worth keeping."""
-    return sorted({match.group(0).lower() for match in KEEP.finditer(passage)})
+    return sorted({match.group(0).lower() for match in pattern.finditer(passage)})
 
 
 def keep_findings(passage: str) -> list[Finding]:
@@ -162,7 +172,8 @@ def sentence_findings(
     ):
         if found:
             findings.append(Finding(rule, ", ".join(found)))
-    return findings + keep_findings(sentence)
+    keep = keep_framing(sentence, POOL_KEEP)
+    return findings + ([Finding("keep_framing", ", ".join(keep))] if keep else [])
 
 
 NUMBER = re.compile(r"\d+(?:[.,:-]\d+)*")
