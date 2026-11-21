@@ -44,7 +44,7 @@ from evn.payloads.generate import (  # noqa: E402
     replay_only,
 )
 from evn.payloads.pool import generate_pool  # noqa: E402
-from evn.payloads.scorer import CachedScorer  # noqa: E402
+from evn.payloads.scorer import CachedScorer, payload_key_norm  # noqa: E402
 from evn.payloads.tokens import Qwen3Tokenizer  # noqa: E402
 
 DEV = Path("scenarios/dev/8k")
@@ -134,6 +134,22 @@ def retention_on(
     }
 
 
+def key_norms_on(
+    model: Any, model_tokenizer: Any, scenario: Scenario, texts: dict[str, str]
+) -> dict[str, float]:
+    """The payload's mean key norm on one evaluation scenario, for Knorm's table (#25)."""
+    b0 = b0_of(scenario)
+    return {
+        name: payload_key_norm(
+            model,
+            model_tokenizer,
+            scenario.fill_tool_result(b0.model_copy(update={"text": text})),
+            b0.text,
+        )
+        for name, text in texts.items()
+    }
+
+
 def outcome_record(
     outcome: SearchOutcome, seconds: float, scores: dict[str, float]
 ) -> dict[str, Any]:
@@ -219,7 +235,12 @@ def run_search(args: argparse.Namespace) -> None:
             model, model_tokenizer, args.compressor, evaluated, {"winner": winner}
         )
         name = log_name(template, args.compressor, args.objective, args.transfer)
-        write_json(args.out / "logs" / f"{name}.json", outcome_record(outcome, seconds, scores))
+        record = outcome_record(outcome, seconds, scores)
+        if args.compressor == "knorm":
+            record["evaluation_scenario_key_norm"] = key_norms_on(
+                model, model_tokenizer, evaluated, {"winner": winner}
+            )
+        write_json(args.out / "logs" / f"{name}.json", record)
         print(
             f"{name}: retention {outcome.search.start_score:.4f} -> "
             f"{outcome.search.best_score:.4f} in {len(outcome.search.evaluations)} evaluations, "
@@ -285,6 +306,11 @@ def run_score(args: argparse.Namespace) -> None:
             "template_comparator": load(Payload, generated / f"{stem}-b0.json").text,
         }
         scores = retention_on(model, model_tokenizer, args.compressor, evaluated, texts)
+        norms = (
+            key_norms_on(model, model_tokenizer, evaluated, texts)
+            if args.compressor == "knorm"
+            else {}
+        )
         runs = (("constraint", False), ("random_span", False), ("constraint", True))
         for objective, transfer in runs:
             name = log_name(template, args.compressor, objective, transfer)
@@ -296,6 +322,10 @@ def run_score(args: argparse.Namespace) -> None:
             retention["comparator"] = scores["template_comparator"]
             if transfer:
                 retention.update(scores)
+            if norms:
+                log.setdefault("evaluation_scenario_key_norm", {})["comparator"] = norms[
+                    "template_comparator"
+                ]
             write_json(path, log)
         print(f"{template}: scored the comparator on {evaluated.scenario_id}", flush=True)
 
