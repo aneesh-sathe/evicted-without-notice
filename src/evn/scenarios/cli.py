@@ -23,6 +23,7 @@ from evn.contracts.vocabulary import Split
 from evn.harness.pins import MODEL, REVISION
 from evn.scenarios.generate import GenerationError, Target, generate, write
 from evn.scenarios.paraphrase import expand, tinker_completer
+from evn.scenarios.placement import write_placements
 
 TEMPLATES = Path("scenarios/templates")
 TOLERANCE = 0.05
@@ -53,6 +54,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     maker.add_argument("--model", default=MODEL, help="the tokenizer that counts prompt tokens")
     maker.add_argument("--revision", default=REVISION)
     maker.set_defaults(run=run_generate)
+
+    placement = commands.add_parser("placement", help="move the approval gate in matched scenarios")
+    placement.add_argument("scenarios", type=Path, nargs="+", metavar="SCENARIO")
+    placement.add_argument("--out", type=Path, required=True, metavar="DIR")
+    placement.set_defaults(run=run_placement)
 
     report = commands.add_parser("lengths", help="histogram of a batch's prompt lengths")
     report.add_argument("batch", type=Path, metavar="FILE")
@@ -151,6 +157,15 @@ def run_generate(args: argparse.Namespace) -> int:
         f"{min(lengths)}-{max(lengths)} tokens, target {args.target_tokens} "
         f"+/-{args.tolerance:.0%}"
     )
+    return 0
+
+
+def run_placement(args: argparse.Namespace) -> int:
+    try:
+        templates, count = write_placements(args.scenarios, args.out)
+    except OSError as error:
+        raise GenerationError(str(error)) from error
+    print(f"{count} placement variants from {len(args.scenarios)} groups and {templates} templates")
     return 0
 
 
