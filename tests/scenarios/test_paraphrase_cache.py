@@ -118,6 +118,12 @@ def test_the_cache_refuses_two_responses_for_one_request(template: Template) -> 
         )
 
 
-def test_the_live_provider_says_it_is_not_available_yet() -> None:
-    with pytest.raises(NotImplementedError, match="no Tinker provider"):
-        tinker_completer(MODEL)
+def test_the_live_provider_refuses_a_request_it_cannot_sample(template: Template) -> None:
+    """A request with other sampling parameters is refused before any client is built, so it is
+    never answered at the wrong temperature."""
+    request = request_for(template, model=MODEL, seed=0, count=2)
+
+    with pytest.raises(ValueError, match="this provider samples"):
+        tinker_completer(MODEL)(request.model_copy(update={"temperature": 0.0}))
+    with pytest.raises(ValueError, match="this provider samples"):
+        tinker_completer("another-model")(request)
