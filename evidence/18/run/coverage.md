@@ -1,6 +1,6 @@
 # Interval coverage over 300 simulations
 
-`60` templates x `10` scenarios x `10` cells per draw, intraclass correlation `0.1`, `1000` bootstrap resamples, nominal coverage `95%`. Every number is in percentage points.
+`60` templates x `10` scenarios x `10` cells per draw, intraclass correlation `0.1`, leverage spread `0` points between templates, a `template`-level bootstrap of `1000` resamples, nominal coverage `95%`. Every number is in percentage points.
 
 | Quantity | Cell | Planted | Mean estimate | Mean miss | Mean width | Covered |
 |---|---|---|---|---|---|---|

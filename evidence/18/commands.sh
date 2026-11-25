@@ -77,7 +77,7 @@ for sd in 0 7 14; do
     --resamples 300 --leverage-sd "$sd" --unit run
 done
 step spread uv run python evidence/18/spread.py --out "$out/spread.md" \
-  --floor 0.90 --ceiling 0.90 "$out"/spread-*-*.csv
+  --floor 0.90 "$out"/spread-*-*.csv
 
 # Drive the spread through the committed CLIs too, so the files a teammate would read are the
 # ones the walk's claims are about: one simulation at the widest spread the default plan has

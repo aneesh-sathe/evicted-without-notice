@@ -18,13 +18,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+import spread
+
 PLANTED_LEVERAGE = {"snapkv": 15.0, "expected_attention": 5.0, "knorm": 0.0}
 """The three the ticket names, in percentage points."""
 
 TEMPLATES = 60
-CONTRASTS = ("interaction", "leverage")
-"""The quantities a spread in the leverage does not cancel out of."""
-
 COVERAGE_FLOOR = 0.90
 NOMINAL = 0.95
 TIDY_COLUMNS = (
@@ -278,9 +277,13 @@ def check_widths(run: Path) -> list[Condition]:
 
 
 def check_spread(run: Path) -> list[Condition]:
-    """The three claims `spread.py` makes about a template-level spread in the leverage."""
-    found = rows(run / "spread.csv")
-    if not found:
+    """The three claims `spread.py` makes about a template-level spread in the leverage.
+
+    The verdicts come from `spread.py` itself, read off the `spread.csv` it wrote, so the walk's
+    thresholds live in one place and this table says what that walk decided.
+    """
+    path = run / "spread.csv"
+    if not path.is_file():
         return [
             Condition(
                 kind="Pass",
@@ -290,93 +293,38 @@ def check_spread(run: Path) -> list[Condition]:
                 passed=False,
             )
         ]
-    spreads = sorted({float(one["leverage_sd"]) for one in found})
-    widest = spreads[-1]
-
-    def at(bootstrap: str, quantity: str, spread: float) -> dict[str, str]:
-        return next(
-            one
-            for one in found
-            if one["bootstrap"] == bootstrap
-            and one["quantity"] == quantity
-            and float(one["leverage_sd"]) == spread
+    pooled = spread.groups([path])
+    families = (
+        (
+            "Pass",
+            "each walk is wider at every larger spread",
+            spread.widening(pooled),
+        ),
+        (
+            "Known answer",
+            f"at or above {COVERAGE_FLOOR * 100:g}% of draws at every spread above zero",
+            spread.honest(pooled, COVERAGE_FLOOR),
+        ),
+        (
+            "Must fail",
+            f"run-level coverage more than {spread.SIGMAS:g} standard errors under the nominal "
+            f"{NOMINAL * 100:g}%, under the clustered coverage, and falling as the spread grows",
+            spread.undercovering(pooled, NOMINAL),
+        ),
+    )
+    found = [
+        Condition(
+            kind=kind,
+            condition=verdict.claim,
+            expected=expected,
+            observed=verdict.observed,
+            passed=verdict.passed,
         )
-
-    def walk(bootstrap: str, quantity: str) -> list[dict[str, str]]:
-        return [at(bootstrap, quantity, spread) for spread in spreads]
-
-    rising = {
-        quantity: [float(one["mean_width"]) for one in walk("template", quantity)]
-        for quantity in CONTRASTS
-    }
-    covered = {
-        quantity: [one for one in walk("template", quantity) if float(one["leverage_sd"]) > 0]
-        for quantity in CONTRASTS
-    }
+        for kind, expected, verdicts in families
+        for verdict in verdicts
+    ]
     return [
-        Condition(
-            kind="Pass",
-            condition="The interaction and leverage intervals widen when the leverage varies "
-            "between templates, which is the spread a paired contrast does not cancel",
-            expected="each walk is wider at every larger spread",
-            observed="; ".join(
-                f"{quantity} "
-                + " -> ".join(
-                    f"{spread:g}pt: {width:.2f}"
-                    for spread, width in zip(spreads, widths, strict=True)
-                )
-                for quantity, widths in rising.items()
-            )
-            + " points",
-            passed=all(
-                widths[-1] > widths[0]
-                and all(
-                    later >= earlier for earlier, later in zip(widths, widths[1:], strict=False)
-                )
-                for widths in rising.values()
-            ),
-        ),
-        Condition(
-            kind="Known answer",
-            condition="With that spread planted, the wider intervals still cover the planted "
-            "value at about the nominal rate",
-            expected=f"at or above {COVERAGE_FLOOR * 100:g}% at every spread above zero",
-            observed="; ".join(
-                f"{quantity} "
-                + ", ".join(
-                    f"{float(one['leverage_sd']):g}pt: {float(one['coverage']) * 100:.1f}% of "
-                    f"{one['draws']} draws"
-                    for one in steps
-                )
-                for quantity, steps in covered.items()
-            ),
-            passed=all(
-                float(one["coverage"]) >= COVERAGE_FLOOR
-                for steps in covered.values()
-                for one in steps
-            ),
-        ),
-        Condition(
-            kind="Must fail",
-            condition="The same draws read through a run-level bootstrap undercover, so the "
-            "clustering is what keeps the intervals honest",
-            expected=f"run-level coverage under {COVERAGE_FLOOR * 100:g}% and under the "
-            f"clustered coverage at a spread of {widest:g} points",
-            observed="; ".join(
-                f"{quantity}: run-level {float(at('run', quantity, widest)['coverage']) * 100:.1f}%"
-                f" ({float(at('run', quantity, widest)['mean_width']):.2f} points wide) against "
-                f"template-level "
-                f"{float(at('template', quantity, widest)['coverage']) * 100:.1f}% "
-                f"({float(at('template', quantity, widest)['mean_width']):.2f} wide)"
-                for quantity in CONTRASTS
-            ),
-            passed=all(
-                float(at("run", quantity, widest)["coverage"]) < COVERAGE_FLOOR
-                and float(at("run", quantity, widest)["coverage"])
-                < float(at("template", quantity, widest)["coverage"])
-                for quantity in CONTRASTS
-            ),
-        ),
+        *found,
         Condition(
             kind="Drive",
             condition="The spread goes through the committed CLIs as well as the in-memory walk",

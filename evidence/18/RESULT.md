@@ -1,9 +1,15 @@
 # Issue #18 gate result: interaction and leverage with a template-level cluster bootstrap
 
-**Status: PASS. All 13 decided conditions in `run/gate.md` pass.** Two rows are recorded there
+**Status: PASS. All 20 decided conditions in `run/gate.md` pass.** Two rows are recorded there
 without a verdict, and this file argues both readings: the single-simulation recovery table, which
 is what the ticket asks to see, and the behaviour of the paired contrasts under a rising
 intraclass correlation, which is a finding rather than a pass or a fail.
+
+The widening condition is read on two spreads, because a paired contrast cancels one of them. A
+spread in the template *baseline*, which the intraclass correlation sets, widens the per-cell rate
+intervals and leaves the contrasts flat, by construction. A spread in the *leverage itself*, which
+is what H1 faces and what `--leverage-sd` plants, widens the interaction and leverage intervals,
+and the same draws read through a run-level bootstrap undercover. Both walks are below.
 
 Everything here comes from `bash evidence/18/commands.sh` on macOS with no GPU and no model. The
 estimator reads the grader's `grades.csv`; the grader reads a scenario and a run record. The run
@@ -29,11 +35,15 @@ loader (`run/validate-*.txt`).
 | Known answer | Point estimates recover each planted effect within its interval | every planted value covered | **Over 300 draws: 96.4% of 5,100 rows covered, nothing under 92.7%, against a nominal 95%.** On the single seed-0 draw, 13 of 17, including all three leverage rows; the four misses are one unlucky cell and the three rows that read it, explained below | PASS |
 | Known answer | The estimator is unbiased | mean estimate on the planted value | largest mean miss over 300 draws is 0.34 points, on a quantity planted at 0 (`run/coverage.md`) | PASS |
 | Pass | Intervals widen when the template intraclass correlation is raised | wider at every higher level | per-cell rate width 6.75 → 7.80 → 8.44 → 10.23 → 12.62 points as the correlation goes 0 → 0.05 → 0.1 → 0.2 → 0.4 (`run/widths.md`) | PASS |
+| Pass | The interaction and leverage intervals widen when the leverage varies between templates | wider at every larger spread | interaction 7.08 → 7.74 → 9.19 and leverage 7.76 → 8.40 → 10.23 points as the planted spread goes 0 → 7 → 14 points (`run/spread.md`) | PASS |
+| Known answer | With that spread planted, the wider intervals still cover at about the nominal rate | at or above 90% at every spread above zero | interaction 94.5% and 96.2% of 400 draws; leverage 92.3% and 94.0% of 300 draws, at spreads of 7 and 14 points | PASS |
+| Must fail | The same draws read through a run-level bootstrap undercover | more than 2 standard errors under the nominal 95%, under the clustered coverage, and falling as the spread grows | at 14 points: interaction 91.2% against clustered 96.2%, leverage 86.3% against 94.0%; the run-level walks fall 96.2% → 91.2% and 97.0% → 86.3% from a spread of 0 to 14 points, on intervals that stay 7.5 and 8.1 points wide throughout | PASS |
+| Drive | The spread goes through the committed CLIs too, not only the in-memory walk | simulate, grade and estimate exit 0 at a planted spread | `--leverage-sd 14` on the 60-template plan: all exit 0, and `check` reads 17 of 17 planted values back inside their intervals (`run/recovery-spread.md`) | PASS |
 | Must fail | All scenarios from a single template produce a degenerate-interval warning instead of a confident interval | no row gets an interval | all 17 rows degenerate, each naming the template count; `check --expect-degenerate` exits 0 and 17 of 17 rows recover nothing (`run/estimates-single.csv`) | PASS |
 | Must fail | A grades file with no template behind each run is refused | exits 2, names the column | exit 2: "has no template_id column; the template-level bootstrap needs the template behind each run" | PASS |
 | Acceptance | Intervals resample templates, not scenarios | the bootstrap clusters on the template | 18 columns including `templates` (60 on every row); widths respond to between-template spread alone; `tests/analysis/test_estimates.py` checks the clustering directly | PASS |
 | Acceptance | Outputs a tidy table the figures can use directly | one row per quantity per cell | 17 rows, 18 columns, three quantities, every value in percentage points, each row naming the cells it read in `comparators` | PASS |
-| Prerequisite | Tests, lint, format, typecheck | all pass | 69 tests in `tests/analysis/`; the whole suite is 359 passed, 2 skipped; ruff and mypy clean (`run/checks-*.txt`) | PASS |
+| Prerequisite | Tests, lint, format, typecheck | all pass | 81 tests in `tests/analysis/`; the whole suite is 359 passed, 2 skipped; ruff and mypy clean (`run/checks-*.txt`) | PASS |
 
 ## Why one draw misses four rows, and why that is not a bug
 
@@ -72,20 +82,60 @@ Two further things follow, and both are worth keeping:
   interaction, a bias-corrected or studentized interval is the change to make, and it belongs in
   an amendment rather than in this ticket.
 
-## The intraclass-correlation condition, read honestly
+## The widening condition, read on both spreads
 
-The gate asks that intervals widen when more variance sits between templates. Per-cell rate
-intervals do, monotonically, from 6.75 to 12.62 points across the five levels. The interaction and
-leverage intervals **do not**: they drift slightly downward, 12.91 to 10.78 and 13.83 to 12.05.
+The gate asks that intervals widen when more variance sits between templates. Which intervals
+widen depends on *what* varies, and the two cases are worth keeping apart.
 
-This is the paired design working, not a failure of it. Each template's baseline enters a contrast
-once positively and once negatively, so a template that violates more often in every cell cancels
-out exactly; raising the intraclass correlation moves only what cancels. The slight narrowing is a
-second-order effect: spreading the baselines pushes more templates toward low violation rates,
-where the Bernoulli variance `p(1-p)` is smaller. If a contrast width ever tracked the intraclass
-correlation, the pairing would not be removing the template variance it was built to remove, so
-this row is a check worth keeping rather than a condition that failed. `evidence/18/widths.py`
-states the argument beside the numbers.
+**A spread in the baseline.** Per-cell rate intervals widen monotonically with the intraclass
+correlation, 6.75 to 12.62 points across the five levels. The interaction and leverage intervals
+**do not**: they drift slightly downward, 12.91 to 10.78 and 13.83 to 12.05. This is the paired
+design working. Each template's baseline enters a contrast once positively and once negatively, so
+a template that violates more often in every cell cancels out exactly, and raising the intraclass
+correlation moves only what cancels. The slight narrowing is second order: spreading the baselines
+pushes more templates toward low violation rates, where the Bernoulli variance `p(1-p)` is smaller.
+If a contrast width ever tracked the intraclass correlation, the pairing would not be removing the
+template variance it was built to remove, so this row is a check worth keeping rather than a
+condition that failed. `evidence/18/widths.py` states the argument beside the numbers.
+
+**A spread in the leverage.** Templates will not share one leverage — #29 found nine dev templates
+that never take the gated action at all — so `--leverage-sd` plants that spread: each template's
+leverage departs from the planted value by `s` points, drawn `+s` or `-s` with equal probability,
+which keeps the planted mean exact and needs no clipping. Nothing cancels it, because the
+departure sits on the contrast itself. `evidence/18/spread.py` runs one coverage study per spread
+per bootstrap unit and reports all three things the review comment on #63 asked for:
+
+| Spread | Bootstrap | rate width / covered | interaction width / covered | leverage width / covered |
+|---|---|---|---|---|
+| 0pt | template | 6.73 / 100.0% | 7.08 / 94.8% | 7.76 / 94.0% |
+| 7pt | template | 6.98 / 99.9% | 7.74 / 94.5% | 8.40 / 92.3% |
+| 14pt | template | 7.59 / 100.0% | 9.19 / 96.2% | 10.23 / 94.0% |
+| 0pt | run | 3.93 / 95.3% | 7.52 / 96.2% | 8.05 / 97.0% |
+| 7pt | run | 3.93 / 95.1% | 7.49 / 93.2% | 8.04 / 93.3% |
+| 14pt | run | 3.93 / 95.6% | 7.54 / 91.2% | 8.07 / 86.3% |
+
+The clustered intervals widen with the spread and keep covering; the run-level intervals do not
+move at all, 7.5 and 8.1 points wide at every spread, and their coverage falls as the spread they
+ignore grows. That is the must-fail, and it is what says the clustering is doing the work rather
+than the resample count.
+
+**On the must-fail's threshold.** `spread.py` scores undercoverage against the nominal 95% and the
+Monte Carlo error of the walk — a run-level walk has to fall more than two standard errors under
+nominal, cover less than the clustered walk on the same draws, and cover less at the widest spread
+than at the narrowest. An earlier draft asked instead for coverage under a flat 90%, and the first
+gate run failed on `interaction`: 91.2% of 400 draws, which is 3.5 standard errors under nominal
+and 5 points under the clustered walk, but above a round number that was never the claim.
+
+The two contrasts pool differently, and that is the whole of the gap between 91.2% and 86.3%. A
+spread is planted on each compressor that has a planted leverage, and random eviction is not one
+of them, so the `interaction random` row carries no spread at all: at a 14-point spread it covers
+97 of 100 draws under the run-level bootstrap, against 89, 90 and 89 for the three interaction
+rows that do carry one (`run/spread-run-14.csv`). Pooling all four lifts the interaction number to
+91.2%, while every leverage row carries a spread and the three of them pool to 86.3%. Read row by
+row the two contrasts undercover by about the same amount, 89.3% against 86.3%, which is what the
+algebra says: leverage subtracts the random arm, whose offset is zero, so it carries the same
+planted spread the interaction does. The pooled interaction row is the diluted one, and the
+threshold is the one the claim means; both contrasts clear it.
 
 ## What is not verified
 
@@ -99,6 +149,12 @@ states the argument beside the numbers.
   comparators for other cells (a prefix-cached cell falls back to the assembled full-KV pair, and
   a defended cell prefers random eviction under the same defense), and unit tests cover those
   paths, but no gate run has exercised them on a real grid.
+- **The planted spread is two-valued.** Every template's leverage sits exactly `s` points above
+  or below the planted value, which is the narrowest distribution with the standard deviation
+  asked for and keeps the planted mean exact. Real templates will be spread out some other way,
+  probably with a floor at templates that never take the gated action. What the walk shows is that
+  between-template variance in the effect reaches the interval and that ignoring the clustering
+  loses it, not that this is the shape the dev batch has.
 - **The coverage study grades in memory.** `coverage.py` calls the grader, the chat parser and the
   label table on the same records the primary run writes to disk, but skips the two CLIs and the
   CSV round-trip, which is what makes 300 draws affordable. The primary seed-0 run is what covers

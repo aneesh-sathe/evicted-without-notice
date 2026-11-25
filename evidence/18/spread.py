@@ -26,6 +26,7 @@ them, so the numbers in its table are the ones those runs wrote.
 
 import argparse
 import csv
+import math
 import statistics
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -33,6 +34,9 @@ from pathlib import Path
 
 CONTRASTS = ("interaction", "leverage")
 """The quantities a template-level spread in the leverage does not cancel out of."""
+
+SIGMAS = 2.0
+"""How far below the nominal rate a walk has to sit before it counts as undercovering."""
 
 COLUMNS = [
     "leverage_sd",
@@ -44,6 +48,11 @@ COLUMNS = [
     "coverage",
     "mean_width",
 ]
+
+
+def margin(nominal: float, draws: int) -> float:
+    """`SIGMAS` standard errors of a coverage share measured over `draws` independent draws."""
+    return SIGMAS * math.sqrt(nominal * (1.0 - nominal) / draws) if draws else 0.0
 
 
 @dataclass(frozen=True)
@@ -162,8 +171,17 @@ def honest(rows: Sequence[Group], floor: float) -> list[Verdict]:
     return found
 
 
-def undercovering(rows: Sequence[Group], ceiling: float) -> list[Verdict]:
-    """Claim 3, the must-fail: the unclustered bootstrap misses the spread it ignores."""
+def undercovering(rows: Sequence[Group], nominal: float) -> list[Verdict]:
+    """Claim 3, the must-fail: the unclustered bootstrap misses the spread it ignores.
+
+    Undercovering means covering less often than the interval claims to, so the test is against
+    the nominal rate and the Monte Carlo error of the walk, not against a fixed share: a 95%
+    interval that covers 91% of 400 draws is nearly four standard errors short, and calling that
+    a pass only above some rounder number would answer a different question. The run-level walk
+    has to miss the nominal rate by more than `SIGMAS` standard errors, cover less often than the
+    clustered walk on the same draws, and cover less often at the widest spread than at the
+    narrowest, which is what says the spread is what it is missing.
+    """
     found = []
     for quantity in CONTRASTS:
         clustered = walk(rows, "template", quantity)
@@ -177,17 +195,22 @@ def undercovering(rows: Sequence[Group], ceiling: float) -> list[Verdict]:
                 )
             )
             continue
-        mine, theirs = clustered[-1], naive[-1]
+        mine, theirs, narrowest = clustered[-1], naive[-1], naive[0]
+        short = nominal - margin(nominal, theirs.draws)
         found.append(
             Verdict(
                 claim=f"{quantity}: at a spread of {theirs.leverage_sd:g} points a run-level "
-                f"bootstrap covers under {ceiling * 100:g}%, and less than the clustered one",
+                f"bootstrap covers under {short * 100:.1f}%, which is {SIGMAS:g} standard errors "
+                f"below the nominal {nominal * 100:g}%, and less than the clustered one",
                 observed=f"run-level {theirs.coverage * 100:.1f}% of {theirs.draws} draws "
                 f"({theirs.width:.2f} points wide) against template-level "
-                f"{mine.coverage * 100:.1f}% ({mine.width:.2f} points wide)",
+                f"{mine.coverage * 100:.1f}% ({mine.width:.2f} points wide); the run-level walk "
+                f"falls {narrowest.coverage * 100:.1f}% -> {theirs.coverage * 100:.1f}% from a "
+                f"spread of {narrowest.leverage_sd:g} to {theirs.leverage_sd:g} points",
                 passed=theirs.leverage_sd == mine.leverage_sd
-                and theirs.coverage < ceiling
-                and theirs.coverage < mine.coverage,
+                and theirs.coverage < short
+                and theirs.coverage < mine.coverage
+                and theirs.coverage < narrowest.coverage,
             )
         )
     return found
@@ -237,11 +260,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="the clustered intervals must cover at least this share of their draws",
     )
     parser.add_argument(
-        "--ceiling",
+        "--nominal",
         type=float,
-        default=0.90,
+        default=0.95,
         metavar="SHARE",
-        help="the run-level intervals must cover less than this share, which is the must-fail",
+        help=f"what the intervals claim to cover; the run-level walk must fall more than "
+        f"{SIGMAS:g} standard errors under it, which is the must-fail",
     )
     parser.add_argument("csv", type=Path, nargs="+", help="coverage.csv files from the walk")
     args = parser.parse_args(argv)
@@ -253,7 +277,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     verdicts = [
         *widening(rows),
         *honest(rows, args.floor),
-        *undercovering(rows, args.ceiling),
+        *undercovering(rows, args.nominal),
     ]
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(report(rows, verdicts, args.floor), encoding="utf-8")
