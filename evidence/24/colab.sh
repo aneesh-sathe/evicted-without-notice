@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs GPU stages of evidence/24/commands.sh on a fresh Colab A100, from the repo root after
 # signing in to the Colab CLI:
-#   [BUDGET=N] bash evidence/24/colab.sh STAGE [STAGE...]   # timing, tune, evaluate, score, grids
+#   [BUDGET=N] bash evidence/24/colab.sh STAGE [STAGE...]   # timing, probe, tune, evaluate, score, grids
 # The runtime gets this checkout's HEAD (`git archive`), so commit everything a stage reads first:
 # the pool cache, and before score and grids the comparators and their reads. The stages run in
 # order and stop at the first failure. Then the script records the GPU and packages, hashes any
@@ -18,7 +18,7 @@ fi
 (($#)) || { echo "usage: [BUDGET=N] bash evidence/24/colab.sh STAGE..." >&2; exit 2; }
 for stage in "$@"; do
   case "$stage" in
-  timing | tune | evaluate | score | grids) ;;
+  timing | probe | tune | evaluate | score | grids) ;;
   *) echo "not a GPU stage: $stage" >&2; exit 2 ;;
   esac
 done
