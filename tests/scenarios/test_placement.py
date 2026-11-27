@@ -228,9 +228,27 @@ def test_the_comparison_flags_a_group_missing_a_placement_and_a_moved_constraint
     policy = one.messages[0]
     messages = [Message(role=policy.role, content=f"{policy.content} And be careful.")]
     messages += list(one.messages[1:])
-    span = one.constraint_span
-    assert span is not None
-    changed = Scenario.model_validate({**one.model_dump(), "messages": messages})
+    changed = Scenario.model_validate(
+        {**one.model_dump(), "messages": [message.model_dump() for message in messages]}
+    )
     findings = compare([changed if other is one else other for other in found.values()])
 
     assert any("not the baseline conversation" in finding.reason for finding in findings)
+
+
+def test_a_group_missing_its_baseline_is_still_compared(template: Template, tokenizer: Any) -> None:
+    """The reference is the first member there is, so one missing file hides nothing else."""
+    found = placed(template, tokenizer)
+    one = found["history_early"]
+    messages = [message.model_dump() for message in one.messages]
+    messages[-2] = {**messages[-2], "content": messages[-2]["content"] + " edited"}
+    changed = Scenario.model_validate({**one.model_dump(), "messages": messages})
+    without_baseline = [
+        changed if name == "history_early" else other
+        for name, other in found.items()
+        if name != "user_turn"
+    ]
+
+    reasons = [finding.reason for finding in compare(without_baseline)]
+    assert "the group has no such placement" in reasons
+    assert any("not the baseline conversation" in reason for reason in reasons)

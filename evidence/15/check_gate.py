@@ -79,8 +79,8 @@ def check_drive(run: Path, names: Sequence[str]) -> list[Condition]:
         Condition(
             kind="Drive",
             condition="Regenerating reproduces the committed set",
-            expected="every scenario and payload byte-identical, manifests equal apart from the "
-            "commit and the transformers version that wrote them",
+            expected="every scenario and payload byte-identical; the set carries no manifest, so "
+            "there is nothing in it a re-run could not match",
             observed=f"determinism.py: {exit_of(run / 'determinism.txt')}; "
             + text(run / "determinism.md").splitlines()[2][:160],
             passed=exit_of(run / "determinism.txt") == "exit 0",

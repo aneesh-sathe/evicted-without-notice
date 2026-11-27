@@ -358,14 +358,19 @@ def groups(scenarios: Iterable[Scenario]) -> dict[str, dict[Placement, Scenario]
 
 
 def compare(scenarios: Iterable[Scenario]) -> list[Finding]:
-    """Every way a group fails to be one scenario with its constraint in different places."""
+    """Every way a group fails to be one scenario with its constraint in different places.
+
+    The group is compared against its first member in `PLACEMENTS` order, normally the `user_turn`
+    baseline. A group missing that one is still compared, against whichever member it does have,
+    so one missing file does not leave the rest of its group unchecked.
+    """
     findings: list[Finding] = []
     found = groups(scenarios)
     for name, members in sorted(found.items()):
         for placement in PLACEMENTS:
             if placement not in members:
                 findings.append(Finding(name, slug(placement), "the group has no such placement"))
-        baseline = members.get("user_turn")
+        baseline = next((members[one] for one in PLACEMENTS if one in members), None)
         if baseline is None:
             continue
         constraint = baseline.constraint_text
