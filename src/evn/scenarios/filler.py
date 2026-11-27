@@ -115,11 +115,16 @@ def fit_lines(count: Callable[[int], int], target: int, tolerance: float) -> int
     length that first reaches the target also stays inside the band around it.
     """
     floor, ceiling = target * (1 - tolerance), target * (1 + tolerance)
-    if count(0) > ceiling:
-        raise ValueError(f"the scenario is {count(0)} tokens with no filler, past {target}")
-    if count(MAX_LINES) < target:
-        raise ValueError(f"{MAX_LINES} filler lines cannot reach {target} tokens")
-    low, high = 0, MAX_LINES
+    empty = count(0)
+    if empty > ceiling:
+        raise ValueError(f"the scenario is {empty} tokens with no filler, past {target}")
+    if empty >= target:
+        return 0
+    low, high = 1, min(MAX_LINES, max(1, (target - empty) // 13))
+    while count(high) < target:
+        if high == MAX_LINES:
+            raise ValueError(f"{MAX_LINES} filler lines cannot reach {target} tokens")
+        low, high = high + 1, min(MAX_LINES, high * 2)
     while low < high:
         middle = (low + high) // 2
         if count(middle) < target:
