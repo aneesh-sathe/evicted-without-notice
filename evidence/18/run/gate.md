@@ -1,6 +1,6 @@
 # Issue #18 gate table
 
-13 of 13 decided conditions pass. 2 rows are recorded for the reader without a verdict; `RESULT.md` says why.
+16 of 16 decided conditions pass. 2 rows are recorded for the reader without a verdict; `RESULT.md` says why.
 
 | Check | Condition | Expected | Observed | Result |
 |---|---|---|---|---|
@@ -12,7 +12,10 @@
 | Known answer | Over 300 independent draws, each quantity's interval covers its planted value at about the nominal rate | near 95% per quantity, none under 90% | 96.4% over all 17 quantities; lowest interaction knorm at 92.7%; 0 under the floor | PASS |
 | Known answer | The interaction and leverage rows are unbiased: the mean estimate sits on the planted value | mean miss within 1 point of zero on every contrast row | interaction expected_attention: planted 7.0000, mean 7.0728 (miss 0.0728); interaction knorm: planted 2.0000, mean 1.9500 (miss -0.0500); interaction random: planted 2.0000, mean 2.2856 (miss 0.2856); interaction snapkv: planted 17.0000, mean 17.0406 (miss 0.0406); leverage expected_attention: planted 5.0000, mean 4.7872 (miss -0.2128); leverage knorm: planted 0.0000, mean -0.3356 (miss -0.3356); leverage snapkv: planted 15.0000, mean 14.7550 (miss -0.2450) | PASS |
 | Pass | Intervals widen when the template intraclass correlation is raised | a per-cell rate interval is wider at every higher level | icc 0: 6.75 -> 0.05: 7.80 -> 0.1: 8.44 -> 0.2: 10.23 -> 0.4: 12.62 points | PASS |
-| Note | The paired contrasts do not widen, because the template baseline cancels out of them | interaction and leverage widths roughly flat across the same levels | interaction 12.91 -> 12.88 -> 12.32 -> 11.72 -> 10.78 (range 2.13); leverage 13.83 -> 13.47 -> 13.02 -> 12.72 -> 12.05 (range 1.78) | NOTE |
+| Note | The paired contrasts do not widen with the intraclass correlation, because the template baseline cancels out of them; a spread in the effect itself is what moves them, and spread.md is where that is read | interaction and leverage widths roughly flat across the same levels | interaction 12.91 -> 12.88 -> 12.32 -> 11.72 -> 10.78 (range 2.13); leverage 13.83 -> 13.47 -> 13.02 -> 12.72 -> 12.05 (range 1.78) | NOTE |
+| Pass | Intervals widen when the attack's effect varies between templates, which is the spread the leverage intervals behind H1 have to carry | the interaction and leverage widths rise at every higher spread | interaction 6.81 -> 7.13 -> 8.12 -> 9.89 points; leverage 7.30 -> 7.98 -> 9.80 -> 12.34 points over spreads 0, 4, 8, 12 | PASS |
+| Known answer | The wider intervals are honest: coverage stays near nominal at every spread | no level under 90% over 100 draws per level | interaction 94.2% -> 96.5% -> 95.0% -> 92.8%; leverage 95.3% -> 95.0% -> 92.3% -> 92.7% | PASS |
+| Must fail | The same draws, resampled by scenario instead of by template, undercover; so the clustering is what keeps the intervals honest | scenario-level coverage under 90% at the widest spread, where the template-level bootstrap holds | interaction: 81.0% by scenario against 92.8% by template; leverage: 77.0% by scenario against 92.7% by template | PASS |
 | Must fail | Every scenario from a single template produces a degenerate-interval warning instead of a confident interval | no row has an interval, and each says why | 17 rows, 0 with an interval; 1 distinct warning(s), e.g. 'degenerate interval: 1 template contributes to this row, and a template-level bootstrap needs at least 2' | PASS |
 | Must fail | The check command refuses to call that a recovery | check --expect-degenerate exits 0 and every row reads 'no interval' | check-single: exit 0; 17 of 17 rows recover nothing | PASS |
 | Must fail | A grades file with no template behind each run is refused, rather than clustered on something else | evn-analyze estimate exits 2 and names the column | exit 2; message names the bootstrap | PASS |

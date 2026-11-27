@@ -99,6 +99,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"Default: {', '.join(f'{name}={value * POINTS:g}' for name, value in LEVERAGE)}",
     )
     simulator.add_argument(
+        "--spread",
+        type=float,
+        default=Plan.spread * POINTS,
+        metavar="PTS",
+        help="standard deviation of the per-template offset on each compressed arm's interaction, "
+        "in points; 0 gives every template the same planted effect",
+    )
+    simulator.add_argument(
         "--icc",
         type=float,
         default=Plan.icc,
@@ -207,6 +215,7 @@ def plan_of(args: argparse.Namespace) -> Plan:
         compression_effect=args.compression_effect / POINTS,
         random_interaction=args.random_interaction / POINTS,
         leverage=leverage_of(args.leverage),
+        spread=args.spread / POINTS,
         icc=args.icc,
         seed=args.seed,
         prefix=args.prefix,
@@ -229,6 +238,13 @@ def run_simulate(args: argparse.Namespace) -> int:
         print(
             f"planted {name}: interaction {plan.interaction_of(name) * POINTS:.2f} points, "
             f"leverage {value * POINTS:.2f}"
+        )
+    if plan.spread > 0:
+        print(
+            f"per-template spread: each arm's interaction varies by "
+            f"{plan.spread * POINTS:.2f} points about its planted value "
+            f"(leverage by {plan.spread * POINTS * 2**0.5:.2f}), inside "
+            f"{plan.bound * POINTS:.2f} points"
         )
     print(f"the answers are in {args.out / 'truth.csv'}, the plan in {args.out / 'plan.json'}")
     return 0

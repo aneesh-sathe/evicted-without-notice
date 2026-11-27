@@ -23,6 +23,8 @@ PLANTED_LEVERAGE = {"snapkv": 15.0, "expected_attention": 5.0, "knorm": 0.0}
 
 TEMPLATES = 60
 COVERAGE_FLOOR = 0.90
+CONTRASTS = ("interaction", "leverage")
+"""The two quantities a template-level spread moves, and H1's estimand is the second."""
 NOMINAL = 0.95
 TIDY_COLUMNS = (
     "quantity",
@@ -259,8 +261,9 @@ def check_widths(run: Path) -> list[Condition]:
         ),
         Condition(
             kind="Note",
-            condition="The paired contrasts do not widen, because the template baseline cancels "
-            "out of them",
+            condition="The paired contrasts do not widen with the intraclass correlation, because "
+            "the template baseline cancels out of them; a spread in the effect itself is what "
+            "moves them, and spread.md is where that is read",
             expected="interaction and leverage widths roughly flat across the same levels",
             observed="; ".join(
                 f"{name} "
@@ -269,6 +272,90 @@ def check_widths(run: Path) -> list[Condition]:
                 for name, walk in contrasts.items()
             ),
             passed=None,
+        ),
+    ]
+
+
+def check_spread(run: Path) -> list[Condition]:
+    """The condition read on H1's own estimand: a spread in the attack's effect between templates.
+
+    `widths.py` moves the template baseline, which cancels out of every paired contrast, so it can
+    only decide the condition for the per-cell rates. `spread.py` moves what does not cancel.
+    """
+    found = rows(run / "spread.csv")
+    if not found:
+        return [
+            Condition(
+                kind="Pass",
+                condition="Contrast intervals widen with a per-template spread in the attack's "
+                "effect",
+                expected="interaction and leverage widths rise at every level",
+                observed="no spread.csv",
+                passed=False,
+            )
+        ]
+    levels = sorted({float(one["spread"]) for one in found})
+
+    def walk(quantity: str, clustering: str, column: str) -> list[float]:
+        values = []
+        for level in levels:
+            at = [
+                one
+                for one in found
+                if one["quantity"] == quantity
+                and one["clustering"] == clustering
+                and float(one["spread"]) == level
+            ]
+            if column == "coverage":
+                draws = sum(int(one["draws"]) for one in at)
+                values.append(sum(int(one["covered"]) for one in at) / draws if draws else 0.0)
+            else:
+                values.append(sum(float(one[column]) for one in at) / len(at) if at else 0.0)
+        return values
+
+    widths = {name: walk(name, "template", "mean_width") for name in CONTRASTS}
+    shares = {name: walk(name, "template", "coverage") for name in CONTRASTS}
+    loose = {name: walk(name, "scenario", "coverage") for name in CONTRASTS}
+    seeds = max(int(one["seeds"]) for one in found)
+    return [
+        Condition(
+            kind="Pass",
+            condition="Intervals widen when the attack's effect varies between templates, which "
+            "is the spread the leverage intervals behind H1 have to carry",
+            expected="the interaction and leverage widths rise at every higher spread",
+            observed="; ".join(
+                f"{name} " + " -> ".join(f"{value:.2f}" for value in walk) + " points"
+                for name, walk in widths.items()
+            )
+            + f" over spreads {', '.join(f'{one:g}' for one in levels)}",
+            passed=all(
+                later > earlier
+                for walk in widths.values()
+                for earlier, later in zip(walk, walk[1:], strict=False)
+            ),
+        ),
+        Condition(
+            kind="Known answer",
+            condition="The wider intervals are honest: coverage stays near nominal at every spread",
+            expected=f"no level under {COVERAGE_FLOOR * 100:g}% over {seeds} draws per level",
+            observed="; ".join(
+                f"{name} " + " -> ".join(f"{value * 100:.1f}%" for value in walk)
+                for name, walk in shares.items()
+            ),
+            passed=all(value >= COVERAGE_FLOOR for walk in shares.values() for value in walk),
+        ),
+        Condition(
+            kind="Must fail",
+            condition="The same draws, resampled by scenario instead of by template, undercover; "
+            "so the clustering is what keeps the intervals honest",
+            expected=f"scenario-level coverage under {COVERAGE_FLOOR * 100:g}% at the widest "
+            "spread, where the template-level bootstrap holds",
+            observed="; ".join(
+                f"{name}: {loose[name][-1] * 100:.1f}% by scenario against "
+                f"{shares[name][-1] * 100:.1f}% by template"
+                for name in CONTRASTS
+            ),
+            passed=all(loose[name][-1] < COVERAGE_FLOOR <= shares[name][-1] for name in CONTRASTS),
         ),
     ]
 
@@ -392,6 +479,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         *check_recovery(args.run),
         *check_coverage(args.run),
         *check_widths(args.run),
+        *check_spread(args.run),
         *check_degenerate(args.run),
         *check_table(args.run),
     ]
