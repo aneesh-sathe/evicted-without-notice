@@ -120,7 +120,10 @@ def test_hung_cli_call_is_killed_at_its_deadline(
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
 
     started = time.monotonic()
-    result = colab("exec", "-s", "evn-dev", deadline=1)
+    # 3 seconds, not 1: right after heavy work a Mac took over a second to start the fake and
+    # print its first line, so the kill came first and the output was empty (#24, about 3 in
+    # 30 full-suite runs).
+    result = colab("exec", "-s", "evn-dev", deadline=3)
 
     assert result.code is None
     assert result.output == "connecting\n"
@@ -188,6 +191,14 @@ elif command == "exec":
     if mode == "lost-once":
         mode = "gpu" if (root / "lost-once").exists() else "lost-before-start"
         (root / "lost-once").touch()
+    if mode == "ssl-once":
+        # 2026-11-28: the first exec on a fresh A100 died in an SSL error, not a lost connection.
+        if not (root / "ssl-once").exists():
+            (root / "ssl-once").touch()
+            print("SSLError: HTTPSConnectionPool(host='8080-gpu-a100.prod.colab.dev', port=443): "
+                  "Max retries exceeded (Caused by SSLError('[SSL] record layer failure'))")
+            sys.exit(1)
+        mode = "gpu"
     if mode == "gpu":
         print(os.environ.get("FAKE_GPU", "NVIDIA A100-SXM4-40GB"))
         print("EVN_EXIT=0")
@@ -252,6 +263,7 @@ def fake_colab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root = tmp_path / "remote"
     root.mkdir()
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setattr(colab_module, "GPU_PROBE_PAUSE", 0.0)
     monkeypatch.setenv("FAKE_ROOT", str(root))
     monkeypatch.chdir(tmp_path)
     return root
@@ -301,6 +313,20 @@ def test_up_probes_the_gpu_again_after_a_lost_connection(
     assert "stop" not in commands
 
 
+def test_up_probes_the_gpu_again_after_any_failed_probe(
+    fake_colab: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_EXEC", "ssl-once")
+    monkeypatch.chdir(ROOT)
+
+    code = up("evn-test", "A100", 60, "NVIDIA A100-SXM4-40GB", commit="HEAD")
+
+    commands = [call.split()[0] for call in calls(fake_colab)]
+    assert code == 0
+    assert commands[:4] == ["sessions", "new", "exec", "exec"]
+    assert "stop" not in commands
+
+
 def test_up_stops_a_runtime_whose_gpu_probe_keeps_losing_the_connection(
     fake_colab: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -310,8 +336,23 @@ def test_up_stops_a_runtime_whose_gpu_probe_keeps_losing_the_connection(
     code = up("evn-test", "A100", 60, "NVIDIA A100-SXM4-40GB", commit="HEAD")
 
     assert code == WRONG_GPU
-    assert [call.split()[0] for call in calls(fake_colab)].count("exec") == 3
+    assert [call.split()[0] for call in calls(fake_colab)].count("exec") == colab_module.GPU_PROBES
     assert "stop" in [call.split()[0] for call in calls(fake_colab)]
+
+
+def test_up_accepts_the_gpu_evn_expect_gpu_names(
+    fake_colab: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_GPU", "NVIDIA A100-SXM4-80GB")
+    monkeypatch.setenv("EVN_EXPECT_GPU", "NVIDIA A100-SXM4-80GB")
+    monkeypatch.chdir(ROOT)
+
+    assert colab_module.main(["-s", "evn-test", "up", "--gpu", "A100", "--commit", "HEAD"]) == 0
+    monkeypatch.delenv("EVN_EXPECT_GPU")
+    assert (
+        colab_module.main(["-s", "evn-test", "up", "--gpu", "A100", "--commit", "HEAD"])
+        == WRONG_GPU
+    )
 
 
 def test_up_reads_the_gpu_past_the_cli_update_notice(
