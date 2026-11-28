@@ -476,21 +476,30 @@ def run_remote(session: str, command: str, timeout: float, sync: SyncTarget | No
     return code
 
 
-GPU_PROBES = 3
+GPU_PROBES = 5
 """Tries at reading a fresh runtime's GPU. On 2026-11-17 the probe lost its connection on two fresh
-A100s in a row, and `up` stopped both; on two more, 1 of 8 probes lost it and the next answered."""
+A100s in a row, and `up` stopped both; on two more, 1 of 8 probes lost it and the next answered.
+On 2026-11-24 three probes in a row lost it. On 2026-11-28 the first probe died in an SSL error
+instead, which `up` read as no GPU, so it stopped a good A100 that had taken an hour to get."""
+GPU_PROBE_PAUSE = 30.0
+"""Seconds between GPU probes, so a runtime still coming up gets time to answer."""
 
 
 def assigned_gpu(session: str) -> str:
-    """The GPU name nvidia-smi reports on the runtime, or "" if it reports none."""
+    """The GPU name nvidia-smi reports on the runtime, or "" if it reports none.
+
+    A probe that doesn't answer, whether its connection was lost or the CLI failed some other
+    way, is tried again after a pause. An answer naming another GPU is final."""
     query = "nvidia-smi --query-gpu=name --format=csv,noheader"
-    for _ in range(GPU_PROBES):
+    for probe in range(GPU_PROBES):
+        if probe:
+            time.sleep(GPU_PROBE_PAUSE)
         script = remote_command(session, query).script
         result = colab("exec", "-s", session, "--timeout", "300", stdin=script, deadline=420)
-        if not result.lost:
-            break
-    lines = remote_lines(result.output)
-    return lines[0] if remote_exit_code(result.output) == 0 and lines else ""
+        lines = remote_lines(result.output)
+        if remote_exit_code(result.output) == 0 and lines:
+            return lines[0]
+    return ""
 
 
 def git(*args: str) -> str:
