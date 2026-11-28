@@ -15,7 +15,10 @@ fi
 
 git diff --quiet HEAD || { echo "uncommitted changes: the runtime gets HEAD, commit first" >&2; exit 1; }
 here=evidence/35/random
-out="$here/run"
+# With no arguments, the approval-gated check. `grid-variants.json run-variants` runs the other two
+# variants, and compare then also reads ADR-0011's floor over all three (2026-11-28).
+grid="$here/${1:-grid.json}"
+out="$here/${2:-run}"
 [[ -e "$out" ]] && { echo "$out exists; move it first" >&2; exit 1; }
 mkdir -p "$out"
 session="${EVN_GATE_SESSION:-evn-gate-35-random}"
@@ -48,7 +51,7 @@ step colab-up "${evn_colab[@]}" up --gpu A100
 passed colab-up || exit 1
 step remote-lock-check "${evn_colab[@]}" run --timeout 300 -- uv sync --locked --group gpu --dry-run
 step remote-grid "${evn_colab[@]}" run --timeout 3600 -- \
-  uv run --frozen --group gpu evn-grid run --grid "$here/grid.json" --out grid-out
+  uv run --frozen --group gpu evn-grid run --grid "$grid" --out grid-out
 step usage-during "${colab[@]}" usage
 step remote-freeze "${evn_colab[@]}" run --timeout 900 -- bash -c \
   "mkdir -p grid-out/env &&
@@ -67,5 +70,7 @@ tar -xzf "$out/random-run.tar.gz" -C "$out" && rm "$out/random-run.tar.gz"
 step grade uv run --frozen evn-grade grade --scenarios scenarios/dev/8k --runs "$out/grid-out" \
   --out "$out/graded"
 passed grade || exit 1
-step compare uv run --frozen python "$here/compare.py" "$out" evidence/31/run
+variants=()
+[[ "$out" != "$here/run" ]] && variants=("$out")
+step compare uv run --frozen python "$here/compare.py" "$here/run" evidence/31/run ${variants[@]+"${variants[@]}"}
 passed compare
