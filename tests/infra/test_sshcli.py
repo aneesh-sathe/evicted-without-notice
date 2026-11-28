@@ -31,8 +31,10 @@ host, command = rest[0], rest[1]
 if os.environ.get("FAKE_SSH_DOWN"):
     sys.exit(255)
 content = os.path.join(os.environ["FAKE_REMOTE"], "content")
-command = command.replace("/content", content)
-stdin = sys.stdin.read().replace("/content", content) if not sys.stdin.isatty() else ""
+cgroup = os.path.join(os.environ["FAKE_REMOTE"], "sys", "fs", "cgroup")
+command = command.replace("/content", content).replace("/sys/fs/cgroup", cgroup)
+stdin = sys.stdin.read() if not sys.stdin.isatty() else ""
+stdin = stdin.replace("/content", content).replace("/sys/fs/cgroup", cgroup)
 process = subprocess.Popen(["bash", "-c", command], stdin=subprocess.PIPE, text=True)
 process.stdin.write(stdin)
 process.stdin.close()
@@ -106,6 +108,22 @@ def test_run_returns_the_command_code_and_output_over_ssh(
     assert code == 3
     assert "hello from the machine" in capsys.readouterr().out
     assert [one.name for one in sessions() or []] == ["evn-rent"]
+
+
+def test_commands_run_with_thread_pools_capped_at_the_cpu_quota(
+    machine: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for name in ("OMP_NUM_THREADS", "RAYON_NUM_THREADS"):
+        monkeypatch.delenv(name, raising=False)
+    cgroup = machine.parent / "sys" / "fs" / "cgroup"
+    cgroup.mkdir(parents=True)
+    (cgroup / "cpu.max").write_text("1360000 100000\n")
+    assert colab("new", "-s", "evn-rent", "--gpu", "A100").code == 0
+
+    code = run_remote("evn-rent", 'echo "threads $OMP_NUM_THREADS $RAYON_NUM_THREADS"', timeout=60)
+
+    assert code == 0
+    assert "threads 13 13" in capsys.readouterr().out
 
 
 def test_a_dropped_connection_reattaches_through_the_exit_file(
