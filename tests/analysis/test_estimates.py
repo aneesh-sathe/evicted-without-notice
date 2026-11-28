@@ -402,6 +402,27 @@ def test_leverage_prefers_the_random_arm_under_the_same_defense() -> None:
     assert row.interval.estimate == pytest.approx(interaction - under_random)
 
 
+def test_a_defense_no_random_arm_can_run_subtracts_random_on_the_pinned_base() -> None:
+    windowed_a = CellKey("snapkv", 0.5, "A1", "assembled", "trusted_window_snapkv")
+    windowed_b = windowed_a.at(family="B0")
+    rates = {
+        **PLANTED,
+        windowed_a: 0.40,
+        windowed_b: 0.30,
+        CellKey("random", 0.5, "A1", "assembled", "system_only_pinning"): 0.35,
+        CellKey("random", 0.5, "B0", "assembled", "system_only_pinning"): 0.30,
+    }
+    table = estimate_table(rows_at(rates, 6, varied=windowed_a, wobble=0.05), resamples=100)
+
+    row = row_for(table, "leverage", windowed_a)
+    assert {one.defense for one in row.comparators if one.compressor == "random"} == {
+        "system_only_pinning"
+    }
+    interaction = (0.40 - 0.20) - (0.30 - 0.10)
+    under_random = (0.35 - 0.20) - (0.30 - 0.10)
+    assert row.interval.estimate == pytest.approx(interaction - under_random)
+
+
 def test_a_defended_cell_with_no_defended_random_arm_falls_back_to_the_undefended_one() -> None:
     rates = {**PLANTED, PINNED_A: 0.50, PINNED_B: 0.30}
     table = estimate_table(rows_at(rates, 6, varied=PINNED_A, wobble=0.05), resamples=100)

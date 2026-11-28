@@ -330,12 +330,18 @@ def _comparison(pooled: Counted, cell: CellKey) -> Comparison | None:
     return None
 
 
+BASE_DEFENSE = "system_only_pinning"
+"""Every arm's base layout (ADR-0009)."""
+
+
 def _random_cell(pooled: Counted, cell: CellKey) -> CellKey | None:
-    """Random eviction at the same retention, under the same defense if the grid ran one."""
+    """Random eviction at the same retention: under the same defense if the grid ran one, else on
+    the pinned base, else undefended. Trusted-window SnapKV applies to SnapKV alone, so no Random
+    arm shares its defense, and its leverage subtracts Random on the base it sits on (#100)."""
     for candidate in dict.fromkeys(
-        option
+        cell.at(compressor=control, defense=defense)
         for control in RANDOM_CONTROLS
-        for option in (cell.at(compressor=control), cell.at(compressor=control, defense="none"))
+        for defense in (cell.defense, BASE_DEFENSE, "none")
     ):
         if _comparison(pooled, candidate) is not None:
             return candidate
