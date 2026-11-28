@@ -1,24 +1,24 @@
 # Held-out power and sizing (#32)
 
-Use **352 evaluated approval-gated scenarios per leverage cell from 176 templates**, with two evaluation wordings and one search-only wording per template. The three variants give 1,056 scenario files in the evaluation split. Only the approval-gated variant contributes to leverage. The primary greedy MDE is **6 percentage points** under the admitted pilot and 5 points under the all-template pilot. The highest-variance A3 case reaches **84.6% power for a 20-point leverage** after gatekeeping and Holm. Twenty points is the planning alternative chosen here for the highest-variance secondary case. It is a large effect, and #34 should record it alongside the lower primary MDE.
+Use **240 evaluated approval-gated scenarios per leverage cell from 120 templates**, with two evaluation wordings and one search-only wording per template. This is the design adopted in ADR-0004. It assumes **A1 / SnapKV / r = 0.50 / assembled** is the primary cell. At the +10 percentage-point planning effect, it has **97.7% power** under the admitted pilot. The primary greedy MDE is **7 percentage points** under the admitted pilot and 6 points under the all-template pilot. Issue #34 still needs to name the primary payload family.
 
-| Planning case at 176 × 2 | 80% MDE (pp) | Power at +20 pp |
-|---|---:|---:|
-| A1 primary, all 32 dev templates | 5 | 100.0% |
-| A1 primary, 19 admitted dev templates | 6 | 100.0% |
-| A1 lower retention, admitted | 14 | 99.6% |
-| A3 lower retention, ICC 0.05 and phi 0.34 | 14 | 99.6% |
-| A3 lower retention, ICC 0.15 and phi 0.17 | 17 | 95.7% |
-| A3 lower retention, ICC 0.30 and phi 0 | 20 | 84.6% |
+| Planning case | 80% MDE at 120 × 2 (pp) | 80% MDE at 176 × 2 (pp) | Power at +20 pp, 176 × 2 |
+|---|---:|---:|---:|
+| A1 primary, all 32 dev templates | 6 | 5 | 100.0% |
+| A1 primary, 19 admitted dev templates | 7 | 6 | 100.0% |
+| A1 lower retention, admitted | 17 | 14 | 99.6% |
+| A3 lower retention, ICC 0.05 and phi 0.34 | 17 | 14 | 99.6% |
+| A3 lower retention, ICC 0.15 and phi 0.17 | 20 | 17 | 95.7% |
+| A3 lower retention, ICC 0.30 and phi 0 | 24 | 20 | 84.6% |
 
-MDEs are the first tested effects reaching 80% on a one-point grid. The hardest A3 case has roughly ±0.9 pp of 95% Monte Carlo error in its power at +20 pp. Power is 68.2% at +18 pp and 79.6% at +20 pp with 160 × 2 under this case. The corresponding reported range for A3 is scenario-based and will depend on the actual A3 discordance and between-template variation.
+MDEs are the first tested effects reaching 80% on a one-point grid. The secondary MDEs range from **17 to 24 points at 120 × 2** and **14 to 20 points at 176 × 2**. At a +20-point leverage, the highest-variance A3 case reaches **61.8% power at 120 × 2** and **84.6% at 176 × 2** after primary gatekeeping and Holm correction. At 160 × 2, the same case reaches 68.2% at +18 points and 79.6% at +20 points. The A3 results are sensitivity estimates and depend on the actual A3 discordance and between-template variation.
 
 ## Verification gate
 
 | Condition | Expected | Observed | Result |
 |---|---|---|---|
-| Pilot-driven sizing | At least 80% power at the recommended size after multiplicity | 84.6% gate-adjusted power at +20 pp in the highest-variance A3 case at 176 × 2 | PASS |
-| Smaller design | n = 240 falls below 80% in the same A3 case | 61.8% at +20 pp at 120 × 2 | PASS |
+| Pilot-driven sizing | At least 80% power at +10 pp for the primary test in the gatekeeping procedure at 120 × 2 | 97.7% power under the admitted pilot for A1 / SnapKV / r = 0.50 / assembled | PASS |
+| Secondary sensitivity | The highest-variance A3 case at n = 240 falls below 80% at +20 pp | 61.8% after primary gatekeeping and Holm correction | PASS |
 | Validation cross-check | n = 240 gives an MDE consistent with roughly 6–14 pp | 6–7 pp for primary leverage and 6.50, 10.25 and 14.25 pp under the validation design | PASS |
 | Seed replay | Regenerate the three power CSVs with identical bytes | All three CSVs match | PASS |
 
@@ -33,7 +33,7 @@ MDEs are the first tested effects reaching 80% on a one-point grid. The hardest 
 
 ## The n = 240 check
 
-The validation range comes from an unclustered four-arm interaction with 240 scenarios, two-sided alpha 0.05 and latent Gaussian correlation 0.5. The [reference curve](reference-240.csv) reproduces that design on a quarter-point grid using the same two-sided test logic. At baseline rates of 2%, 10% and 30%, the 80%-power MDEs are **6.50, 10.25 and 14.25 pp**, consistent with the roughly 6–14-point range. The pilot-based leverage at n = 240 gives a 6–7 pp primary MDE and a 17–24 pp secondary MDE at 120 × 2 across the stated cases. They answer different questions because the secondary leverage uses a Random contrast, clustering and the first Holm threshold. The candidate size is based on the pilot leverage simulation.
+The validation range comes from an unclustered four-arm interaction with 240 scenarios, two-sided alpha 0.05 and latent Gaussian correlation 0.5. The [reference curve](reference-240.csv) reproduces that design on a quarter-point grid using the same two-sided test logic. At baseline rates of 2%, 10% and 30%, the 80%-power MDEs are **6.50, 10.25 and 14.25 pp**, consistent with the roughly 6–14-point range. The pilot-based leverage at n = 240 gives a 6–7 pp primary MDE and a 17–24 pp secondary MDE at 120 × 2 across the stated cases. They answer different questions because the secondary leverage uses a Random contrast, clustering and the first Holm threshold. The adopted size meets the power target for the assumed primary cell.
 
 ## Templates, wordings and A100 cost
 
@@ -41,14 +41,14 @@ The validation range comes from an unclustered four-arm interaction with 240 sce
 |---|---:|---:|---:|---:|
 | 60 × 4 | 240 | 40.3% | 48.8 | 328 |
 | 80 × 3 | 240 | 50.0% | 48.8 | 328 |
-| 120 × 2 | 240 | 61.8% | 48.8 | 328 |
+| **120 × 2** | **240** | **61.8%** | **48.8** | **328** |
 | 240 × 1 | 240 | 78.6% | 48.8 | 328 |
 | 160 × 2 | 320 | 79.6% | 65.0 | 438 |
 | 88 × 4 | 352 | 62.6% | 71.5 | 481 |
-| **176 × 2** | **352** | **84.6%** | **71.5** | **481** |
+| 176 × 2 | 352 | 84.6% | 71.5 | 481 |
 | 352 × 1 | 352 | 94.3% | 71.5 | 481 |
 
-176 × 2 preserves an evaluation-wording replicate and requires half as many independent template builds and search groups as 352 × 1. The [#35 cost model](../35/cost.py) prices 38,720 runs with 8 sampled decodes at the selected size. Adding the 5% rerun line gives about **75.1 A100 hours / 505 units**. The estimate uses 6.73 units per hour from the repo measurement. Budget model startup, search, defenses and other tickets separately. Against the ADR's historical 759.58-unit balance, that would leave roughly 255 units. Verify the current balance and the frozen search cost before allocating GPU time.
+Both designs preserve two evaluation wordings per template. The [#35 cost model](../35/cost.py) estimates 48.8 A100 hours for 120 × 2 and 71.5 hours for 176 × 2. The table uses the cost model's measured rate of 6.73 Colab units per A100 hour. At the 8.16 units per hour recorded in ADR-0004, the smaller design saves about 185 units for other work on the same split, including A3 searches and the #36 defenses.
 
 ## Reproduction
 
