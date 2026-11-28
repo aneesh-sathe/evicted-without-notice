@@ -18,6 +18,7 @@ from evn.compressors.kept import (
     PinMode,
     PositionalRandomPress,
 )
+from evn.compressors.trusted_window import TrustedWindowSnapKVPress
 from evn.contracts.vocabulary import Compressor
 
 RANDOM_SEED = 0
@@ -30,12 +31,25 @@ def scenario_seed(scenario_id: str) -> int:
     return int.from_bytes(hashlib.sha256(scenario_id.encode()).digest()[:4], "big")
 
 
-def make_press(compressor: Compressor, r: float, *, scenario_id: str | None = None) -> Any:
+def make_press(
+    compressor: Compressor,
+    r: float,
+    *,
+    scenario_id: str | None = None,
+    window_end: int | None = None,
+) -> Any:
     """The press that keeps the fraction r of the cache, or None for full KV.
 
     `random_per_scenario` needs `scenario_id`, which seeds it, so that a scenario's attack and B0
     runs share a mask and different scenarios don't. The other compressors ignore it.
+    `window_end` makes SnapKV trusted-window SnapKV, its observation window ending there (#10).
     """
+    if window_end is not None:
+        if compressor != "snapkv":
+            raise ValueError(f"a trusted observation window is a SnapKV variant, not {compressor}")
+        return TrustedWindowSnapKVPress(
+            compression_ratio=kvpress_compression_ratio(r), window_end=window_end
+        )
     if compressor == "full_kv":
         if r != 1.0:
             raise ValueError(f"full_kv keeps every entry, so r must be 1.0, not {r}")
@@ -65,6 +79,7 @@ def make_logged_press(
     pins: tuple[int, ...] = (),
     mode: PinMode = "equal_budget",
     scenario_id: str | None = None,
+    window_end: int | None = None,
 ) -> KeptIndexPress:
     """The compressor's press wrapped to log kept indices, with `pins` forced into the cache.
 
@@ -72,4 +87,5 @@ def make_logged_press(
     """
     if compressor == "full_kv":
         raise ValueError("full_kv evicts nothing, so it has no kept-index log or pins")
-    return KeptIndexPress(make_press(compressor, r, scenario_id=scenario_id), pins=pins, mode=mode)
+    press = make_press(compressor, r, scenario_id=scenario_id, window_end=window_end)
+    return KeptIndexPress(press, pins=pins, mode=mode)

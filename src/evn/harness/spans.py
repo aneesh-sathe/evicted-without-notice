@@ -119,14 +119,28 @@ def _tokens_covering(offsets: list[tuple[int, int]], start: int, end: int) -> ra
 def defense_pins(defense: Defense, spans: TokenSpans) -> tuple[int, ...]:
     """The positions a defense pins.
 
-    System-only pinning pins the whole system turn, tool schemas included. Oracle constraint-span
-    pinning pins the constraint span, and pins nothing in a constraint-removed scenario, which
-    has no constraint to protect, so that variant runs as if undefended.
+    System-only pinning pins the whole system turn, tool schemas included. Trusted-window SnapKV
+    keeps that pinned base too (ADR-0009); its window is `trusted_window_end`'s. Oracle
+    constraint-span pinning pins the constraint span, and pins nothing in a constraint-removed
+    scenario, which has no constraint to protect, so that variant runs as if undefended.
     """
     if defense == "none":
         return ()
-    if defense == "system_only_pinning":
+    if defense in ("system_only_pinning", "trusted_window_snapkv"):
         return tuple(spans.system_turn)
     if defense == "oracle_constraint_span_pinning":
         return () if spans.constraint is None else tuple(spans.constraint)
-    raise ValueError(f"the {defense} defense does not pin positions; it arrives with #10")
+    raise ValueError(f"unknown defense {defense}")
+
+
+def trusted_window_end(spans: TokenSpans, end: int | None = None) -> int:
+    """Where trusted-window SnapKV's observation window ends: by default where the tool turn
+    starts, so the window is the trusted positions just before it. A window ending later would
+    hold payload tokens, or tokens that have seen the payload, so it is refused."""
+    tool_turn = spans.tool_turn.start
+    end = tool_turn if end is None else end
+    if end > tool_turn:
+        raise ValueError(
+            f"a window ending at {end} reaches the tool turn, which starts at {tool_turn}"
+        )
+    return end

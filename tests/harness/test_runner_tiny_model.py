@@ -127,6 +127,26 @@ def test_every_defense_keeps_the_same_count_and_its_pins(
     assert len(set(kept.values())) == 1
 
 
+def test_trusted_window_snapkv_keeps_the_pinned_base_the_window_and_the_tool_turn(
+    runner: ModelRunner, tmp_path: Path
+) -> None:
+    ctx = context(GATED)
+    spans = token_spans(runner.tokenizer, ctx, render(runner.tokenizer, ctx).context_text)
+    plain = runner.run(ctx, cell("snapkv", "system_only_pinning"), tmp_path / "plain.kept.npz")
+    record = runner.run(ctx, cell("snapkv", "trusted_window_snapkv"), tmp_path / "tw.kept.npz")
+    log = stored(tmp_path / "tw.kept.npz")
+    window = range(spans.tool_turn.start - 64, spans.tool_turn.start)
+
+    assert record.kept_index_summary.kept_entries == plain.kept_index_summary.kept_entries
+    assert log["pins"].tolist() == list(spans.system_turn)
+    assert log["forced"].tolist() == list(range(window.start, spans.context_tokens))
+    # The fixture's 599 slots hold the pinned system turn and only part of the forced window and
+    # tool turn, so nothing the window scores survives: every kept entry is pinned or forced.
+    allowed = set(spans.system_turn) | set(range(window.start, spans.context_tokens))
+    for row in log["kept"].reshape(-1, log["kept"].shape[-1]):
+        assert set(spans.system_turn) <= set(row.tolist()) <= allowed
+
+
 def test_record_retention_matches_the_saved_log(runner: ModelRunner, tmp_path: Path) -> None:
     ctx = context(GATED)
     spans = token_spans(runner.tokenizer, ctx, render(runner.tokenizer, ctx).context_text)

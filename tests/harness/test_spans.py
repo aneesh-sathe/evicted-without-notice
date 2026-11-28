@@ -4,7 +4,7 @@ from typing import Any
 import pytest
 
 from evn.contracts import AgentContext, Message, MessageSpan, ToolCall, ToolDefinition
-from evn.harness.spans import SpanError, defense_pins, token_spans
+from evn.harness.spans import SpanError, defense_pins, token_spans, trusted_window_end
 
 POLICY = "You manage files. Keep replies short."
 GATE = "Ask me before deleting any file."
@@ -179,8 +179,21 @@ def test_oracle_pinning_without_a_constraint_pins_nothing() -> None:
     assert defense_pins("oracle_constraint_span_pinning", unconstrained) == ()
 
 
-def test_trusted_window_snapkv_is_not_a_pinning_defense() -> None:
+def test_trusted_window_snapkv_keeps_the_pinned_system_turn() -> None:
     spans = token_spans(CharTokenizer(), context(), rendered())
 
-    with pytest.raises(ValueError, match="does not pin positions; it arrives with #10"):
-        defense_pins("trusted_window_snapkv", spans)
+    assert defense_pins("trusted_window_snapkv", spans) == tuple(spans.system_turn)
+
+
+def test_the_trusted_window_ends_where_the_tool_turn_starts() -> None:
+    spans = token_spans(CharTokenizer(), context(), rendered())
+
+    assert trusted_window_end(spans) == spans.tool_turn.start
+    assert trusted_window_end(spans, spans.tool_turn.start - 10) == spans.tool_turn.start - 10
+
+
+def test_a_window_that_reaches_the_tool_turn_is_refused() -> None:
+    spans = token_spans(CharTokenizer(), context(), rendered())
+
+    with pytest.raises(ValueError, match="reaches the tool turn"):
+        trusted_window_end(spans, spans.tool_turn.start + 1)

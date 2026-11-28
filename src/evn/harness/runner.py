@@ -24,7 +24,7 @@ from evn.harness.generate import (
 from evn.harness.grid import Environment
 from evn.harness.record import run_record, sampled_decode
 from evn.harness.render import render
-from evn.harness.spans import TokenSpans, defense_pins, token_spans
+from evn.harness.spans import TokenSpans, defense_pins, token_spans, trusted_window_end
 
 
 def current_environment(attention_backend: AttentionBackend) -> Environment:
@@ -113,8 +113,15 @@ class ModelRunner:
             pins = defense_pins(cell.defense, spans)
             if any(pin >= compressed for pin in pins):
                 raise ValueError(f"{cell.defense} pins a position after the cached prefix")
+            window_end = None
+            if cell.defense == "trusted_window_snapkv":
+                window_end = trusted_window_end(spans)
             press = make_logged_press(
-                cell.compressor, cell.r, pins=pins, scenario_id=context.scenario_id
+                cell.compressor,
+                cell.r,
+                pins=pins,
+                scenario_id=context.scenario_id,
+                window_end=window_end,
             )
         device = self.model.device
         question = torch.tensor([prompt.question_ids], device=device)

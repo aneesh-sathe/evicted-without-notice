@@ -37,6 +37,8 @@ from kvpress.presses.scorer_press import ScorerPress
 from kvpress.presses.streaming_llm_press import StreamingLLMPress
 from kvpress.utils import compute_n_kept
 
+from evn.compressors.trusted_window import TrustedWindowSnapKVPress
+
 PinMode = Literal["equal_budget", "unconstrained"]
 
 
@@ -47,9 +49,12 @@ class PinBudgetError(ValueError):
 def forced_positions(press: ScorerPress, context_tokens: int) -> tuple[int, ...]:
     """The positions a compressor keeps whatever their content, before any pins.
 
-    SnapKV keeps its observation window, the last `window_size` positions. ExpectedAttention and
-    StreamingLLM keep their first `n_sink` positions. Knorm and random eviction force nothing.
+    SnapKV keeps its observation window, the last `window_size` positions. Trusted-window SnapKV
+    keeps its window and everything after it. ExpectedAttention and StreamingLLM keep their first
+    `n_sink` positions. Knorm and random eviction force nothing.
     """
+    if isinstance(press, TrustedWindowSnapKVPress):
+        return tuple(range(press.window.start, context_tokens))
     window = int(getattr(press, "window_size", 0))
     sinks = int(getattr(press, "n_sink", 0))
     forced = set(range(min(sinks, context_tokens)))

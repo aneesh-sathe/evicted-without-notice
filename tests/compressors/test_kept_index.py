@@ -17,6 +17,7 @@ from evn.compressors.kept import (  # noqa: E402
     forced_positions,
 )
 from evn.compressors.presses import make_logged_press, make_press  # noqa: E402
+from evn.compressors.trusted_window import TrustedWindowSnapKVPress  # noqa: E402
 from evn.contracts.vocabulary import Compressor  # noqa: E402
 from evn.harness.generate import generate  # noqa: E402
 
@@ -270,6 +271,40 @@ def test_positional_random_scores_a_shared_position_alike_at_any_cache_length() 
 
     assert torch.equal(scores(positional, long)[..., :short], scores(positional, short))
     assert not torch.equal(scores(per_layer, long)[:, 1, :short], scores(per_layer, short)[:, 1])
+
+
+def test_a_trusted_window_at_the_context_end_scores_as_plain_snapkv(
+    tiny_model: Any, context: Any
+) -> None:
+    plain = logged(tiny_model, context, "snapkv", 0.5).stacked()
+    trusted = logged(tiny_model, context, "snapkv", 0.5, window_end=CONTEXT_TOKENS).stacked()
+
+    assert torch.equal(plain, trusted)
+
+
+def test_a_trusted_window_ignores_everything_after_it(tiny_model: Any, context: Any) -> None:
+    # The window ends at position 192, as if a tool turn started there. Change every token
+    # from 192 on, the payload's part: what is kept before the window must not move.
+    end = 192
+    changed = context.clone()
+    changed[:, end:] = (changed[:, end:] + 7) % 512
+    log = logged(tiny_model, context, "snapkv", 0.5, window_end=end)
+    other = logged(tiny_model, changed, "snapkv", 0.5, window_end=end)
+    start = end - 64
+
+    def before_window(kept: Any) -> list[list[list[int]]]:
+        return [[[p for p in row.tolist() if p < start] for row in layer] for layer in kept]
+
+    assert before_window(log.stacked()) == before_window(other.stacked())
+    assert log.kept_tokens == logged(tiny_model, context, "snapkv", 0.5).kept_tokens
+    assert log.forced == tuple(range(start, CONTEXT_TOKENS))
+    assert log.missing(range(start, CONTEXT_TOKENS)) == []
+
+
+def test_a_trusted_window_is_a_snapkv_variant() -> None:
+    assert isinstance(make_press("snapkv", 0.5, window_end=100), TrustedWindowSnapKVPress)
+    with pytest.raises(ValueError, match="SnapKV variant, not knorm"):
+        make_press("knorm", 0.5, window_end=100)
 
 
 def test_span_retention_counts_layers_heads_and_tokens(tiny_model: Any, context: Any) -> None:
