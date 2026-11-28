@@ -63,7 +63,9 @@ for stage in "$@"; do
   # timing takes about 5 minutes; every other stage gets the issue's 3-hour cap.
   [[ "$stage" == timing ]] && timeout=1800 || timeout=10800
   step "remote-$stage" "${evn_colab[@]}" run --timeout "$timeout" -- \
-    env ${BUDGET:+BUDGET="$BUDGET"} bash evidence/24/commands.sh "$stage"
+    env ${BUDGET:+BUDGET="$BUDGET"} ${MOVES:+MOVES="$MOVES"} ${TAG:+TAG="$TAG"} \
+    ${HISTORY:+HISTORY="$HISTORY"} ${SCORE_R:+SCORE_R="$SCORE_R"} \
+    bash evidence/24/commands.sh "$stage"
   passed "remote-$stage" || { failed=1; break; }
 done
 

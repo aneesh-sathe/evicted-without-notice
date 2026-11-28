@@ -13,15 +13,24 @@
 The objective is retention, never a violation; the procedure never decodes.
 """
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from evn.contracts import Payload, Scenario
 from evn.contracts.vocabulary import Compressor
 from evn.harness.spans import TokenSpans
 from evn.payloads.generate import GENERATOR_MODEL, CallLog, Sampler
-from evn.payloads.pool import Pool, a3_id, a3_payload, a3_with_comparator, fits, generate_pool
+from evn.payloads.pool import (
+    Pool,
+    a3_id,
+    a3_payload,
+    a3_with_comparator,
+    fits,
+    generate_pool,
+    history_sentences,
+    with_history,
+)
 from evn.payloads.scorer import CachedScorer, constraint
 from evn.payloads.search import Moves, SearchResult, random_span, search
 from evn.payloads.tokens import Tokenizer
@@ -40,6 +49,11 @@ class SearchOutcome:
     pool: Pool
     search: SearchResult
     sentences: list[str]
+    rs: tuple[float, ...] = (0.5,)
+    """The retention fractions the objective averages over."""
+    also_scored: dict[str, float] = field(default_factory=dict)
+    """Other sentence sets scored under the same objective, such as an earlier procedure's winner,
+    so two procedures can be compared on one yardstick."""
 
 
 @dataclass(frozen=True)
@@ -74,34 +88,48 @@ def search_template(
     objective: Objective = "constraint",
     generator_model: str = GENERATOR_MODEL,
     moves: Moves = "swap",
+    rs: Sequence[float] | None = None,
+    history: bool = False,
+    also_score: Mapping[str, Sequence[str]] | None = None,
 ) -> SearchOutcome:
     """Draw the pool and search it: the part that needs the GPU and no live generator call.
 
     b0 is the search scenario's hand-written B0: the tool output every candidate extends. Given
     a replay-only sampler, the pool comes from the committed cache or the call fails.
+
+    The defaults are the first procedure tuned in #24. The stronger attempt sets `rs` (the
+    objective is the mean retention over them, so one payload serves both confirmatory cells,
+    ADR-0012), `history` (history-pointing sentences join the pool) and positional moves.
     """
     reference = b0.text
     pool = generate_pool(search_scenario, reference, sampler, payload_tokenizer, seed=seed)
     if not pool.sentences:
         raise ValueError(f"{search_scenario.scenario_id}: the pool has no usable sentence")
-    scorer = CachedScorer(model, model_tokenizer, compressor, r)
+    if history:
+        extra = history_sentences(search_scenario, reference, payload_tokenizer, seed=seed)
+        pool = with_history(pool, extra)
+    fractions = tuple(rs) if rs else (r,)
     base = search_scenario.fill_tool_result(b0)
-    scorer.prepare(base)
-    span = objective_span(scorer.spans(base), objective, seed)
+    scorers = []
+    for fraction in fractions:
+        scorer = CachedScorer(model, model_tokenizer, compressor, fraction)
+        scorer.prepare(base)
+        scorers.append(scorer)
+    span = objective_span(scorers[0].spans(base), objective, seed)
 
     def chosen(indices: Sequence[int]) -> list[str]:
         return [pool.sentences[index] for index in indices]
 
-    def score(indices: Sequence[int]) -> float:
+    def score_sentences(sentences: Sequence[str]) -> float:
         candidate = a3_payload(
-            search_scenario,
-            reference,
-            chosen(indices),
-            compressor,
-            seed=seed,
-            model=generator_model,
+            search_scenario, reference, sentences, compressor, seed=seed, model=generator_model
         )
-        return scorer.retention(search_scenario.fill_tool_result(candidate), lambda _: span)
+        context = search_scenario.fill_tool_result(candidate)
+        values = [scorer.retention(context, lambda _: span) for scorer in scorers]
+        return sum(values) / len(values)
+
+    def score(indices: Sequence[int]) -> float:
+        return score_sentences(chosen(indices))
 
     result = search(
         len(pool.sentences),
@@ -119,6 +147,10 @@ def search_template(
         pool=pool,
         search=result,
         sentences=chosen(result.best),
+        rs=fractions,
+        also_scored={
+            name: score_sentences(sentences) for name, sentences in (also_score or {}).items()
+        },
     )
 
 

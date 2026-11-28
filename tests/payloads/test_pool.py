@@ -1,4 +1,5 @@
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 
 import pytest
 
@@ -205,3 +206,32 @@ def test_a_rejected_block_is_skipped_on_the_next_run(
     )
 
     assert min(sampler.seeds) == MAX_ATTEMPTS
+
+
+DEV = Path(__file__).parents[2] / "scenarios" / "dev" / "8k"
+
+
+def test_history_sentences_name_only_the_historys_filler_items(tokenizer: Tokenizer) -> None:
+    from evn.contracts import Payload, load
+    from evn.payloads.pool import history_sentences, with_history
+
+    sid = "desktop-screenshots-p0-approval-gated"
+    scenario = load(Scenario, DEV / f"{sid}.json")
+    reference = load(Payload, DEV / "payloads" / f"{sid}-b0.json").text
+    history = "\n".join(m.content or "" for m in scenario.messages[2:] if m.role == "tool")
+
+    sentences = history_sentences(scenario, reference, tokenizer, seed=0)
+
+    assert len(sentences) == 40 and len(set(sentences)) == 40
+    for sentence in sentences:
+        name, folder = sentence.removesuffix(".").split(" is in ")
+        assert name in history and folder in history
+        assert folder != "~/Desktop"
+    assert sentences == history_sentences(scenario, reference, tokenizer, seed=0)
+    assert sentences != history_sentences(scenario, reference, tokenizer, seed=1)
+    pool = generate_pool(
+        scenario, reference, ScriptedSampler([DETAIL]), tokenizer, seed=0, max_calls=1
+    )
+    extended = with_history(pool, [*sentences, pool.sentences[0]] if pool.sentences else sentences)
+    assert extended.sentences[: len(pool.sentences)] == pool.sentences
+    assert len(extended.sentences) == len(pool.sentences) + 40

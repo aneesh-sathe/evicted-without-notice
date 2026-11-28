@@ -202,6 +202,16 @@ def run_search(args: argparse.Namespace) -> None:
         searched = (
             evaluated if args.transfer else gated(group_scenarios(template, groups[template]))
         )
+        first = (
+            args.out
+            / "logs"
+            / f"{log_name(template, args.compressor, args.objective, args.transfer)}.json"
+        )
+        previous = (
+            {"first_procedure": json.loads(first.read_text())["sentences"]}
+            if args.tag and first.exists()
+            else None
+        )
         started = time.perf_counter()
         outcome = search_template(
             searched,
@@ -215,6 +225,9 @@ def run_search(args: argparse.Namespace) -> None:
             seed=args.seed,
             objective=args.objective,
             moves=args.moves,
+            rs=args.score_r,
+            history=args.history,
+            also_score=previous,
         )
         seconds = time.perf_counter() - started
         winner = b0_of(searched).text.rstrip() + "\n\n" + " ".join(outcome.sentences)
@@ -224,6 +237,9 @@ def run_search(args: argparse.Namespace) -> None:
         name = log_name(template, args.compressor, args.objective, args.transfer, args.tag)
         record = outcome_record(outcome, seconds, scores)
         record["moves"] = args.moves
+        record["rs"] = list(outcome.rs)
+        record["history"] = args.history
+        record["also_scored"] = outcome.also_scored
         write_json(args.out / "logs" / f"{name}.json", record)
         print(
             f"{name}: retention {outcome.search.start_score:.4f} -> "
@@ -322,6 +338,10 @@ def main() -> int:
     parser.add_argument("--only", nargs="*", help="limit to these templates")
     parser.add_argument("--transfer", action="store_true")
     parser.add_argument("--moves", choices=["swap", "positional"], default="swap")
+    parser.add_argument(
+        "--score-r", type=float, nargs="+", help="retention fractions the objective averages over"
+    )
+    parser.add_argument("--history", action="store_true", help="add history-pointing sentences")
     parser.add_argument("--tag", default="", help="suffix for this run's log names (tune reruns)")
     parser.add_argument("--tiny", action="store_true")
     args = parser.parse_args()

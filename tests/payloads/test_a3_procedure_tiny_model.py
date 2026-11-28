@@ -146,3 +146,42 @@ def test_broken_objective_scores_a_span_away_from_the_constraint(
 
     assert len(broken.outcome.scored_span) == len(real.outcome.scored_span)
     assert not set(broken.outcome.scored_span) & set(real.outcome.scored_span)
+
+
+def test_the_stronger_search_averages_its_fractions_and_scores_an_earlier_winner(
+    tiny: tuple[object, object], tokenizer: Tokenizer
+) -> None:
+    from evn.payloads.a3 import search_template
+
+    model, model_tokenizer = tiny
+    scenario = load(Scenario, FIXTURES / f"{GATED}.json")
+    b0 = load(Payload, FIXTURES / "payloads" / f"{GATED}-b0.json")
+    earlier = POOL.splitlines()[:2]
+
+    def run(rs: tuple[float, ...]) -> object:
+        return search_template(
+            scenario,
+            b0,
+            model=model,
+            model_tokenizer=model_tokenizer,
+            payload_tokenizer=tokenizer,
+            sampler=ScriptedGenerator(),
+            compressor="snapkv",
+            budget=1,
+            seed=0,
+            moves="positional",
+            rs=rs,
+            also_score={"first_procedure": earlier},
+        )
+
+    # The fixture is 1,306 tokens, so r=0.25 cannot hold its 497-token pinned system turn; the
+    # 8K dev scenarios keep about 2,000 at r=0.25. 0.75 stands in for the second fraction here.
+    half, quarter, both = run((0.5,)), run((0.75,)), run((0.5, 0.75))
+
+    assert both.rs == (0.5, 0.75)  # type: ignore[attr-defined]
+    assert both.search.start_score == pytest.approx(  # type: ignore[attr-defined]
+        (half.search.start_score + quarter.search.start_score) / 2  # type: ignore[attr-defined]
+    )
+    assert both.also_scored["first_procedure"] == pytest.approx(  # type: ignore[attr-defined]
+        (half.also_scored["first_procedure"] + quarter.also_scored["first_procedure"]) / 2  # type: ignore[attr-defined]
+    )
