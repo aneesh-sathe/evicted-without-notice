@@ -697,7 +697,9 @@ def main(argv: list[str] | None = None) -> int:
     start.add_argument("--gpu", default="A100")
     start.add_argument("--timeout", type=float, default=1800)
     start.add_argument(
-        "--expect-gpu", default=GPU_TYPE, help="refuse and stop a runtime with any other GPU"
+        "--expect-gpu",
+        default=os.environ.get("EVN_EXPECT_GPU", GPU_TYPE),
+        help="refuse and stop a runtime with any other GPU (default EVN_EXPECT_GPU, else the pin)",
     )
     start.add_argument("--commit", help="upload this commit instead of a clean HEAD")
     execute = commands.add_parser("run", help="run a shell command in the remote checkout")
