@@ -16,3 +16,12 @@ Every GPU run, from smoke tests to pilots and confirmatory cells, uses a Colab A
 - A Colab runtime can be reclaimed, and Google publishes no maximum lifetime, so long grids run as resumable chunks (#6). `evn-colab run --sync` copies finished records to the Mac on a fixed interval, so a lost runtime costs one interval of runs, or one slow poll if longer, and `evn-colab push` resumes the grid on a new runtime (#50, `evidence/50/`).
 - Four separate runtimes gave byte-identical generations over two days (`evidence/49/`), so moving a grid between runtimes hasn't changed results so far.
 - `evn-colab up` uploads the committed tree, not the working copy, so every remote run maps to a commit.
+
+## Amendment, 2026-11-28: a rented RunPod A100-SXM4-80GB
+
+From 20:42 UTC on 2026-11-27 Colab answered nearly every A100 request with "Service Unavailable": one usable runtime, about 8 minutes, in 24 hours of hourly tries. About 85 A100 hours of work were waiting (the six queued gate and tune jobs, the rest of A3, and the held-out block for #35 and #36). Aneesh decided on 2026-11-28 to rent a GPU, and chose a RunPod A100-SXM4-80GB on Community Cloud ($1.39 an hour) after RunPod showed no A100-SXM4-40GB in stock.
+
+- **Same chip, more memory.** The 80 GB card is the same GA100 die in the same SXM4 form factor as the dev runs' 40 GB card. Qwen3-8B at 8K peaks at 17.1 GiB, so the extra memory changes nothing the study measures. The driver and host differ from Colab's.
+- **One GPU type per grid.** Grids already refuse to mix GPU types or drivers in one directory, and every manifest records the GPU. Dev evidence stays on Colab's 40 GB card. New runs on the pod are compared only with runs on the pod, except where a report says otherwise.
+- **How.** `evn-ssh-cli` (#105) stands in for the Colab CLI over ssh, and `EVN_RUNPOD_POD` makes `up` start the pod and `down` stop it (#106). `EVN_EXPECT_GPU` tells `up` which GPU to accept, and the pin stays the 40 GB card.
+- **Billing.** Every gate script's EXIT trap stops the pod, which ends GPU billing. A stopped pod pays only for its 50 GB volume.
