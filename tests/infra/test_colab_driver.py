@@ -340,6 +340,21 @@ def test_up_stops_a_runtime_whose_gpu_probe_keeps_losing_the_connection(
     assert "stop" in [call.split()[0] for call in calls(fake_colab)]
 
 
+def test_up_accepts_the_gpu_evn_expect_gpu_names(
+    fake_colab: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_GPU", "NVIDIA A100-SXM4-80GB")
+    monkeypatch.setenv("EVN_EXPECT_GPU", "NVIDIA A100-SXM4-80GB")
+    monkeypatch.chdir(ROOT)
+
+    assert colab_module.main(["-s", "evn-test", "up", "--gpu", "A100", "--commit", "HEAD"]) == 0
+    monkeypatch.delenv("EVN_EXPECT_GPU")
+    assert (
+        colab_module.main(["-s", "evn-test", "up", "--gpu", "A100", "--commit", "HEAD"])
+        == WRONG_GPU
+    )
+
+
 def test_up_reads_the_gpu_past_the_cli_update_notice(
     fake_colab: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
