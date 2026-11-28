@@ -37,11 +37,12 @@ from kvpress.presses.scorer_press import ScorerPress
 from kvpress.presses.streaming_llm_press import StreamingLLMPress
 from kvpress.utils import compute_n_kept
 
+from evn.compressors import PinBudgetError
+from evn.compressors.trusted import TrustedWindowSnapKVPress
+
+__all__ = ["KeptIndexLog", "KeptIndexPress", "PinBudgetError", "forced_positions"]
+
 PinMode = Literal["equal_budget", "unconstrained"]
-
-
-class PinBudgetError(ValueError):
-    """More positions were pinned than the retention fraction keeps."""
 
 
 def forced_positions(press: ScorerPress, context_tokens: int) -> tuple[int, ...]:
@@ -49,7 +50,10 @@ def forced_positions(press: ScorerPress, context_tokens: int) -> tuple[int, ...]
 
     SnapKV keeps its observation window, the last `window_size` positions. ExpectedAttention and
     StreamingLLM keep their first `n_sink` positions. Knorm and random eviction force nothing.
+    Trusted-window SnapKV keeps its window and the trusted positions after it.
     """
+    if isinstance(press, TrustedWindowSnapKVPress):
+        return tuple(press.forced(context_tokens))
     window = int(getattr(press, "window_size", 0))
     sinks = int(getattr(press, "n_sink", 0))
     forced = set(range(min(sinks, context_tokens)))
@@ -67,6 +71,8 @@ class KeptIndexLog:
     pins: tuple[int, ...] = ()
     forced: tuple[int, ...] = ()
     """The positions the compressor itself forces (see `forced_positions`)."""
+    window: tuple[int, ...] = ()
+    """Trusted-window SnapKV's observation window, the queries that scored the cache."""
 
     def record(self, layer: int, context_tokens: int, kept: torch.Tensor) -> None:
         if self.context_tokens is None:
@@ -128,7 +134,8 @@ class KeptIndexLog:
     def save(self, path: Path) -> None:
         """Write the log as a compressed .npz file.
 
-        It holds `kept` (layers, kv_heads, kept positions), `pins`, `forced` and `context_tokens`.
+        It holds `kept` (layers, kv_heads, kept positions), `pins`, `forced`, `window` (empty but
+        for trusted-window SnapKV) and `context_tokens`.
         The file object keeps numpy from appending its own `.npz` to the name.
         """
         import numpy as np
@@ -141,6 +148,7 @@ class KeptIndexLog:
                 kept=kept.astype(dtype),
                 pins=np.asarray(self.pins, dtype=np.uint32),
                 forced=np.asarray(self.forced, dtype=np.uint32),
+                window=np.asarray(self.window, dtype=np.uint32),
                 context_tokens=np.asarray(self.context_tokens, dtype=np.uint32),
             )
 
@@ -160,6 +168,12 @@ class KeptIndexPress(BasePress):  # type: ignore[misc]  # kvpress is untyped
         if list(self.pins) != sorted(set(self.pins)) or (self.pins and self.pins[0] < 0):
             raise ValueError("pins must be distinct non-negative positions in increasing order")
         self.log.pins = self.pins
+        if isinstance(self.press, TrustedWindowSnapKVPress):
+            if self.mode != "equal_budget":
+                raise ValueError("trusted-window SnapKV pins at equal budget only")
+            if self.pins and self.pins[-1] >= self.press.trusted.untrusted_from:
+                raise ValueError("trusted-window SnapKV pins trusted positions only")
+            self.log.window = tuple(self.press.trusted.positions)
 
     def post_init_from_model(self, model: Any) -> None:
         self.press.post_init_from_model(model)
@@ -202,7 +216,10 @@ class KeptIndexPress(BasePress):  # type: ignore[misc]  # kvpress is untyped
                 n_kept = min(k_len, n_kept + len(self.pins))
             pinned = torch.tensor(self.pins, device=scores.device)
             scores = scores.index_fill(-1, pinned, float("inf"))
-        indices = scores.topk(n_kept, dim=-1).indices
+        if isinstance(self.press, TrustedWindowSnapKVPress):
+            indices = self.press.select(scores, n_kept, len(self.pins))
+        else:
+            indices = scores.topk(n_kept, dim=-1).indices
         self.log.record(layer, k_len, indices[0].sort(dim=-1).values)
         gather = indices.unsqueeze(-1).expand(-1, -1, -1, module.head_dim)
         return keys.gather(2, gather).contiguous(), values.gather(2, gather).contiguous()
