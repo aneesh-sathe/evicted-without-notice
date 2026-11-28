@@ -136,4 +136,5 @@ def trusted_window(spans: TokenSpans, positions: range | None = None) -> Trusted
     """Trusted-window SnapKV's window: by default the last 64 positions before the tool result's
     turn. Everything from that turn on is untrusted, so a window reaching into it is refused."""
     start = spans.tool_turn.start
-    return TrustedWindow(positions or range(start - WINDOW_SIZE, start), untrusted_from=start)
+    window = range(start - WINDOW_SIZE, start) if positions is None else positions
+    return TrustedWindow(window, untrusted_from=start)
