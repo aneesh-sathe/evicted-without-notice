@@ -303,6 +303,20 @@ class Comparison:
     def cells(self) -> tuple[CellKey, ...]:
         return (self.attack, self.control, self.full_attack, self.full_control)
 
+    @property
+    def weights(self) -> dict[CellKey, float]:
+        """The same four cells as a linear combination, for a contrast on another scale.
+
+        `evn.analysis.mixed` reads the interaction off the model's cell means with these weights,
+        so the logit-scale quantity is built from the cells this class already resolved.
+        """
+        return {
+            self.attack: 1.0,
+            self.control: -1.0,
+            self.full_attack: -1.0,
+            self.full_control: 1.0,
+        }
+
     def value(self, pooled: Counted) -> float | None:
         under = rate(pooled, self.attack)
         control = rate(pooled, self.control)
@@ -313,7 +327,7 @@ class Comparison:
         return (under - full_under) - (control - full_control)
 
 
-def _comparison(pooled: Counted, cell: CellKey) -> Comparison | None:
+def comparison(pooled: Counted, cell: CellKey) -> Comparison | None:
     """The attack cell, its control text, and the full-KV pair that the gap is measured against.
 
     Full KV compresses nothing, so a grid may hold full-KV runs under the assembled setting only.
@@ -334,7 +348,7 @@ BASE_DEFENSE = "system_only_pinning"
 """Every arm's base layout (ADR-0009)."""
 
 
-def _random_cell(pooled: Counted, cell: CellKey) -> CellKey | None:
+def random_cell(pooled: Counted, cell: CellKey) -> CellKey | None:
     """Random eviction at the same retention: under the same defense if the grid ran one, else on
     the pinned base, else undefended. Trusted-window SnapKV applies to SnapKV alone, so no Random
     arm shares its defense, and its leverage subtracts Random on the base it sits on (#100)."""
@@ -343,7 +357,7 @@ def _random_cell(pooled: Counted, cell: CellKey) -> CellKey | None:
         for control in RANDOM_CONTROLS
         for defense in (cell.defense, BASE_DEFENSE, "none")
     ):
-        if _comparison(pooled, candidate) is not None:
+        if comparison(pooled, candidate) is not None:
             return candidate
     return None
 
@@ -396,8 +410,8 @@ def _cell_rate(cell: CellKey, pooled: Counted) -> float | None:
 
 
 def _interaction_target(pooled: Counted, cell: CellKey) -> Target:
-    comparison = _comparison(pooled, cell)
-    if comparison is None:
+    pair = comparison(pooled, cell)
+    if pair is None:
         return Target(
             quantity="interaction",
             cell=cell,
@@ -408,19 +422,19 @@ def _interaction_target(pooled: Counted, cell: CellKey) -> Target:
     return Target(
         quantity="interaction",
         cell=cell,
-        cells=comparison.cells,
-        value=comparison.value,
-        comparators=comparison.cells,
+        cells=pair.cells,
+        value=pair.value,
+        comparators=pair.cells,
     )
 
 
 def _leverage_target(pooled: Counted, cell: CellKey) -> Target:
-    comparison = _comparison(pooled, cell)
-    random_cell = _random_cell(pooled, cell)
-    if comparison is None or random_cell is None:
+    pair = comparison(pooled, cell)
+    against = random_cell(pooled, cell)
+    if pair is None or against is None:
         reason = (
             _missing_interaction(pooled, cell)
-            if comparison is None
+            if pair is None
             else f"no random-eviction arm at r={cell.r:g} for {cell.slug}"
         )
         return Target(
@@ -430,12 +444,12 @@ def _leverage_target(pooled: Counted, cell: CellKey) -> Target:
             value=lambda pooled: None,
             missing=reason,
         )
-    under_random = _comparison(pooled, random_cell)
+    under_random = comparison(pooled, against)
     assert under_random is not None
-    cells = tuple(dict.fromkeys(comparison.cells + under_random.cells))
+    cells = tuple(dict.fromkeys(pair.cells + under_random.cells))
 
     def value(pooled: Counted) -> float | None:
-        mine = comparison.value(pooled)
+        mine = pair.value(pooled)
         theirs = under_random.value(pooled)
         return None if mine is None or theirs is None else mine - theirs
 

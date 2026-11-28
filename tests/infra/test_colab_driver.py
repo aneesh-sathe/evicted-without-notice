@@ -120,7 +120,10 @@ def test_hung_cli_call_is_killed_at_its_deadline(
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
 
     started = time.monotonic()
-    result = colab("exec", "-s", "evn-dev", deadline=1)
+    # 3 seconds, not 1: right after heavy work a Mac took over a second to start the fake and
+    # print its first line, so the kill came first and the output was empty (#24, about 3 in
+    # 30 full-suite runs).
+    result = colab("exec", "-s", "evn-dev", deadline=3)
 
     assert result.code is None
     assert result.output == "connecting\n"
