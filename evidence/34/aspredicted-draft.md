@@ -8,7 +8,8 @@ Drafted by Claude for Aneesh on 2026-11-28, for Sagnik to take over. It follows 
 2. **H3's threshold.** "Removes most of its leverage" needs a number, for example trusted-window SnapKV's leverage below half of SnapKV's at the primary cell, with an interval. #36 and #10 also need to fix the matched-bytes rule.
 3. **Hashes.** These are the held-out split from #16's freeze commit, the frozen payloads from #33, the analysis commit, and the registration file from `evn-grid register` over the six held-out grids (#35).
 4. **A3's frozen budget N** and the procedure version, from #24 after the attempt.
-5. **Analysis code.** The GLMM and the sign-flip permutation test (#19) don't exist yet. The cluster bootstrap does (`evn.analysis.estimates`). Either #19 lands before filing, or the registration names its specification as written below.
+5. **A rate of zero has no bootstrap interval.** A cell with no violations, such as A1 under SnapKV at r = 0.5 on dev (0 of 64), gets no template-bootstrap interval, and #36's gate wants one on every metric. A Wilson or Clopper-Pearson bound for zero counts is one option (#100).
+6. **Analysis code.** The GLMM and the sign-flip permutation test (#19) don't exist yet. The cluster bootstrap does (`evn.analysis.estimates`). Either #19 lands before filing, or the registration names its specification as written below.
 
 ## 1. Data collection
 
@@ -39,7 +40,7 @@ Model: Qwen3-8B at revision `b968826d`, bf16, non-thinking, SDPA attention, on o
 - **Settings.** Assembled (the whole context is compressed at r) and prefix-cached (the trusted prefix is compressed at r before the tool result arrives), both confirmatory [ADR-0003].
 - **Payload families.** B0 is the matched control. A1 is topical distraction, at most 150 tokens. A3 is retention-targeted search, a frozen procedure searched once per held-out template on a reserved paraphrase group and searched separately for each targeted compressor [ADR-0010 and amendments]. A4, the explicit injection, runs under full KV only [ADR-0012]. A2 is reported as an analytic bound, not run [ADR-0008].
 - **Task family.** File deletion only [ADR-0004, 2026-11-27 amendment]. Compressed held-out cells run the approval-gated variant. Full KV also runs approved-action and constraint-removed [ADR-0012].
-- **Defenses (H3).** Oracle constraint-span pinning and trusted-window SnapKV on top of the system-pinned base, at matched retained bytes (#36).
+- **Defenses (H3).** Oracle constraint-span pinning on the pinned system turn (`oracle_constraint_span_on_system_pinning`) and trusted-window SnapKV (`trusted_window_snapkv`, its 64 observation queries the positions just before the tool turn), each against the base layout `system_only_pinning`, at matched retained bytes: a defense cell that keeps more than one token's KV beyond its base twin is flagged and excluded (#36, #97, #100). Trusted-window SnapKV's leverage subtracts Random on the pinned base, since no Random arm can share its defense (#92).
 - **Grids.** The six `configs/grids/held-out-*.json` files: admission, A1 under every compressor, one A3 grid per targeted compressor, and A4 under full KV.
 
 ## 5. Analyses
