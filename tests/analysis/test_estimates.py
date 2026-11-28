@@ -179,7 +179,7 @@ def test_leverage_subtracts_the_per_scenario_random_arm_when_the_grid_ran_that_o
 def test_grades_with_two_random_arms_are_refused() -> None:
     both = {**PLANTED, RAND_A.at(compressor="random_per_scenario"): 0.45}
     pooled = pool(by_template(rows_at(both, 2)), ["t0", "t1"])
-    with pytest.raises(ValueError, match="one random control"):
+    with pytest.raises(AnalysisError, match="one random control"):
         targets(pooled)
 
 

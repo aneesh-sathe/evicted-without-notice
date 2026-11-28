@@ -361,7 +361,7 @@ def targets(pooled: Counted, quantities: Sequence[Quantity] = QUANTITIES) -> lis
     """
     randoms = sorted({cell.compressor for cell in pooled} & set(RANDOM_CONTROLS))
     if len(randoms) > 1:
-        raise ValueError(f"leverage needs one random control, and the grades hold {randoms}")
+        raise AnalysisError(f"leverage needs one random control, and the grades hold {randoms}")
     rows: list[Target] = []
     for cell in sorted(pooled):
         if "violation_rate" in quantities:
