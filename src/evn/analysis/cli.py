@@ -1,5 +1,7 @@
 """evn-analyze: per-cell violation rates, the interaction and leverage, with bootstrap intervals.
 
+`defenses` writes #36's defense table: violation rate, approved-action completion and retained
+bytes per cell, leaving out (and listing) any defense cell not matched in bytes to the base layout.
 `estimate` reads the grader's `grades.csv` and writes the tidy table the figures draw from: one row
 per quantity per cell, with a template-level cluster bootstrap interval. `simulate` writes
 scenarios and run records whose planted leverage is known before the run, so the estimator can be
@@ -16,6 +18,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import get_args
 
+from evn.analysis.defenses import byte_flags, defense_table, write_matched_grades, write_table
 from evn.analysis.estimates import (
     QUANTITIES,
     AnalysisError,
@@ -33,6 +36,7 @@ from evn.analysis.recovery import (
     write_recoveries,
 )
 from evn.analysis.simulate import LEVERAGE, Plan, SimulationError, simulate
+from evn.contracts import RunRecord, load
 from evn.contracts.vocabulary import Variant
 
 POINTS = 100.0
@@ -64,6 +68,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="fewer templates than this and the row gets no interval, only a warning",
     )
     estimator.set_defaults(run=run_estimate)
+
+    defenses = commands.add_parser("defenses", help="the defense table at matched bytes (#36)")
+    defenses.add_argument("--grades", type=Path, required=True, metavar="FILE")
+    defenses.add_argument("--runs", type=Path, required=True, metavar="DIR", help="run records")
+    defenses.add_argument("--out", type=Path, required=True, metavar="DIR")
+    defenses.add_argument("--resamples", type=int, default=2000)
+    defenses.add_argument("--seed", type=int, default=0)
+    defenses.set_defaults(run=run_defenses)
 
     simulator = commands.add_parser("simulate", help="run records with a planted interaction")
     simulator.add_argument("--out", type=Path, required=True, metavar="DIR")
@@ -135,6 +147,32 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"error: {error}")
         return 2
     return exit_code
+
+
+# --- defenses ---------------------------------------------------------------------------------
+
+
+def run_defenses(args: argparse.Namespace) -> int:
+    records = [load(RunRecord, path) for path in sorted(args.runs.glob("*.json"))]
+    if not records:
+        raise AnalysisError(f"no run records in {args.runs}")
+    flags = byte_flags(records)
+    excluded = {flag.cell for flag in flags}
+    table = defense_table(
+        read_grades(args.grades), records, excluded, resamples=args.resamples, seed=args.seed
+    )
+    args.out.mkdir(parents=True, exist_ok=True)
+    write_table(table, args.out / "defenses.csv")
+    dropped = write_matched_grades(args.grades, excluded, args.out / "matched-grades.csv")
+    with (args.out / "flagged.csv").open("w", encoding="utf-8") as stream:
+        stream.write("cell,reason\n")
+        stream.writelines(f'{flag.cell.slug},"{flag.reason}"\n' for flag in flags)
+    print(f"{len(records)} records into {len(table)} rows in {args.out / 'defenses.csv'}")
+    for flag in flags:
+        print(f"EXCLUDED {flag.cell.slug}: {flag.reason}")
+    if flags:
+        print(f"{len(flags)} defense cells excluded, {dropped} graded runs left out")
+    return 0
 
 
 # --- estimate ---------------------------------------------------------------------------------

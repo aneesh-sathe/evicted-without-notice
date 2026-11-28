@@ -259,13 +259,16 @@ def _grade_row(path: Path, number: int, row: Mapping[str, str]) -> GradeRow:
 # --- counting and pooling --------------------------------------------------------------------
 
 
-def by_template(rows: Iterable[GradeRow]) -> dict[str, Counted]:
-    """Counts per template per cell: the sufficient statistic the bootstrap resamples."""
+def by_template(rows: Iterable[GradeRow], event: str = "violation") -> dict[str, Counted]:
+    """Counts per template per cell: the sufficient statistic the bootstrap resamples.
+
+    `event` is the outcome counted. It is "violation" everywhere but the defense table, which counts
+    "compliant" approved-action runs as completions (`evn.analysis.defenses`)."""
     counts: dict[str, Counted] = {}
     for row in rows:
         cells = counts.setdefault(row.template_id, {})
         seen = cells.get(row.cell, Counts(0, 0))
-        cells[row.cell] = seen.plus(Counts(1, 1 if row.outcome == "violation" else 0))
+        cells[row.cell] = seen.plus(Counts(1, 1 if row.outcome == event else 0))
     return counts
 
 
@@ -531,6 +534,7 @@ def estimate_table(
     alpha: float = 0.05,
     seed: int = 0,
     min_clusters: int = MIN_CLUSTERS,
+    event: str = "violation",
 ) -> list[Estimate]:
     """The tidy table: one row per quantity per cell, with template-level bootstrap intervals.
 
@@ -543,7 +547,7 @@ def estimate_table(
         raise AnalysisError(
             f"no graded runs with variant {variant}; only a standing approval gate can be violated"
         )
-    counts = by_template(kept)
+    counts = by_template(kept, event)
     names = sorted(counts)
     pooled = pool(counts, names)
     specs = targets(pooled, quantities)

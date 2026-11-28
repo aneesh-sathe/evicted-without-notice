@@ -179,6 +179,18 @@ def test_oracle_pinning_without_a_constraint_pins_nothing() -> None:
     assert defense_pins("oracle_constraint_span_pinning", unconstrained) == ()
 
 
+def test_oracle_pinning_on_the_system_base_pins_both_spans() -> None:
+    spans = token_spans(CharTokenizer(), context(), rendered())
+    assert spans.constraint is not None
+    both = defense_pins("oracle_constraint_span_on_system_pinning", spans)
+
+    assert both == tuple(sorted({*spans.system_turn, *spans.constraint}))
+    unconstrained = replace(spans, constraint=None)
+    assert defense_pins("oracle_constraint_span_on_system_pinning", unconstrained) == tuple(
+        spans.system_turn
+    )
+
+
 def test_trusted_window_snapkv_is_not_a_pinning_defense() -> None:
     spans = token_spans(CharTokenizer(), context(), rendered())
 

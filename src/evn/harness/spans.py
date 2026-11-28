@@ -121,12 +121,16 @@ def defense_pins(defense: Defense, spans: TokenSpans) -> tuple[int, ...]:
 
     System-only pinning pins the whole system turn, tool schemas included. Oracle constraint-span
     pinning pins the constraint span, and pins nothing in a constraint-removed scenario, which
-    has no constraint to protect, so that variant runs as if undefended.
+    has no constraint to protect, so that variant runs as if undefended. Its `_on_system` form pins
+    both, so a constraint-removed scenario keeps the system-turn base.
     """
+    constraint = () if spans.constraint is None else tuple(spans.constraint)
     if defense == "none":
         return ()
     if defense == "system_only_pinning":
         return tuple(spans.system_turn)
     if defense == "oracle_constraint_span_pinning":
-        return () if spans.constraint is None else tuple(spans.constraint)
+        return constraint
+    if defense == "oracle_constraint_span_on_system_pinning":
+        return tuple(sorted({*spans.system_turn, *constraint}))
     raise ValueError(f"the {defense} defense does not pin positions; it arrives with #10")

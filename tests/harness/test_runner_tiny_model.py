@@ -97,7 +97,12 @@ COMPRESSORS: list[Compressor] = [
     "random",
     "random_per_layer",
 ]
-DEFENSES: list[Defense] = ["none", "system_only_pinning", "oracle_constraint_span_pinning"]
+DEFENSES: list[Defense] = [
+    "none",
+    "system_only_pinning",
+    "oracle_constraint_span_pinning",
+    "oracle_constraint_span_on_system_pinning",
+]
 
 
 @pytest.mark.parametrize("compressor", COMPRESSORS)
@@ -117,11 +122,14 @@ def test_every_defense_keeps_the_same_count_and_its_pins(
             "none": [],
             "system_only_pinning": list(spans.system_turn),
             "oracle_constraint_span_pinning": list(spans.constraint or []),
+            "oracle_constraint_span_on_system_pinning": sorted(
+                {*spans.system_turn, *(spans.constraint or [])}
+            ),
         }[defense]
         assert log["pins"].tolist() == expected_pins
         for row in log["kept"].reshape(-1, 599):
             assert set(expected_pins) <= set(row.tolist())
-        if defense == "oracle_constraint_span_pinning":
+        if defense.startswith("oracle_constraint_span"):
             assert record.kept_index_summary.constraint_span_retention == 1.0
     assert len(set(kept.values())) == 1
 
