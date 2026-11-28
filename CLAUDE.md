@@ -127,6 +127,6 @@ From source reading on 2026-10-28, not yet confirmed by runs; re-check in week-1
 - Qwen3-8B stores 144 KiB of bf16 KV per token (36 layers x 8 KV heads x 128 dims), confirmed on 2026-11-04 at 147,456 bytes per token; Llama-3.1-8B stores 128 KiB.
 - Retained indices are per KV head and score-ordered, and `ScorerPress` discards them. Log them through a wrapper press.
 - Keep one attention backend per paired cell. SnapKV scores differ between eager and SDPA, fair-eviction SnapKV and ObservedAttention need eager, AdaKV forbids eager. Eager at 8K runs out of memory on the 40 GB A100 (measured 2026-11-05, `evidence/49/`).
-- `RandomPress` with a fixed seed evicts the same pattern in every layer.
+- `RandomPress` with a fixed seed evicts the same pattern in every layer. It draws `heads × length` bf16 scores from one stream, so its mask depends only on the cache length, and ties at the cut-off are common. The held-out grids use `random_per_scenario` instead (ADR-0012): float32 scores per layer, seeded from the scenario id, and the same score for a position at any cache length, so an attack and its matched B0 share a mask. `make_press` needs `scenario_id` for it.
 - The Pitfalls fair-eviction presses live in a kvpress 0.2.10 fork (`transformers<4.54`), handle exactly two spans, and have no ExpectedAttention variant.
 - Generate tool calls with `max_new_tokens` around 128; the pipeline default of 50 truncates calls.

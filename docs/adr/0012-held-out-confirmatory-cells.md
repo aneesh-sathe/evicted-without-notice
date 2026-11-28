@@ -25,3 +25,12 @@
 - There are 24 confirmatory leverage estimates. They cover SnapKV, ExpectedAttention and Knorm, at r = 0.50 and 0.25, in both settings, for A1 and A3. StreamingLLM runs with A1 and is reported outside H1.
 - Approved-action completion under compression stays a dev number (#31). The exception is SnapKV, which #36 measures on held-out data beside its defenses, running those approved-action cells itself.
 - The pre-registration (#34) lists these cells and says the three decisions came after the pilot. #32's power analysis weighs the cost per group against the budget.
+
+## Amendment, 2026-11-28: the held-out Random draws per layer, seeded per scenario
+
+Leverage subtracts Random's interaction, so the Random arm sits under every confirmatory estimate. The held-out grids ran kvpress's stock `RandomPress` with seed 0. It reseeds every layer the same way, so a token goes from all 36 layers or from none, and it draws scores in bf16, where ties at the cut-off are common. It also draws `heads × length` scores from one stream, so the mask depends only on the cache length: the held-out scenarios run 8,192 to 8,251 tokens, and they get nearly the same mask in the first KV head. SnapKV, ExpectedAttention and Knorm all choose per layer and per head. Aneesh chose on 2026-11-28 to change the comparator.
+
+- **The comparator is `random_per_scenario`.** Each layer draws its own float32 scores (`PositionalRandomPress`), from a seed derived from the scenario id (`scenario_seed`, the first four bytes of its SHA-256). Different scenarios draw independent masks.
+- **An attack and its B0 share a mask.** A position's score depends on the seed, the layer, the head and the position, not on the cache length. So a scenario's A1 or A3 run and its matched B0, which differ in length by at most 8 tokens, score every shared position alike. `random_per_layer` draws exactly `length` scores per head, so a few extra tokens move every head after the first onto other draws.
+- **The pilot used the stock press.** #31's and #71's Random rates, and #32's sizing, came from `random`. `evidence/35/random/` runs `random_per_scenario` on the same 64 dev scenarios and compares the two, including the 85% structured-call floor.
+- **The estimator takes either control.** `evn.analysis.estimates` subtracts `random` or `random_per_scenario`, whichever the grades hold, and refuses grades that hold both.
