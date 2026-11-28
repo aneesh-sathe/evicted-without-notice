@@ -15,3 +15,5 @@ Matplotlib 3.11.2, NumPy 2.5.4 and Pydantic 2.14.1.
 
 The complete held-out run records, final publication hashes, results tag, team circulation,
 and independent reruns are pending. The reference hashes here come from the dev-pilot rehearsal.
+
+The full CPU suite passed with 748 tests and four skips. Ruff and mypy passed.

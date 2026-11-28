@@ -12,7 +12,8 @@ uv run --frozen --group figures python -c \
   'import platform, matplotlib, numpy, pydantic; print(platform.platform(), platform.python_version(), "matplotlib", matplotlib.__version__, "numpy", numpy.__version__, "pydantic", pydantic.__version__)' \
   > "$out/environment.txt"
 cp -R scenarios/dev/8k "$bundle/scenarios"
-cp -R evidence/31/run/pilot-out/records "$bundle/records"
+mkdir "$bundle/records"
+cp -R evidence/31/run/pilot-out/records "$bundle/records/pilot-31"
 case_study=fixture-duplicates-downloads-approval-gated-b0.snapkv.r0.5.assembled.none.kept.npz
 cp "evidence/9/run/gate-out/kept/$case_study" "$bundle/case-study.npz"
 (
@@ -22,7 +23,7 @@ cp "evidence/9/run/gate-out/kept/$case_study" "$bundle/case-study.npz"
 ) > "$bundle/INPUTS.sha256"
 
 run=(uv run --frozen --group figures python evidence/40/reproduce.py
-     --bundle "$bundle" --constraint-span 525:532 --title 'SnapKV, r = 0.5, undefended')
+     --bundle "$bundle" --leverage-grids pilot-31 --defense-grid pilot-31 --constraint-span 525:532 --title 'SnapKV, r = 0.5, undefended')
 "${run[@]}" --out "$out/first" > "$out/first.txt"
 "${run[@]}" --out "$out/reproduced" --expected "$out/first/SHA256SUMS" > "$out/reproduced.txt"
 diff "$out/first/SHA256SUMS" "$out/reproduced/SHA256SUMS"
@@ -36,4 +37,4 @@ code=$?
 set -e
 test "$code" = 2
 test ! -e "$out/partial"
-grep -F "missing file: records/$(basename "$shard")" "$out/missing.txt"
+grep -F "missing file: records/pilot-31/$(basename "$shard")" "$out/missing.txt"

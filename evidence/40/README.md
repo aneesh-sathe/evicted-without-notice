@@ -5,6 +5,7 @@ Run from the checked-out freeze commit using an extracted copy of the frozen dat
 ```sh
 uv run --frozen --group figures python evidence/40/reproduce.py \
   --bundle "$bundle" --out "$out" --expected "$expected" \
+  --leverage-grids "${leverage_grids[@]}" --defense-grid "$defense_grid" \
   --constraint-span "$constraint_span" --tool-result-span "$tool_result_span" \
   --title "$case_title"
 ```
@@ -20,8 +21,11 @@ package versions and font environment recorded at the freeze to compare PDF byte
 
 - `scenarios/` holds the exact scenario JSON and paired payload files from the runs,
   in the layout read by `evn-grade`.
-- `records/` holds the run-record JSON files. Extract all frozen shards into this flat
-  directory. Check for duplicate filenames before combining shards.
+- `records/GRID/` holds the run-record JSON files for one grid. Extract every shard
+  into its original grid directory and check for duplicate filenames within each grid.
+  Name the grids contributing leverage with `--leverage-grids` and select the defense
+  run with `--defense-grid`. Leverage is estimated per grid so each comparison uses
+  the B0 and Random records paired to that grid.
 - `case-study.npz` is the kept-index log for the retention figure.
 - `INPUTS.sha256` is the frozen inventory of every file in those two directories and
   the kept-index log. Keep the publication manifest specified by `--expected` with the
