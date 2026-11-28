@@ -381,6 +381,11 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("--device", default="cuda")
         command.add_argument("--attention-backend", choices=["sdpa", "eager"])
         command.add_argument("--registration", type=Path, help="refuse inputs that differ from it")
+        command.add_argument(
+            "--per-cell-prefill",
+            action="store_true",
+            help="prefill every cell on its own instead of once per context (#12)",
+        )
     register = commands.add_parser("register", help="hash grids' inputs for the pre-registration")
     register.add_argument("--grid", type=Path, action="append", required=True)
     register.add_argument("--analysis-commit", required=True)
@@ -411,6 +416,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "rerun" and not finished_jobs(grid, args.out):
             raise GridRefused(f"{args.out / 'records'} has no finished runs to rerun")
         runner = ModelRunner(grid, args.device, environment.attention_backend)
+        runner.shared_prefill = not args.per_cell_prefill
         if args.command == "run":
             summary = run_grid(grid, args.out, runner, environment, sync=args.sync)
             print(f"{summary.completed} ran, {summary.skipped} skipped, {summary.total} in grid")
