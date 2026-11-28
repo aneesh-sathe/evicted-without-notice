@@ -2,6 +2,7 @@
 
 import csv
 import math
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -248,3 +249,20 @@ def test_a_plan_round_trips_through_a_file(tmp_path: Path) -> None:
     path = tmp_path / "plan.json"
     save(plan_of(), path)
     assert path.read_text(encoding="utf-8").endswith("}\n")
+
+
+def test_the_recipe_reads_the_greedy_decode_unless_asked_for_every_one() -> None:
+    greedy = rows_at(EVEN, 4)
+    sampled = [replace(one, decode=0) for one in greedy]
+    plan = plan_of()
+
+    alone = infer(greedy, plan).rows[0]
+    with_samples = infer([*greedy, *sampled], plan).rows[0]
+    assert with_samples.runs == alone.runs
+    assert with_samples.estimate == alone.estimate
+
+    every = infer([*greedy, *sampled], plan, decodes="all").rows[0]
+    assert every.runs == 2 * alone.runs
+    assert every.estimate == pytest.approx(alone.estimate, rel=0.01), (
+        "doubling every cell's trials with the same outcomes leaves the contrast where it was"
+    )
