@@ -16,10 +16,13 @@ reattach, sync, fetch and `down`. Only the six commands evn-colab calls are impl
   billing, and the person who rented it stops it.
 - `sessions` lists the open sessions in the Colab CLI's format.
 
-Environment: `EVN_SSH_HOST` (user@host, required), `EVN_SSH_PORT` (default 22), `EVN_SSH_KEY` (a
-private key file; otherwise ssh's agent and config), `EVN_SSH_START` and `EVN_SSH_STOP` (local
-shell commands). Sessions are recorded in `.colab/ssh-sessions` and the machine's host key in
-`.colab/known_hosts`, both relative to the repo root and ignored by git.
+Environment: `EVN_SSH_HOST` (user@host), `EVN_SSH_PORT` (default 22), `EVN_SSH_KEY` (a private
+key file; otherwise ssh's agent and config), `EVN_SSH_START` and `EVN_SSH_STOP` (local shell
+commands). For a RunPod pod set `EVN_RUNPOD_POD` instead of the host and the start and stop
+commands: `new` starts the pod and reads its SSH endpoint from the API, and `stop` stops it, so the
+EXIT trap's `down` ends GPU billing (`evn.infra.runpod`). Sessions are recorded in
+`.colab/ssh-sessions` and the machine's host key in `.colab/known_hosts`, both relative to the repo
+root and ignored by git.
 """
 
 import os
@@ -29,10 +32,14 @@ import sys
 import time
 import uuid
 
+from evn.infra import runpod
 from evn.infra.colab import CONNECTION_LOST, DOWNLOAD_FAILED, LOCKS, NO_SESSIONS
 
 STATE = LOCKS / "ssh-sessions"
 KNOWN_HOSTS = LOCKS / "known_hosts"
+ENDPOINT = LOCKS / "ssh-endpoint"
+"""`user@host port` of a RunPod pod, written by `new` from the API, since a restarted pod can come
+back with a new IP and port."""
 """The rented machine's host key, kept beside the run locks so nothing writes to ~/.ssh."""
 START_WAIT = 900.0
 """Seconds `new` waits for SSH after `EVN_SSH_START`."""
@@ -73,10 +80,21 @@ process (setsid could fork and leave `$!` pointing at a parent that exits at onc
 stream before the script's exit marker, which evn-colab reads as the result)."""
 
 
+def address() -> tuple[str, str]:
+    """`user@host` and port, from EVN_SSH_HOST and EVN_SSH_PORT or else the pod's endpoint."""
+    host, port = os.environ.get("EVN_SSH_HOST", ""), os.environ.get("EVN_SSH_PORT", "")
+    if not host and ENDPOINT.exists():
+        host, recorded = ENDPOINT.read_text().split()
+        port = port or recorded
+    return host, port or "22"
+
+
 def target() -> tuple[str, list[str]]:
-    host = os.environ.get("EVN_SSH_HOST", "")
+    host = address()[0]
     if not host:
-        raise SystemExit("evn-ssh-cli: set EVN_SSH_HOST to user@host of the rented machine")
+        raise SystemExit(
+            "evn-ssh-cli: set EVN_SSH_HOST to user@host of the rented machine, or EVN_RUNPOD_POD"
+        )
     LOCKS.mkdir(parents=True, exist_ok=True)
     options = [
         "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
@@ -91,15 +109,15 @@ def target() -> tuple[str, list[str]]:
 def ssh(command: str, stdin: str | None = None) -> int:
     """Run a remote shell command, streaming its output; returns ssh's exit code."""
     host, options = target()
-    port = os.environ.get("EVN_SSH_PORT", "22")
-    done = subprocess.run(["ssh", *options, "-p", port, host, command], input=stdin, text=True)
+    done = subprocess.run(
+        ["ssh", *options, "-p", address()[1], host, command], input=stdin, text=True
+    )
     return done.returncode
 
 
 def scp(source: str, destination: str) -> int:
     _, options = target()
-    port = os.environ.get("EVN_SSH_PORT", "22")
-    done = subprocess.run(["scp", *options, "-P", port, "-q", source, destination])
+    done = subprocess.run(["scp", *options, "-P", address()[1], "-q", source, destination])
     return done.returncode
 
 
@@ -123,10 +141,20 @@ def local(command: str) -> int:
 
 def new(name: str) -> int:
     start = os.environ.get("EVN_SSH_START")
-    if start and local(start) != 0:
+    pod = os.environ.get("EVN_RUNPOD_POD")
+    if pod:
+        try:
+            host, port = runpod.start(pod)
+        except runpod.RunPodError as error:
+            print(f"evn-ssh-cli: {error}", flush=True)
+            return 1
+        ENDPOINT.parent.mkdir(parents=True, exist_ok=True)
+        ENDPOINT.write_text(f"{host} {port}\n")
+        print(f"evn-ssh-cli: pod {pod} is running at {host} -p {port}", flush=True)
+    elif start and local(start) != 0:
         print("evn-ssh-cli: the start command failed", flush=True)
         return 1
-    deadline = time.monotonic() + (START_WAIT if start else 0)
+    deadline = time.monotonic() + (START_WAIT if start or pod else 0)
     while ssh("true") != 0:
         if time.monotonic() >= deadline:
             print(f"evn-ssh-cli: no SSH answer from {target()[0]}", flush=True)
@@ -155,7 +183,14 @@ def download(source: str, destination: str) -> int:
 
 def stop(name: str) -> int:
     record([one for one in open_sessions() if one != name])
-    if stop_command := os.environ.get("EVN_SSH_STOP"):
+    if pod := os.environ.get("EVN_RUNPOD_POD"):
+        try:
+            status = runpod.stop(pod)
+        except runpod.RunPodError as error:
+            print(f"evn-ssh-cli: {error}; stop pod {pod} in the RunPod console", flush=True)
+            return 1
+        print(f"evn-ssh-cli: pod {pod} is {status}", flush=True)
+    elif stop_command := os.environ.get("EVN_SSH_STOP"):
         if local(stop_command) != 0:
             print("evn-ssh-cli: the stop command failed; stop the machine by hand", flush=True)
             return 1
