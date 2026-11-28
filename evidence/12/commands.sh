@@ -34,7 +34,7 @@ passed checks || exit 1
 
 step usage-before "${colab[@]}" usage
 # `up` once hung 65 minutes after a failed `colab new` (PR #98).
-step colab-up timeout 2400 "${evn_colab[@]}" up --gpu A100
+step colab-up "${evn_colab[@]}" up --gpu A100
 passed colab-up || exit 1
 step remote-drive "${evn_colab[@]}" run --timeout 7200 -- bash evidence/12/drive.sh
 step usage-during "${colab[@]}" usage
