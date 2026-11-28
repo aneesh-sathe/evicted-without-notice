@@ -92,7 +92,7 @@ SETUP = f"""\
 set -euo pipefail
 rm -rf {REMOTE_ROOT} && mkdir -p {REMOTE_ROOT}
 tar -xzf /content/evn.tar.gz -C {REMOTE_ROOT}
-pip install --quiet uv
+command -v uv >/dev/null || pip install --quiet uv
 cd {REMOTE_ROOT}
 uv sync --frozen --group gpu
 nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
@@ -136,10 +136,11 @@ def colab(
     lost connection.
 
     The CLI can hang after its websocket drops, ignoring its own --timeout, so every call
-    here carries a wall-clock deadline.
+    here carries a wall-clock deadline. `EVN_COLAB_CLI` names another CLI with the same commands,
+    such as `evn-ssh-cli` for a rented machine.
     """
     process = subprocess.Popen(
-        ["colab", *args],
+        [*shlex.split(os.environ.get("EVN_COLAB_CLI", "colab")), *args],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
