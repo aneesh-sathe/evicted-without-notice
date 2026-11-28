@@ -70,3 +70,44 @@ def test_random_span_lies_outside_the_constraint_and_is_fixed_by_seed() -> None:
 def test_random_span_refuses_when_no_room_is_left() -> None:
     with pytest.raises(ValueError, match="no span"):
         random_span(10, range(0, 15), avoid=range(3, 12), seed=0)
+
+
+def test_swap_mode_gives_exactly_the_default_searchs_evaluations() -> None:
+    default = search(len(WEIGHTS), mean_weight, at_most_three, budget=30, seed=5)
+    swap = search(len(WEIGHTS), mean_weight, at_most_three, budget=30, seed=5, moves="swap")
+
+    assert [e.chosen for e in default.evaluations] == [e.chosen for e in swap.evaluations]
+
+
+def last_counts(chosen: Sequence[int]) -> float:
+    """Only the last sentence matters, plus a small cost per sentence: what the window rewards."""
+    return WEIGHTS[chosen[-1]] + 0.01 * len(chosen)
+
+
+def test_positional_moves_can_order_and_shorten_what_swaps_cannot() -> None:
+    swap = search(len(WEIGHTS), last_counts, at_most_three, budget=300, seed=0)
+    positional = search(
+        len(WEIGHTS), last_counts, at_most_three, budget=300, seed=0, moves="positional"
+    )
+
+    assert positional.best_score == pytest.approx(0.05 + 0.01)
+    assert positional.best == (7,)
+    assert positional.best_score < swap.best_score
+    assert len(positional.evaluations) <= 300
+    assert all(len(e.chosen) <= 3 for e in positional.evaluations)
+
+
+def test_every_positional_move_keeps_chosen_and_unused_a_partition_of_the_pool() -> None:
+    import random as random_module
+
+    from evn.payloads.search import positional_move
+
+    rng = random_module.Random(1)
+    chosen, unused = [0, 1, 2], [3, 4, 5]
+    for _ in range(200):
+        move = positional_move(rng, chosen, unused)
+        if move is None:
+            continue
+        candidate, after = move
+        assert sorted(candidate + after) == list(range(6)) and candidate
+        chosen, unused = candidate, after

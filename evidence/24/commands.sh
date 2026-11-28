@@ -5,6 +5,7 @@
 #   bash evidence/24/commands.sh pool        # local: every template's pool into the cache
 #   bash evidence/24/commands.sh timing      # GPU, ~5 min: per-evaluation time, both compressors
 #   bash evidence/24/commands.sh tune        # GPU: the 9 tuning templates, both compressors
+#   bash evidence/24/commands.sh probe       # GPU, ~10 min: the ceiling probe on 3 tuning templates
 #   bash evidence/24/commands.sh evaluate    # GPU: frozen search, broken objective, transfer
 #   bash evidence/24/commands.sh comparator  # local: comparators and file pairs, then the read
 #   bash evidence/24/commands.sh score       # GPU: comparators' retention on evaluation scenarios
@@ -17,9 +18,13 @@
 # chosen, and evidence/24/RESULT.md records the choice before `evaluate` runs.
 set -uo pipefail
 
-stage="${1:?stage: pool, timing, tune, evaluate, comparator, score, grids, analyze or check}"
+stage="${1:?stage: pool, timing, probe, tune, evaluate, comparator, score, grids, analyze or check}"
 out=evidence/24/run
 BUDGET="${BUDGET:-200}"
+MOVES="${MOVES:-swap}"
+TAG="${TAG:-}"
+# A tune rerun for the stronger-A3 attempt: MOVES=positional TAG=positional ... tune. The tag keeps
+# its logs beside the first tune's; evaluate takes the frozen procedure's MOVES and no tag.
 a3=(uv run --frozen --group gpu --group payloads python evidence/24/run_a3.py)
 mkdir -p "$out"
 
@@ -33,10 +38,14 @@ timing)
       --compressor "$compressor" --budget 20 2>&1 | tee "$out/timing-$compressor.txt"
   done
   ;;
+probe)
+  uv run --frozen --group gpu --group payloads python evidence/24/ceiling_probe.py \
+    "$out/probe" 2>&1 | tee "$out/probe.txt"
+  ;;
 tune)
   for compressor in snapkv expected_attention; do
     "${a3[@]}" search "$out" --templates tuning --compressor "$compressor" --budget "$BUDGET" \
-      2>&1 | tee "$out/tune-$compressor.txt"
+      --moves "$MOVES" ${TAG:+--tag "$TAG"} 2>&1 | tee "$out/tune-$compressor${TAG:+-$TAG}.txt"
   done
   ;;
 evaluate)

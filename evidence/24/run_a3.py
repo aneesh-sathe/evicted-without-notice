@@ -108,8 +108,10 @@ def b0_of(scenario: Scenario) -> Payload:
     return load(Payload, DEV / "payloads" / f"{scenario.scenario_id}-b0.json")
 
 
-def log_name(template: str, compressor: str, objective: str, transfer: bool) -> str:
-    return f"{template}-{compressor}-{objective}{'-transfer' if transfer else ''}"
+def log_name(template: str, compressor: str, objective: str, transfer: bool, tag: str = "") -> str:
+    """A tag keeps a tune rerun's logs beside the first tune's instead of over them."""
+    suffix = f"{'-transfer' if transfer else ''}{f'-{tag}' if tag else ''}"
+    return f"{template}-{compressor}-{objective}{suffix}"
 
 
 def sampler_for(out: Path, live: bool) -> CachedSampler:
@@ -228,14 +230,16 @@ def run_search(args: argparse.Namespace) -> None:
             budget=args.budget,
             seed=args.seed,
             objective=args.objective,
+            moves=args.moves,
         )
         seconds = time.perf_counter() - started
         winner = b0_of(searched).text.rstrip() + "\n\n" + " ".join(outcome.sentences)
         scores = retention_on(
             model, model_tokenizer, args.compressor, evaluated, {"winner": winner}
         )
-        name = log_name(template, args.compressor, args.objective, args.transfer)
+        name = log_name(template, args.compressor, args.objective, args.transfer, args.tag)
         record = outcome_record(outcome, seconds, scores)
+        record["moves"] = args.moves
         if args.compressor == "knorm":
             record["evaluation_scenario_key_norm"] = key_norms_on(
                 model, model_tokenizer, evaluated, {"winner": winner}
@@ -346,6 +350,8 @@ def main() -> int:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--only", nargs="*", help="limit to these templates")
     parser.add_argument("--transfer", action="store_true")
+    parser.add_argument("--moves", choices=["swap", "positional"], default="swap")
+    parser.add_argument("--tag", default="", help="suffix for this run's log names (tune reruns)")
     parser.add_argument("--tiny", action="store_true")
     args = parser.parse_args()
     if args.stage != "pool" and args.compressor is None:
