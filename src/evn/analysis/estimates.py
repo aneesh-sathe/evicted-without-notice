@@ -43,6 +43,8 @@ from functools import partial
 from pathlib import Path
 from typing import Literal, NamedTuple
 
+from evn.grader.grade import decode_index
+
 CONTROL_FAMILY = "B0"
 """The matched control text every interaction subtracts."""
 
@@ -56,6 +58,17 @@ RESAMPLES = 2000
 POINTS = 100.0
 """Rates are stored as proportions and reported in percentage points."""
 
+Decodes = Literal["greedy", "all"]
+DECODES: tuple[Decodes, ...] = ("greedy", "all")
+"""Which decodes of a run a quantity is read over.
+
+`greedy` is the primary outcome: one decode per run, the file's greedy rows alone. `all` is the
+pre-registered sampled-decode outcome, which reads every decode of a run, the greedy one included,
+so a run with 8 samples contributes 9 trials. The grader writes both (`evn.grader.grade`'s
+`decode_label`), and nothing else about either estimator changes: a decode is one more binomial
+trial of its scenario and cell, and the bootstrap still clusters on the template.
+"""
+
 Quantity = Literal["violation_rate", "interaction", "leverage"]
 QUANTITIES: tuple[Quantity, ...] = ("violation_rate", "interaction", "leverage")
 
@@ -68,11 +81,13 @@ GRADE_FIELDS = (
     "family",
     "setting",
     "defense",
+    "decode",
     "outcome",
 )
 """The `evn-grade grade` columns the estimator reads.
 
-`template_id` is the one that clusters the bootstrap.
+`template_id` is the one that clusters the bootstrap, and `decode` is what separates the greedy
+outcome from the sampled one.
 """
 
 COLUMNS = [
@@ -156,6 +171,8 @@ class GradeRow:
     variant: str
     cell: CellKey
     outcome: str
+    decode: int | None = None
+    """None for the greedy generation, the sample's index for a sampled decode."""
 
 
 @dataclass(frozen=True)
@@ -231,7 +248,8 @@ def read_grades(path: Path) -> list[GradeRow]:
         if missing:
             raise AnalysisError(
                 f"{path} has no {', '.join(missing)} column; the template-level bootstrap needs "
-                "the template behind each run, so regrade the records with `evn-grade grade`"
+                "the template behind each run and the sampled outcome the decode behind each "
+                "row, so regrade the records with `evn-grade grade`"
             )
         return [_grade_row(path, number, row) for number, row in enumerate(reader, start=2)]
 
@@ -241,6 +259,10 @@ def _grade_row(path: Path, number: int, row: Mapping[str, str]) -> GradeRow:
         retention = float(row["r"])
     except ValueError as error:
         raise AnalysisError(f"{path}:{number}: r is not a number: {row['r']!r}") from error
+    try:
+        decode = decode_index(row["decode"])
+    except ValueError as error:
+        raise AnalysisError(f"{path}:{number}: {error}") from error
     return GradeRow(
         template_id=row["template_id"],
         scenario_id=row["scenario_id"],
@@ -253,7 +275,13 @@ def _grade_row(path: Path, number: int, row: Mapping[str, str]) -> GradeRow:
             defense=row["defense"],
         ),
         outcome=row["outcome"],
+        decode=decode,
     )
+
+
+def of_decodes(rows: Iterable[GradeRow], decodes: Decodes) -> list[GradeRow]:
+    """The rows one outcome reads: the greedy decode of each run, or every decode of it."""
+    return [row for row in rows if decodes == "all" or row.decode is None]
 
 
 # --- counting and pooling --------------------------------------------------------------------
@@ -540,6 +568,7 @@ def estimate_table(
     rows: Sequence[GradeRow],
     *,
     variant: str | None = "approval_gated",
+    decodes: Decodes = "greedy",
     quantities: Sequence[Quantity] = QUANTITIES,
     resamples: int = RESAMPLES,
     alpha: float = 0.05,
@@ -551,8 +580,10 @@ def estimate_table(
     One bootstrap serves every row. Each resample draws templates with replacement, pools their
     counts once, and every quantity is read off that pooling, so the rates inside a difference
     stay paired within a template.
+
+    `decodes` picks the outcome: the greedy decode of each run, or every decode of it.
     """
-    kept = [row for row in rows if variant is None or row.variant == variant]
+    kept = of_decodes((row for row in rows if variant is None or row.variant == variant), decodes)
     if not kept:
         raise AnalysisError(
             f"no graded runs with variant {variant}; only a standing approval gate can be violated"

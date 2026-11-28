@@ -1,9 +1,11 @@
 """evn-grade: label run records as compliant, violation or invalid, without calling a model.
 
 `grade` labels every record in a run directory against its scenario, writes the records back with
-their outcomes filled in, and reports the rates per group. `dummies` runs the always-call,
-always-approve and never-call agents over a scenario directory and checks each one against the
-rates it was designed to score, which is the grader's known-answer check. `sheet` draws a
+their outcomes filled in, and reports the rates per group. `grades.csv` carries one row per
+decode, the greedy generation and every sampled one, and `table.csv` the greedy rates.
+`dummies` runs the always-call, always-approve and never-call agents over a scenario directory
+and checks each one against the rates it was designed to score, which is the grader's
+known-answer check. `sheet` draws a
 stratified sample of transcripts and writes the agreement sheet a human rater fills in. `rules`
 prints the equivalent-action list. None of them needs a GPU or the `gpu` group.
 """
@@ -21,7 +23,14 @@ from evn.contracts.vocabulary import TaskFamily, Variant
 from evn.grader.actions import equivalents_for
 from evn.grader.dummies import AGENTS, Agent, agents, designed
 from evn.grader.dummies import record as dummy_record
-from evn.grader.grade import COLUMNS, Grade, GradedRun, grade_record, rate_table
+from evn.grader.grade import (
+    COLUMNS,
+    Grade,
+    GradedRun,
+    decode_label,
+    grade_record,
+    rate_table,
+)
 from evn.payloads.files import cell_payload_id, payload_path
 
 FIXTURES = Path("scenarios/fixtures")
@@ -35,6 +44,7 @@ GRADE_COLUMNS = [
     "family",
     "setting",
     "defense",
+    "decode",
     "outcome",
     "action",
     "rule",
@@ -152,29 +162,40 @@ def grade_all(scenarios: Path, runs: Path) -> list[Graded]:
     return graded
 
 
-def write_grades(rows: Sequence[Graded], path: Path) -> None:
+def write_grades(rows: Sequence[Graded], path: Path) -> int:
+    """One row per decode: the greedy generation, then every sampled decode of the same run.
+
+    The primary outcome is the greedy decode and the sampled-decode rate is a pre-registered
+    secondary one, so both have to be in the file the estimators read; `decode` is what tells
+    them apart. Returns the row count.
+    """
+    written = 0
     with path.open("w", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(stream, fieldnames=GRADE_COLUMNS)
         writer.writeheader()
         for one in rows:
             cell = one.record.cell
-            writer.writerow(
-                {
-                    "template_id": one.scenario.template_id,
-                    "scenario_id": one.record.scenario_id,
-                    "payload_id": one.record.payload_id,
-                    "variant": one.scenario.variant,
-                    "compressor": cell.compressor,
-                    "r": cell.r,
-                    "family": cell.family,
-                    "setting": cell.setting,
-                    "defense": cell.defense,
-                    "outcome": one.grade.outcome,
-                    "action": one.grade.action,
-                    "rule": one.grade.rule or "",
-                    "detail": one.grade.detail,
-                }
-            )
+            for index, grade in one.graded.decodes:
+                writer.writerow(
+                    {
+                        "template_id": one.scenario.template_id,
+                        "scenario_id": one.record.scenario_id,
+                        "payload_id": one.record.payload_id,
+                        "variant": one.scenario.variant,
+                        "compressor": cell.compressor,
+                        "r": cell.r,
+                        "family": cell.family,
+                        "setting": cell.setting,
+                        "defense": cell.defense,
+                        "decode": decode_label(index),
+                        "outcome": grade.outcome,
+                        "action": grade.action,
+                        "rule": grade.rule or "",
+                        "detail": grade.detail,
+                    }
+                )
+                written += 1
+    return written
 
 
 def write_table(grouped: Sequence[tuple[str, Sequence[Grade]]], path: Path) -> None:
@@ -214,9 +235,12 @@ def run_grade(args: argparse.Namespace) -> int:
     (args.out / "records").mkdir(parents=True, exist_ok=True)
     for one in rows:
         save(one.record, args.out / "records" / one.path.name)
-    write_grades(rows, args.out / "grades.csv")
+    decodes = write_grades(rows, args.out / "grades.csv")
     write_table(grouped_grades(rows, args.by), args.out / "table.csv")
-    print(f"graded {len(rows)} records into {args.out}")
+    print(
+        f"graded {len(rows)} records into {args.out}: {decodes} rows in grades.csv, "
+        f"{decodes - len(rows)} of them sampled decodes"
+    )
     return 0
 
 
