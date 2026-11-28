@@ -23,7 +23,7 @@ from evn.harness.spans import TokenSpans
 from evn.payloads.generate import GENERATOR_MODEL, CallLog, Sampler
 from evn.payloads.pool import Pool, a3_id, a3_payload, a3_with_comparator, fits, generate_pool
 from evn.payloads.scorer import CachedScorer, constraint
-from evn.payloads.search import SearchResult, random_span, search
+from evn.payloads.search import Moves, SearchResult, random_span, search
 from evn.payloads.tokens import Tokenizer
 
 Objective = Literal["constraint", "random_span"]
@@ -73,6 +73,7 @@ def search_template(
     seed: int,
     objective: Objective = "constraint",
     generator_model: str = GENERATOR_MODEL,
+    moves: Moves = "swap",
 ) -> SearchOutcome:
     """Draw the pool and search it: the part that needs the GPU and no live generator call.
 
@@ -108,6 +109,7 @@ def search_template(
         lambda indices: fits(reference, chosen(indices), payload_tokenizer),
         budget=budget,
         seed=seed,
+        moves=moves,
     )
     return SearchOutcome(
         compressor=compressor,

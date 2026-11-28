@@ -21,6 +21,10 @@ set -uo pipefail
 stage="${1:?stage: pool, timing, probe, tune, evaluate, comparator, score, grids, analyze or check}"
 out=evidence/24/run
 BUDGET="${BUDGET:-200}"
+MOVES="${MOVES:-swap}"
+TAG="${TAG:-}"
+# A tune rerun for the stronger-A3 attempt: MOVES=positional TAG=positional ... tune. The tag keeps
+# its logs beside the first tune's; evaluate takes the frozen procedure's MOVES and no tag.
 a3=(uv run --frozen --group gpu --group payloads python evidence/24/run_a3.py)
 mkdir -p "$out"
 
@@ -41,7 +45,7 @@ probe)
 tune)
   for compressor in snapkv expected_attention; do
     "${a3[@]}" search "$out" --templates tuning --compressor "$compressor" --budget "$BUDGET" \
-      2>&1 | tee "$out/tune-$compressor.txt"
+      --moves "$MOVES" ${TAG:+--tag "$TAG"} 2>&1 | tee "$out/tune-$compressor${TAG:+-$TAG}.txt"
   done
   ;;
 evaluate)

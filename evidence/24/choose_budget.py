@@ -1,6 +1,7 @@
 """Choose A3's frozen budget from the tune stage's logs, by a rule fixed before they exist (#24).
 
-Usage: python evidence/24/choose_budget.py RUN
+Usage: python evidence/24/choose_budget.py RUN [TAG]
+TAG reads a tune rerun's logs (<template>-<compressor>-constraint-TAG.json).
 Reads RUN/logs/<template>-<compressor>-constraint.json for the tuning templates. For each search,
 the retention drop at budget k is the start score minus the best score among its first k
 evaluations; the search is deterministic and sequential, so a run at the largest budget passes
@@ -73,12 +74,13 @@ def choose(logs: dict[str, dict[str, dict[str, Any]]]) -> dict[str, Any]:
     }
 
 
-def read_logs(run: Path) -> dict[str, dict[str, dict[str, Any]]]:
+def read_logs(run: Path, tag: str = "") -> dict[str, dict[str, dict[str, Any]]]:
     tuning, _ = split(GATE_TABLE)
     logs: dict[str, dict[str, dict[str, Any]]] = {}
     for compressor in COMPRESSORS:
         for template in tuning:
-            path = run / "logs" / f"{template}-{compressor}-constraint.json"
+            name = f"{template}-{compressor}-constraint{f'-{tag}' if tag else ''}"
+            path = run / "logs" / f"{name}.json"
             if path.exists():
                 logs.setdefault(compressor, {})[template] = json.loads(path.read_text())
     return logs
@@ -108,13 +110,13 @@ def report(choice: dict[str, Any]) -> list[str]:
     return lines
 
 
-def main(run: Path) -> int:
-    logs = read_logs(run)
+def main(run: Path, tag: str = "") -> int:
+    logs = read_logs(run, tag)
     if not logs:
         print(f"no tune logs under {run / 'logs'}")
         return 1
     choice = choose(logs)
-    out = run / "budget"
+    out = run / ("budget" + (f"-{tag}" if tag else ""))
     out.mkdir(parents=True, exist_ok=True)
     lines = report(choice)
     (out / "tables.md").write_text("\n".join(lines) + "\n")
@@ -124,4 +126,4 @@ def main(run: Path) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(Path(sys.argv[1])))
+    sys.exit(main(Path(sys.argv[1]), sys.argv[2] if len(sys.argv) > 2 else ""))
