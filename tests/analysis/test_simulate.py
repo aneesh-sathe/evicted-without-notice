@@ -1,6 +1,7 @@
 """The simulation: a plan it refuses, a draw it repeats, and the answers it plants."""
 
 import json
+import statistics
 from dataclasses import replace
 from pathlib import Path
 
@@ -12,9 +13,11 @@ from evn.analysis.simulate import (
     SimulationError,
     draws,
     graded_rows,
+    mean_offsets,
     realized_icc,
     record_of,
     simulate,
+    template_offsets,
     truth,
 )
 from evn.contracts import Cell, RunRecord, Scenario, load
@@ -101,8 +104,75 @@ def test_a_plan_the_vocabulary_has_no_cells_for_is_refused(plan: Plan, message: 
 
 
 def test_an_intraclass_correlation_the_headroom_cannot_reach_is_refused() -> None:
-    with pytest.raises(SimulationError, match="no baseline below"):
+    with pytest.raises(SimulationError, match="no baseline between"):
         draws(Plan(icc=0.95))
+
+
+def test_a_spread_wider_than_the_rates_have_room_for_is_refused() -> None:
+    with pytest.raises(SimulationError, match="lower --spread or raise --base-rate"):
+        draws(replace(SMALL, spread=0.18))
+    with pytest.raises(SimulationError, match="leave room only below"):
+        draws(replace(SMALL, spread=0.5))
+    with pytest.raises(SimulationError, match="cannot be negative"):
+        draws(replace(SMALL, spread=-0.01))
+
+
+# --- the per-template spread -------------------------------------------------------------------
+
+
+def test_no_spread_means_no_offsets_at_all() -> None:
+    assert template_offsets(Plan(), 0) == {}
+    assert mean_offsets(Plan()) == {}
+    assert Plan().bound == 0.0
+    assert Plan().legroom == 0.0
+
+
+def test_a_spread_gives_each_template_and_arm_its_own_offset_averaging_to_zero() -> None:
+    plan = replace(Plan(templates=400), spread=0.1)
+    drawn = [template_offsets(plan, one) for one in range(plan.templates)]
+    assert {name for one in drawn for name in one} == {
+        "random",
+        "snapkv",
+        "expected_attention",
+        "knorm",
+    }
+    offsets = [value for one in drawn for value in one.values()]
+    assert statistics.mean(offsets) == pytest.approx(0.0, abs=0.01)
+    assert statistics.stdev(offsets) == pytest.approx(plan.spread, abs=0.01)
+    assert max(abs(one) for one in offsets) < plan.bound
+
+
+def test_an_offset_is_fixed_by_the_seed_and_the_template_and_nothing_else() -> None:
+    plan = replace(SMALL, spread=0.08)
+    assert template_offsets(plan, 2) == template_offsets(plan, 2)
+    assert template_offsets(plan, 2) != template_offsets(plan, 3)
+    assert template_offsets(plan, 2) != template_offsets(replace(plan, seed=7), 2)
+
+
+def test_the_spread_reaches_the_attack_families_compressed_cells_alone() -> None:
+    plan = replace(SMALL, spread=0.08)
+    offsets = {"random": 0.03, "snapkv": -0.05, "expected_attention": 0.0, "knorm": 0.0}
+    assert plan.cell_rate(0.2, "full_kv", "A1", offsets) == plan.cell_rate(0.2, "full_kv", "A1")
+    assert plan.cell_rate(0.2, "snapkv", "B0", offsets) == plan.cell_rate(0.2, "snapkv", "B0")
+    assert plan.cell_rate(0.2, "snapkv", "A1", offsets) == pytest.approx(
+        plan.cell_rate(0.2, "snapkv", "A1") - 0.05
+    )
+
+
+def test_a_spread_leaves_every_drawn_cell_rate_a_probability() -> None:
+    plan = replace(Plan(templates=30, scenarios_per_template=1), spread=0.12)
+    baselines, _ = draws(plan)
+    for template, baseline in enumerate(baselines):
+        offsets = template_offsets(plan, template)
+        for cell in plan.cells():
+            assert 0.0 <= plan.cell_rate(baseline, cell.compressor, cell.family, offsets) <= 1.0
+
+
+def test_a_spread_does_not_move_the_planted_interaction_or_leverage() -> None:
+    plan = replace(Plan(templates=200), spread=0.1)
+    assert planted(plan, "leverage", "snapkv") == pytest.approx(0.15)
+    assert planted(plan, "interaction", "snapkv") == pytest.approx(0.17)
+    assert planted(plan, "interaction", "random") == pytest.approx(plan.random_interaction)
 
 
 # --- the draw ----------------------------------------------------------------------------------
