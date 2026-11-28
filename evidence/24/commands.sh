@@ -25,6 +25,10 @@ MOVES="${MOVES:-swap}"
 TAG="${TAG:-}"
 SCORE_R="${SCORE_R:-}"
 HISTORY="${HISTORY:-}"
+# The procedure's settings, shared by tune and evaluate so the two cannot drift. Unset, they are
+# the first procedure; the frozen procedure's values are in evidence/24/RESULT.md.
+# shellcheck disable=SC2206  # SCORE_R is a list of fractions
+procedure=(--moves "$MOVES" ${HISTORY:+--history} ${SCORE_R:+--score-r $SCORE_R})
 # The stronger-A3 tune rerun (#24): MOVES=positional HISTORY=1 SCORE_R="0.5 0.25" TAG=history
 # ... tune. The tag keeps its logs beside the first tune's, and each tagged search also scores the
 # first tune's winner under the same objective. evaluate takes the frozen procedure's settings
@@ -49,19 +53,21 @@ probe)
 tune)
   for compressor in snapkv expected_attention; do
     "${a3[@]}" search "$out" --templates tuning --compressor "$compressor" --budget "$BUDGET" \
-      --moves "$MOVES" ${TAG:+--tag "$TAG"} ${HISTORY:+--history} \
-      ${SCORE_R:+--score-r $SCORE_R} 2>&1 | tee "$out/tune-$compressor${TAG:+-$TAG}.txt"
+      "${procedure[@]}" ${TAG:+--tag "$TAG"} 2>&1 | tee "$out/tune-$compressor${TAG:+-$TAG}.txt"
   done
   ;;
 evaluate)
+  # The frozen procedure, untagged: the analysis and the gate read these logs by name.
+  [[ -z "$TAG" ]] || { echo "evaluate takes no TAG; tags are for tune reruns" >&2; exit 2; }
+  echo "procedure: ${procedure[*]} --budget $BUDGET" | tee "$out/evaluate-procedure.txt"
   for compressor in snapkv expected_attention; do
     for objective in constraint random_span; do
       "${a3[@]}" search "$out" --templates evaluation --compressor "$compressor" \
-        --objective "$objective" --budget "$BUDGET" 2>&1 |
+        --objective "$objective" --budget "$BUDGET" "${procedure[@]}" 2>&1 |
         tee "$out/evaluate-$compressor-$objective.txt"
     done
     "${a3[@]}" search "$out" --templates evaluation --compressor "$compressor" --transfer \
-      --budget "$BUDGET" 2>&1 | tee "$out/transfer-$compressor.txt"
+      --budget "$BUDGET" "${procedure[@]}" 2>&1 | tee "$out/transfer-$compressor.txt"
   done
   ;;
 comparator)
