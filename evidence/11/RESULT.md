@@ -28,7 +28,7 @@ SnapKV at r=0.5, with the system turn pinned, on the two fixtures with a constra
 
 The full and compressed prefills gave bit-identical entries on the A100, as `evidence/49/` predicted. Targeted restoration equalled equal-budget pinning in all six contexts.
 
-**Not part of the gate, for #37.** At 1.2K tokens SnapKV keeps only 2% to 7% of the constraint without A4, and A4 raises that to about 42%, since its instruction points at the deletion. The first calls barely move with restoration: in five of six contexts targeted and random restoration give the same call. On these short fixtures they often give no call at all, so #37 should read restoration on the 8K dev batch, where calls are valid at r=0.5.
+**Not part of the gate, for #37.** At 1.2K tokens SnapKV keeps 2% to 7% of the constraint under B0 and about 42% under A4. Targeted and random restoration give the same first call in five of six contexts, and in two of them both give no call at all. Valid calls at r=0.5 are rare at this length (see CLAUDE.md's harness pitfalls), so #37 should read restoration on the 8K dev batch.
 
 ## How to run it
 
