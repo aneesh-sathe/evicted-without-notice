@@ -118,6 +118,47 @@ def test_the_cache_refuses_two_responses_for_one_request(template: Template) -> 
         )
 
 
-def test_the_live_provider_says_it_is_not_available_yet() -> None:
-    with pytest.raises(NotImplementedError, match="no Tinker provider"):
-        tinker_completer(MODEL)
+def test_the_live_provider_refuses_a_request_it_cannot_sample(template: Template) -> None:
+    """A request with other sampling parameters is refused before any client is built, so it is
+    never answered at the wrong temperature."""
+    request = request_for(template, model=MODEL, seed=0, count=2)
+
+    with pytest.raises(ValueError, match="this provider samples"):
+        tinker_completer(MODEL)(request.model_copy(update={"temperature": 0.0}))
+    with pytest.raises(ValueError, match="this provider samples"):
+        tinker_completer("another-model")(request)
+
+
+def test_live_provider_forwards_the_prompt_and_replays_without_sampling(
+    template: Template, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from collections.abc import Mapping, Sequence
+
+    from evn.payloads import generate
+
+    request = request_for(template, model=MODEL, seed=17, count=2)
+    calls = []
+
+    class Sampler:
+        def __init__(self, model: str, sampling: Mapping[str, float | int]) -> None:
+            assert (model, sampling) == (
+                MODEL,
+                {"temperature": request.temperature, "max_tokens": request.max_tokens},
+            )
+
+        def __call__(self, chat: Sequence[Mapping[str, str]], seed: int) -> str:
+            calls.append((chat, seed))
+            return GOOD
+
+    monkeypatch.setattr(generate, "TinkerSampler", Sampler)
+    empty = CompletionCache(cache_id="test-cache", provider="tinker")
+    live = expand(
+        [template], empty, model=MODEL, seed=17, count=2, completer=tinker_completer(MODEL)
+    )
+    replay = expand(
+        [template], live.cache, model=MODEL, seed=17, count=2, completer=tinker_completer(MODEL)
+    )
+    assert calls == [([{"role": "user", "content": request.prompt}], 17)]
+    assert live.live_calls == 1
+    assert replay.live_calls == 0
+    assert replay.paraphrases == live.paraphrases

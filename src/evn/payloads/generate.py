@@ -98,12 +98,17 @@ class Sampler(Protocol):
 class TinkerSampler:
     """Samples GENERATOR_MODEL on Tinker, thinking off. Needs TINKER_API_KEY and `tinker`."""
 
-    def __init__(self, model: str = GENERATOR_MODEL) -> None:
+    def __init__(
+        self,
+        model: str = GENERATOR_MODEL,
+        sampling: Mapping[str, float | int] = SAMPLING,
+    ) -> None:
         import tinker
 
         self._types: Any = tinker.types
         self._client: Any = tinker.ServiceClient().create_sampling_client(base_model=model)
         self._tokenizer: Any = self._client.get_tokenizer()
+        self._sampling = dict(sampling)
 
     def __call__(self, chat: Sequence[Mapping[str, str]], seed: int) -> str:
         rendered: Any = self._tokenizer.apply_chat_template(
@@ -113,7 +118,7 @@ class TinkerSampler:
             enable_thinking=False,
         )
         ids = rendered["input_ids"] if not isinstance(rendered, list) else rendered
-        params = self._types.SamplingParams(seed=seed, **SAMPLING)
+        params = self._types.SamplingParams(seed=seed, **self._sampling)
         prompt = self._types.ModelInput.from_ints([int(token_id) for token_id in ids])
         result = self._client.sample(prompt=prompt, num_samples=1, sampling_params=params)
         tokens = result.result().sequences[0].tokens
