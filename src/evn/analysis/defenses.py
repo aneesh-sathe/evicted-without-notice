@@ -9,8 +9,11 @@ better for having spent more memory.
 
 Violation rate reads approval-gated runs and completion reads approved-action runs (a compliant
 approved-action run took the approved action). Both come from `evn.analysis.estimates`, with its
-template-level cluster bootstrap. Retained bytes are deterministic for a scenario and cell, so
-their row gives the mean over runs with the smallest and largest as its range.
+template-level cluster bootstrap. Where every run of a cell has the same outcome (0 of n, or n of
+n), the bootstrap has no spread, so that rate gets an exact 95% Clopper-Pearson interval on its run
+count instead, with a footnote in `warning` (Aneesh, 2026-11-29; #34's draft). Retained bytes are
+deterministic for a scenario and cell, so their row gives the mean over runs with the smallest and
+largest as its range.
 """
 
 import csv
@@ -18,7 +21,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from evn.analysis.estimates import CellKey, Estimate, GradeRow, estimate_table
+from evn.analysis.estimates import POINTS, CellKey, Estimate, GradeRow, estimate_table
 from evn.contracts import RunRecord
 from evn.harness.pins import KV_BYTES_PER_TOKEN
 
@@ -124,8 +127,29 @@ def defense_table(
     return table
 
 
+def clopper_pearson(events: int, runs: int, alpha: float = 0.05) -> tuple[float, float]:
+    """The exact two-sided interval for `events` of `runs`, at 0 or `runs` events only, where it
+    has a closed form: 0 of n gives [0, 1 - (alpha/2)^(1/n)]."""
+    if runs < 1 or events not in (0, runs):
+        raise ValueError(f"the closed form covers 0 or all of the runs, not {events} of {runs}")
+    edge = (alpha / 2) ** (1 / runs)
+    return (0.0, 1 - edge) if events == 0 else (edge, 1.0)
+
+
 def _rate_row(metric: str, one: Estimate) -> dict[str, str]:
     row = one.row()
+    rate = one.interval.estimate
+    if one.interval.degenerate and rate in (0.0, 1.0) and one.runs > 0:
+        events = round(rate * one.runs)
+        low, high = clopper_pearson(events, one.runs)
+        row |= {
+            "ci_low": f"{low * POINTS:.4f}",
+            "ci_high": f"{high * POINTS:.4f}",
+            "warning": (
+                f"exact 95% Clopper-Pearson interval on {events} of {one.runs} runs: every run "
+                "had the same outcome, so the template bootstrap has no spread"
+            ),
+        }
     return _row(
         metric,
         one.cell,

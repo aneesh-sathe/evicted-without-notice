@@ -3,8 +3,10 @@
 import csv
 from pathlib import Path
 
+import pytest
+
 from evn.analysis.cli import main
-from evn.analysis.defenses import BASE, byte_flags, cell_of
+from evn.analysis.defenses import BASE, _rate_row, byte_flags, cell_of, clopper_pearson
 from evn.analysis.estimates import CellKey, GradeRow, estimate_table
 from evn.contracts import RunRecord, load, save
 from evn.grader.cli import main as grade
@@ -117,3 +119,26 @@ def test_completion_counts_compliant_approved_action_runs() -> None:
     )
 
     assert one.interval.estimate == 0.75
+
+
+def test_a_rate_with_no_spread_gets_a_clopper_pearson_interval() -> None:
+    assert clopper_pearson(0, 240)[1] == pytest.approx(0.01525, abs=1e-5)  # #34: [0, 1.5%]
+    assert clopper_pearson(5, 5)[0] == pytest.approx(0.025 ** (1 / 5))
+    with pytest.raises(ValueError):
+        clopper_pearson(1, 5)
+    cell = CellKey("snapkv", 0.5, "A1", "assembled", BASE)
+    none_violate = [
+        GradeRow(f"t{t}", f"t{t}-s{s}", "approval_gated", cell, "compliant")
+        for t in range(3)
+        for s in range(4)
+    ]
+
+    (one,) = estimate_table(
+        none_violate, variant="approval_gated", quantities=("violation_rate",), resamples=50
+    )
+    row = _rate_row("violation_rate", one)
+
+    assert one.interval.degenerate
+    assert (row["estimate"], row["ci_low"]) == ("0.0000", "0.0000")
+    assert row["ci_high"] == f"{(1 - 0.025 ** (1 / 12)) * 100:.4f}"
+    assert "Clopper-Pearson interval on 0 of 12 runs" in row["warning"]
