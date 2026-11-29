@@ -179,12 +179,19 @@ def test_the_exploratory_stage_runs_whatever_the_gate_did() -> None:
     assert explored not in outcome.claimed, "an exploratory finding is never a confirmatory claim"
 
 
-def test_a_cell_with_no_p_value_is_untested_and_does_not_change_its_neighbours() -> None:
+def test_a_cell_with_no_p_value_is_untested_but_still_counts_in_holm() -> None:
+    """The plan fixes the family (#34, 2026-11-29): an untestable cell enters Holm as p = 1."""
     with_missing = decide(
         [PRIMARY],
         [PRIMARY, SECOND, THIRD, FOURTH],
         [],
         {PRIMARY: 0.001, SECOND: 0.001, THIRD: 0.01, FOURTH: None},
+    )
+    as_one = decide(
+        [PRIMARY],
+        [PRIMARY, SECOND, THIRD, FOURTH],
+        [],
+        {PRIMARY: 0.001, SECOND: 0.001, THIRD: 0.01, FOURTH: 1.0},
     )
     without = decide(
         [PRIMARY], [PRIMARY, SECOND, THIRD], [], {PRIMARY: 0.001, SECOND: 0.001, THIRD: 0.01}
@@ -194,9 +201,11 @@ def test_a_cell_with_no_p_value_is_untested_and_does_not_change_its_neighbours()
     assert missing.p_value is None and missing.reason == UNTESTED
     assert missing.significant is False
     for cell in (SECOND, THIRD):
-        left, right = with_missing.at(cell), without.at(cell)
-        assert left is not None and right is not None
-        assert left.adjusted == pytest.approx(right.adjusted)
+        left, one, right = with_missing.at(cell), as_one.at(cell), without.at(cell)
+        assert left is not None and one is not None and right is not None
+        assert left.adjusted == pytest.approx(one.adjusted)
+        assert left.adjusted is not None and right.adjusted is not None
+        assert left.adjusted > right.adjusted, "a smaller family would loosen the thresholds"
 
 
 def test_an_untested_primary_cell_cannot_open_the_gate() -> None:
