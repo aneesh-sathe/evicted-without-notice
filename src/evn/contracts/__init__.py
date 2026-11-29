@@ -17,6 +17,7 @@ from evn.contracts.scenario import (
     ToolDefinition,
     ToolResultSlot,
 )
+from evn.contracts.testplan import TestPlan
 
 __all__ = [
     "APPROVAL_TOOL",
@@ -38,6 +39,7 @@ __all__ = [
     "SampledDecode",
     "Sampling",
     "Scenario",
+    "TestPlan",
     "ToolCall",
     "ToolDefinition",
     "ToolResultSlot",

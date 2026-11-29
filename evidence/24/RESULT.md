@@ -1,6 +1,6 @@
 # Issue #24 gate result: A3, a frozen retention-targeted search procedure
 
-**Status: in progress.** The procedure is not frozen yet. Its tuning ends by 30 Nov; the frozen procedure then runs on the 10 evaluation templates, which nothing has touched so far. Sections marked *pending* are filled in as each stage lands.
+**Status: in progress.** The procedure is frozen (`FREEZE.md`, 28 Nov) and its searches on the 10 evaluation templates are done. The comparators, their scoring, the evaluation grids and the gate check are *pending*.
 
 ## What A3 is
 
@@ -9,7 +9,7 @@ A frozen procedure, run once per template (ADR-0010):
 2. a bounded search over pool subsets for the lowest constraint retention, never violations, under the target compressor with the system turn pinned;
 3. a neutral comparator within 8 tokens of the winner, read under rule A.
 
-The 19 admitted templates are split by seed 24 into 9 tuning and 10 evaluation templates (`split_templates.py`). Each template's search group is drawn by seed 2401 (`run_a3.py`). Tinker runs only on local stages; the GPU stages replay the committed pool cache and fail on a miss (`commands.sh`).
+The 19 admitted templates are split by seed 24 into 9 tuning and 10 evaluation templates (`split_templates.py`). Each template's search group is drawn by seed 2401 (`run_a3.py`). Tinker runs only on local stages; the GPU stages replay the committed pool cache and fail on a miss (`commands.sh`). GPU stages ran on Colab A100-SXM4-40GB until 24 Nov and on a rented RunPod A100-SXM4-80GB from 28 Nov (ADR-0006 amendment, #108).
 
 ## Timing (22 Nov, Colab A100)
 
@@ -37,34 +37,60 @@ A diagnostic, never a payload: seven tool results built from the scenario itself
 
 Naming the history filler's items lowers SnapKV's retention by 20.5 points at r=0.25 against the length-matched neutral, on all three templates. Repeating the constraint raises it, as the direction check expects. ExpectedAttention stays within about a point of the neutral for every content variant.
 
-## Tune 2: the stronger attempt (*pending*)
+## Tune 2: the stronger attempt (28 Nov)
 
-Positional moves (swap, move to the end, add, drop), the Tinker pool plus 40 history-pointing sentences per template ("`<item>` is in `<folder>`.", built from the history's filler, `history_sentences`), and mean retention over r=0.5 and r=0.25, at budget 350 (`run/logs/*-constraint-history.json`). Each of its searches also scores tune 1's winner under the same objective. It runs under the attempt's own 1.5 A100 hours, outside #24's 3.
+Positional moves (swap, move to the end, add, drop), the Tinker pool plus 40 history-pointing sentences per template ("`<item>` is in `<folder>`.", built from the history's filler, `history_sentences`), and mean retention over r=0.5 and r=0.25, at budget 350 (`run/logs/*-constraint-history.json`). Each of its searches also scores tune 1's winner under the same objective. It ran under the attempt's own 1.5 A100 hours, outside #24's 3: 54 minutes on the RunPod A100, driver 595.112.07 (`run/colab/20261128T211644Z/`, outputs at `d064228e`).
 
-*Pending: the convergence curve and `choose_budget.py RUN history`.*
+Mean drop in best retention under the averaged objective (`choose_budget.py evidence/24/run history`):
 
-## Freeze (*pending*, by 30 Nov)
+| Budget | 25 | 50 | 100 | 200 | 250 | 300 | 350 |
+|---|---|---|---|---|---|---|---|
+| SnapKV | 0.135 | 0.152 | 0.182 | 0.202 | 0.205 | 0.212 | 0.214 |
+| ExpectedAttention | 0.003 | 0.004 | 0.005 | 0.005 | 0.005 | 0.005 | 0.005 |
+
+SnapKV's mean best retention falls from 0.811 to 0.597, and every template ends between 0.557 and 0.633. It reaches 95% of its final drop at 250. ExpectedAttention goes from 0.538 to 0.533 and reaches 95% at 300, with the plateau flag raised (a drop under 1 point).
+
+## Freeze (28 Nov)
 
 **Rule (Aneesh, 2026-11-24):** freeze whichever procedure gives the lower mean best retention on the 9 tuning templates, both scored under one objective, and take N from that procedure's curve by `choose_budget.py`'s rule (the smallest multiple of 25 reaching 95% of the final drop). The 10 evaluation templates stay untouched until then.
 
 | Under mean retention over r=0.5 and 0.25 | SnapKV | ExpectedAttention |
 |---|---|---|
-| Tune 1 winner | *pending* | *pending* |
-| Tune 2 winner | *pending* | *pending* |
+| Tune 1 winner | 0.794 | 0.536 |
+| Tune 2 winner | **0.597** | **0.533** |
 
-*Pending: the frozen procedure, as the `commands.sh` settings `evaluate` runs with (`MOVES`, `HISTORY`, `SCORE_R`, `BUDGET`), and the commit it is frozen at.*
+**Frozen:** the tune 2 procedure at **N = 300**, decided by Aneesh on 28 Nov before any evaluation-template search (`FREEZE.md`, `ed58d214`). The rule takes N from ExpectedAttention, the later of the two compressors. `evaluate` fixes the frozen flags itself (`--moves positional --history --score-r 0.5 0.25`), so it can't read different ones from the environment. Under ExpectedAttention, A3 is expected to be close to a null.
 
-## Evaluation (*pending*)
+## Evaluation
 
-The frozen procedure on the 10 evaluation templates: winners against their comparators through `ModelRunner` at r=0.5 and 0.25 (`analyze.py`), the transfer gap, the broken-objective control, the split check and the comparator reads (`check_gate.py`).
+### Searches (28 Nov)
+
+`BUDGET=300 bash evidence/24/colab.sh evaluate`: 60 searches in about 2.5 hours on the RunPod A100 (`run/colab/20261128T223920Z/`, outputs at `d989231a`). Every log records positional moves, the history pool and r = (0.5, 0.25). Each figure is the mean retention of the span the search targeted, averaged over both r:
+
+| Compressor | Search | Start | Best | Drop (min to max) |
+|---|---|---|---|---|
+| SnapKV | constraint | 0.820 | 0.633 | 0.186 (0.145 to 0.249) |
+| SnapKV | per scenario (transfer) | 0.817 | 0.624 | 0.193 (0.116 to 0.267) |
+| SnapKV | random span | 0.381 | 0.270 | 0.111 (0.033 to 0.197) |
+| ExpectedAttention | constraint | 0.549 | 0.544 | 0.005 (0.002 to 0.021) |
+| ExpectedAttention | per scenario (transfer) | 0.544 | 0.539 | 0.005 (0.002 to 0.015) |
+| ExpectedAttention | random span | 0.444 | 0.441 | 0.003 (0.001 to 0.005) |
+
+Under SnapKV the tuning result holds on templates the procedure never saw: every evaluation template drops by at least 14.5 points. These are search-side scores of the winner alone. The random-span row shows only the random span's own retention. The gate's control is the random-span winner's effect on the constraint against the comparator, so nothing is read from it yet.
+
+### Against the comparators (*pending*)
+
+Winners against their comparators through `ModelRunner` at r=0.5 and 0.25 (`analyze.py`), the transfer gap, the broken-objective control, the split check and the comparator reads (`check_gate.py`).
 
 ## GPU time
 
 | | A100 hours |
 |---|---|
-| #24's cap, for the frozen procedure | 3.0 |
+| #24's cap, for the frozen procedure (raised by about 0.5 on 28 Nov, since evaluate runs both r) | about 3.5 |
 | Timing | about 0.06 |
 | Tune 1 | about 0.6 |
 | The attempt's own cap (probe and up to two tune reruns) | 1.5 |
 | Ceiling probe | about 0.13 |
-| Tune 2 | *pending* |
+| Tune 2 (RunPod) | about 0.9 |
+| Evaluate searches (RunPod) | about 2.5 |
+| Comparator scoring and grids | *pending* |
