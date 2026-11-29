@@ -11,7 +11,7 @@ Usage: uv run --frozen --group gpu --group payloads python evidence/24/run_a3.py
   comparator  local, live Tinker: the comparator for each constraint winner, and a file pair for
               every 8K scenario of the template's evaluation group in OUT/eval-8k/, beside copies
               of those scenarios and their hand-written B0. Honours
-              evidence/24/comparator-rejections.txt; a template whose comparator fails every
+              comparator-rejections.txt beside OUT; a template whose comparator fails every
               seed block is listed in OUT/excluded.txt and gets no files.
   score       GPU, replay only: adds the comparators' constraint retention on the evaluation
               scenario to the logs, which the transfer gap and the broken-objective control read.
@@ -49,9 +49,10 @@ from evn.payloads.tokens import Qwen3Tokenizer  # noqa: E402
 
 DEV = Path("scenarios/dev/8k")
 GATE_TABLE = Path("evidence/60/run/check-gate.txt")
-REJECTIONS = Path("evidence/24/comparator-rejections.txt")
-"""One line per comparator a reader rejected under rule A: TEMPLATE COMPRESSOR REASON. Each line
-moves that template's comparator to the next seed block; a third excludes the template."""
+REJECTIONS = "comparator-rejections.txt"
+"""Beside OUT (evidence/24/ for #24's run, evidence/25/ for #25's), one line per comparator a reader
+rejected under rule A: TEMPLATE COMPRESSOR REASON. Each line moves that template's comparator to
+the next seed block; a third excludes the template."""
 EVALUATION_R = 0.5
 """The one fraction the cached scorer uses on evaluation scenarios, so the transfer gap and the
 broken-objective control are measured at r=0.5 only; the grids give both r for the main
@@ -69,10 +70,11 @@ def other(group: str) -> str:
     return "p1" if group == "p0" else "p0"
 
 
-def rejected_blocks(template: str, compressor: str) -> int:
-    if not REJECTIONS.exists():
+def rejected_blocks(out: Path, template: str, compressor: str) -> int:
+    rejections = out.parent / REJECTIONS
+    if not rejections.exists():
         return 0
-    lines = [line.split() for line in REJECTIONS.read_text().splitlines()]
+    lines = [line.split() for line in rejections.read_text().splitlines()]
     return sum(1 for words in lines if words[:2] == [template, compressor])
 
 
@@ -316,7 +318,7 @@ def run_comparator(args: argparse.Namespace) -> None:
                 sampler=sampler,
                 compressor=args.compressor,
                 seed=args.seed,
-                start_block=rejected_blocks(template, args.compressor),
+                start_block=rejected_blocks(args.out, template, args.compressor),
             )
         except GenerationFailed as failure:
             write_json(

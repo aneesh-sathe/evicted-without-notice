@@ -53,7 +53,7 @@ check)
     uv run --frozen --group gpu --group payloads python evidence/24/check_gate.py "$out" \
       --compressors knorm --cap-hours 1.5 --grids evidence/25
     uv run --frozen --group gpu pytest -q -rf tests/payloads/test_scorer_tiny_model.py \
-      -k "invariant or identical or knorm" 2>&1 | tail -n 3
+      -k "identical or knorm or cut_off or key_norm" 2>&1 | tail -n 3
   } | tee "$out/check-gate.txt"
   ;;
 *)
