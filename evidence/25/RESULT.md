@@ -1,6 +1,6 @@
 # Issue #25 gate result: A3 for Knorm
 
-**Status: in progress.** #24's frozen procedure runs with Knorm as the target. Its `evaluate` stage is queued on the RunPod A100 at `8d3bbec9`. Sections marked *pending* are filled in as each stage lands.
+**Status: in progress.** #24's frozen procedure runs with Knorm as the target. Its `evaluate` stage is running on the RunPod A100 from `0b3e87d1`, after a first attempt stalled (*Stopped attempt*). Sections marked *pending* are filled in as each stage lands.
 
 ## What A3 for Knorm is
 
@@ -30,6 +30,16 @@ Knorm keeps the keys with the smallest norms, and it scores each token from its 
 
 The same tests passed bit-exactly on Atharva's Mac. SnapKV and ExpectedAttention keep the exact check.
 
+## Stopped attempt (29 Nov)
+
+The first `evaluate` ran from `8d3bbec9` on 29 Nov, 21:59 to 22:33 UTC, and Aneesh stopped it by hand after one search (`attempt-20261129T215906Z/README.md`):
+- **Why it stalled:** that branch predated #110, so the pod's thread pools weren't capped at its 13.6-CPU quota. The GPU sat at 0% with a load average of 10 to 21.
+- **How slow:** one Knorm search took 1,129 s, against about 124 s for SnapKV in #24. All 30 searches would have taken about 9.4 A100 hours.
+- **Cost:** about 0.57 A100 hours of pod time. Aneesh counts it as an infrastructure fault, outside #25's cap, and the cap applies to the rerun.
+- **The one finished search** (`container-image-cache`) lowered constraint retention from 0.5646 to 0.5611. It's one template, kept as a hint only. Its timing is inflated by the throttling.
+
+The rerun runs from `0b3e87d1`, which has `main` merged in, #110 included.
+
 ## Evaluation (*pending*)
 
 `evaluate` runs 10 constraint searches, 10 broken-objective searches and 10 per-scenario (transfer) searches under Knorm. *Pending: start and best retention, drop per template, search cost.*
@@ -51,5 +61,6 @@ From `score` and the Knorm grid (full KV, Knorm and Random at r = 0.5 and 0.25, 
 | | A100 hours |
 |---|---|
 | #25's cap | 1.5 |
+| Stopped attempt (infrastructure fault, outside the cap) | about 0.57 |
 | Evaluate (30 searches) | *pending*; about 1.0 expected at SnapKV's 124 s per search |
 | Comparator scoring and the grid | *pending*; about 0.25 expected |
