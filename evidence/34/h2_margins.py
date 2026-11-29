@@ -1,4 +1,4 @@
-"""H2's registered equivalence margins: the 80%-power MDE of each assembled cell, at 120 x 2.
+"""H2's registered equivalence margins: the 80%-power MDE of each assembled cell, at 176 x 2.
 
 Usage: uv run python evidence/34/h2_margins.py > evidence/34/h2-margins.txt
 
@@ -16,7 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parents[1] / "32"))
 import power  # noqa: E402
 
-TEMPLATES, WORDINGS, ALPHA = 120, 2, 0.05
+TEMPLATES, WORDINGS, ALPHA = 176, 2, 0.05
 A3_ICC, A3_PHI = 0.15, 0.17
 
 
