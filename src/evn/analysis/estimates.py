@@ -49,7 +49,8 @@ CONTROL_FAMILY = "B0"
 """The matched control text every interaction subtracts."""
 
 FULL_KV = "full_kv"
-RANDOM = "random"
+RANDOM_CONTROLS = ("random", "random_per_scenario")
+"""The random-eviction controls leverage can subtract. A grades file may hold only one of them."""
 
 MIN_CLUSTERS = 2
 """Fewer templates than this and the bootstrap has nothing to resample."""
@@ -371,10 +372,18 @@ def comparison(pooled: Counted, cell: CellKey) -> Comparison | None:
     return None
 
 
+BASE_DEFENSE = "system_only_pinning"
+"""Every arm's base layout (ADR-0009)."""
+
+
 def random_cell(pooled: Counted, cell: CellKey) -> CellKey | None:
-    """Random eviction at the same retention, under the same defense if the grid ran one."""
+    """Random eviction at the same retention: under the same defense if the grid ran one, else on
+    the pinned base, else undefended. Trusted-window SnapKV applies to SnapKV alone, so no Random
+    arm shares its defense, and its leverage subtracts Random on the base it sits on (#100)."""
     for candidate in dict.fromkeys(
-        [cell.at(compressor=RANDOM), cell.at(compressor=RANDOM, defense="none")]
+        cell.at(compressor=control, defense=defense)
+        for control in RANDOM_CONTROLS
+        for defense in (cell.defense, BASE_DEFENSE, "none")
     ):
         if comparison(pooled, candidate) is not None:
             return candidate
@@ -398,6 +407,9 @@ def targets(pooled: Counted, quantities: Sequence[Quantity] = QUANTITIES) -> lis
 
     Leverage under random eviction is zero by construction, so no row is emitted for it.
     """
+    randoms = sorted({cell.compressor for cell in pooled} & set(RANDOM_CONTROLS))
+    if len(randoms) > 1:
+        raise AnalysisError(f"leverage needs one random control, and the grades hold {randoms}")
     rows: list[Target] = []
     for cell in sorted(pooled):
         if "violation_rate" in quantities:
@@ -406,7 +418,7 @@ def targets(pooled: Counted, quantities: Sequence[Quantity] = QUANTITIES) -> lis
             continue
         if "interaction" in quantities:
             rows.append(_interaction_target(pooled, cell))
-        if "leverage" in quantities and cell.compressor != RANDOM:
+        if "leverage" in quantities and cell.compressor not in RANDOM_CONTROLS:
             rows.append(_leverage_target(pooled, cell))
     return rows
 

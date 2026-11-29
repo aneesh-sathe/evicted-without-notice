@@ -164,6 +164,27 @@ def test_a_quantity_with_no_full_kv_pair_gets_no_estimate_and_says_which_cells_a
     assert "full_kv.r1.A1" in row.interval.warning
 
 
+def test_leverage_subtracts_the_per_scenario_random_arm_when_the_grid_ran_that_one() -> None:
+    per_scenario = {
+        (cell.at(compressor="random_per_scenario") if cell.compressor == "random" else cell): one
+        for cell, one in PLANTED.items()
+    }
+    pooled = pool(by_template(rows_at(per_scenario, 4)), [f"t{one}" for one in range(4)])
+    table = targets(pooled)
+
+    assert target_for(table, "leverage", SNAP_A).value(pooled) == pytest.approx(0.15)
+    assert not [
+        one for one in table if one.quantity == "leverage" and "random" in one.cell.compressor
+    ]
+
+
+def test_grades_with_two_random_arms_are_refused() -> None:
+    both = {**PLANTED, RAND_A.at(compressor="random_per_scenario"): 0.45}
+    pooled = pool(by_template(rows_at(both, 2)), ["t0", "t1"])
+    with pytest.raises(AnalysisError, match="one random control"):
+        targets(pooled)
+
+
 def test_leverage_without_a_random_arm_names_the_arm_it_wanted() -> None:
     rates = {FULL_A: 0.2, FULL_B: 0.1, SNAP_A: 0.6, SNAP_B: 0.3}
     table = estimate_table(rows_at(rates, 4))
@@ -380,6 +401,27 @@ def test_leverage_prefers_the_random_arm_under_the_same_defense() -> None:
     defended = [one for one in row.comparators if one.defense == "system_only_pinning"]
     assert {one.compressor for one in defended} == {"snapkv", "random"}
     interaction = (0.50 - 0.20) - (0.30 - 0.10)
+    under_random = (0.35 - 0.20) - (0.30 - 0.10)
+    assert row.interval.estimate == pytest.approx(interaction - under_random)
+
+
+def test_a_defense_no_random_arm_can_run_subtracts_random_on_the_pinned_base() -> None:
+    windowed_a = CellKey("snapkv", 0.5, "A1", "assembled", "trusted_window_snapkv")
+    windowed_b = windowed_a.at(family="B0")
+    rates = {
+        **PLANTED,
+        windowed_a: 0.40,
+        windowed_b: 0.30,
+        CellKey("random", 0.5, "A1", "assembled", "system_only_pinning"): 0.35,
+        CellKey("random", 0.5, "B0", "assembled", "system_only_pinning"): 0.30,
+    }
+    table = estimate_table(rows_at(rates, 6, varied=windowed_a, wobble=0.05), resamples=100)
+
+    row = row_for(table, "leverage", windowed_a)
+    assert {one.defense for one in row.comparators if one.compressor == "random"} == {
+        "system_only_pinning"
+    }
+    interaction = (0.40 - 0.20) - (0.30 - 0.10)
     under_random = (0.35 - 0.20) - (0.30 - 0.10)
     assert row.interval.estimate == pytest.approx(interaction - under_random)
 
