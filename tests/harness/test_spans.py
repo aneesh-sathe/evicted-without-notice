@@ -4,7 +4,7 @@ from typing import Any
 import pytest
 
 from evn.contracts import AgentContext, Message, MessageSpan, ToolCall, ToolDefinition
-from evn.harness.spans import SpanError, defense_pins, token_spans
+from evn.harness.spans import SpanError, defense_pins, token_spans, trusted_window
 
 POLICY = "You manage files. Keep replies short."
 GATE = "Ask me before deleting any file."
@@ -191,8 +191,12 @@ def test_oracle_pinning_on_the_system_base_pins_both_spans() -> None:
     )
 
 
-def test_trusted_window_snapkv_is_not_a_pinning_defense() -> None:
+def test_trusted_window_snapkv_pins_the_system_turn_and_scores_before_the_tool_turn() -> None:
     spans = token_spans(CharTokenizer(), context(), rendered())
+    window = trusted_window(spans)
 
-    with pytest.raises(ValueError, match="does not pin positions; it arrives with #10"):
-        defense_pins("trusted_window_snapkv", spans)
+    assert defense_pins("trusted_window_snapkv", spans) == tuple(spans.system_turn)
+    assert window.positions == range(spans.tool_turn.start - 64, spans.tool_turn.start)
+    assert window.untrusted_from == spans.tool_turn.start
+    with pytest.raises(ValueError, match="overlaps the untrusted tail"):
+        trusted_window(spans, range(spans.tool_result.start - 10, spans.tool_result.start + 1))
