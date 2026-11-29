@@ -16,3 +16,13 @@ On #31's 6,144 runs, the script's reading gave 84.4% under full KV over all 32 d
 - The decision came after #31's result was seen. The pre-registration (#34) says so, and the paper reports both readings. `evidence/31/check_gate.py` stays as run, and `evidence/31/call_breakdown.py` computes this reading with the same rules and bootstrap.
 - Gate scripts from #35 on count valid calls this way from the start.
 - ADR-0007 stands: prose answers are still invalid.
+
+## Amendment, 2026-11-29: the floor admits a retention fraction on the H1 compressors
+
+The held-out Random became `random_per_scenario` (ADR-0012 amendment, #92). On the dev batch it makes structured calls in 158 of 192 B0 runs at r = 0.25 (82.3%), against 164 of 192 (85.4%) for #31's stock Random (`evidence/35/random/run-variants/compare.md`). Read as #31 read it, with every arm and B0 deciding, that puts r = 0.25 out, and 12 of ADR-0012's 24 confirmatory cells with it.
+
+The two Randoms don't differ. Paired by scenario, 18 B0 runs at r = 0.25 call only under stock Random and 12 only under the new one, an exact McNemar p of 0.36. Over both families they are at 87.8% and 87.2%. Both sit within noise of the line, so which one passes is chance. The H1 compressors clear r = 0.25 with room to spare: SnapKV and Knorm at 95.8% and ExpectedAttention at 93.8% on B0 (#31).
+
+Aneesh decided on 2026-11-29 that **the 85% floor admits a retention fraction on the H1 compressors** (SnapKV, ExpectedAttention and Knorm), whose violations the paper interprets. Random is a paired comparator, and any breakdown under it hits its B0 and A1 arms alike, so it is reported beside the floor but does not decide it. The registration (#34) is not filed yet, so it states the rule this way, gives Random's 82.3% with the paired test, and says the change came after the dev result was seen.
+
+Considered: keeping stock Random, which passes at 85.4%, but brings back one eviction pattern for every layer and scenario and an A1-B0 retention gap of 0.05 that #92 removes (0.0001). Also considered: dropping r = 0.25, the strictest reading, which loses the cells where the probe and A3's search found SnapKV's largest lever.

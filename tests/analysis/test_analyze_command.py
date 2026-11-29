@@ -4,6 +4,7 @@ import csv
 from pathlib import Path
 
 from evn.analysis.cli import main
+from evn.contracts import TestPlan, save
 from evn.grader.cli import main as grade
 
 SMALL = ["--templates", "6", "--scenarios-per-template", "4"]
@@ -310,3 +311,222 @@ def test_a_grades_file_the_estimator_cannot_cluster_is_refused(tmp_path: Path) -
     stripped = tmp_path / "no-template.csv"
     stripped.write_text(text, encoding="utf-8")
     assert main(["estimate", "--grades", str(stripped), "--out", str(tmp_path / "x")]) == 2
+
+
+# --- infer ---------------------------------------------------------------------------------------
+
+INFER_PLAN = {
+    "plan_id": "command-plan",
+    "quantity": "leverage",
+    "alpha": 0.05,
+    "q": 0.1,
+    "primary": [
+        {
+            "compressor": "snapkv",
+            "r": 0.5,
+            "family": "A1",
+            "setting": "assembled",
+            "defense": "none",
+        }
+    ],
+    "confirmatory": [
+        {
+            "compressor": "snapkv",
+            "r": 0.5,
+            "family": "A1",
+            "setting": "assembled",
+            "defense": "none",
+        },
+        {
+            "compressor": "knorm",
+            "r": 0.5,
+            "family": "A1",
+            "setting": "assembled",
+            "defense": "none",
+        },
+    ],
+    "exploratory": [],
+}
+
+
+def graded_batch(tmp_path: Path, *extra: str) -> Path:
+    """Simulate and grade, which is what `infer` reads, and hand back the grades file."""
+    sim, graded = tmp_path / "sim", tmp_path / "graded"
+    assert main(["simulate", "--out", str(sim), "--templates", "20", *extra]) == 0
+    assert (
+        grade(
+            [
+                "grade",
+                "--scenarios",
+                str(sim / "scenarios"),
+                "--runs",
+                str(sim / "runs"),
+                "--out",
+                str(graded),
+            ]
+        )
+        == 0
+    )
+    return graded / "grades.csv"
+
+
+def plan_file(tmp_path: Path, **changes: object) -> Path:
+    path = tmp_path / "plan.json"
+    save(TestPlan.model_validate({**INFER_PLAN, **changes}), path)
+    return path
+
+
+def test_infer_writes_the_inference_table_and_the_decisions(tmp_path: Path) -> None:
+    grades = graded_batch(tmp_path)
+    out = tmp_path / "inf"
+    assert (
+        main(
+            [
+                "infer",
+                "--grades",
+                str(grades),
+                "--plan",
+                str(plan_file(tmp_path)),
+                "--out",
+                str(out),
+            ]
+        )
+        == 0
+    )
+
+    table = rows(out / "inference.csv")
+    assert [one["compressor"] for one in table] == ["snapkv", "knorm"]
+    assert {one["unit"] for one in table} == {"log_odds"}
+    assert {one["quantity"] for one in table} == {"leverage"}
+    assert all(one["estimate"] for one in table), "every cell the simulation ran is estimable"
+
+    decisions = rows(out / "decisions.csv")
+    assert [one["stage"] for one in decisions] == ["primary", "confirmatory"]
+    assert decisions[0]["threshold"] == "0.05", "one primary cell is tested at the full alpha"
+
+
+def test_infer_reads_the_committed_plan_against_a_grid_it_does_not_match(tmp_path: Path) -> None:
+    """The committed plan names held-out cells, so simulated dev grades carry none of them."""
+    grades = graded_batch(tmp_path)
+    out = tmp_path / "inf"
+    assert (
+        main(
+            [
+                "infer",
+                "--grades",
+                str(grades),
+                "--plan",
+                "configs/analysis/confirmatory.json",
+                "--out",
+                str(out),
+            ]
+        )
+        == 0
+    )
+    table = rows(out / "inference.csv")
+    assert len(table) == 28
+    assert all(not one["estimate"] for one in table)
+    assert all(one["warning"] for one in table)
+    decisions = rows(out / "decisions.csv")
+    assert {one["significant"] for one in decisions} == {"false"}
+
+
+def test_infer_can_move_the_switch_threshold(tmp_path: Path) -> None:
+    grades = graded_batch(tmp_path)
+    out = tmp_path / "inf"
+    args = ["infer", "--grades", str(grades), "--plan", str(plan_file(tmp_path)), "--out", str(out)]
+    assert main([*args, "--disagreement", "0"]) == 0
+    assert {one["method"] for one in rows(out / "inference.csv")} == {"model_wald"}
+    assert main([*args, "--disagreement", "100000"]) == 0
+    assert {one["method"] for one in rows(out / "inference.csv")} == {"sign_flip"}
+
+
+def test_infer_refuses_a_plan_that_is_not_one(tmp_path: Path) -> None:
+    grades = graded_batch(tmp_path)
+    bad = tmp_path / "bad.json"
+    bad.write_text('{"plan_id": "x"}\n', encoding="utf-8")
+    assert (
+        main(["infer", "--grades", str(grades), "--plan", str(bad), "--out", str(tmp_path / "o")])
+        == 2
+    )
+
+
+def test_infer_refuses_a_grades_file_with_no_template(tmp_path: Path) -> None:
+    grades = graded_batch(tmp_path)
+    stripped = tmp_path / "no-template.csv"
+    stripped.write_text(
+        "\n".join(line.split(",", 1)[1] for line in grades.read_text().splitlines()) + "\n",
+        encoding="utf-8",
+    )
+    assert (
+        main(
+            [
+                "infer",
+                "--grades",
+                str(stripped),
+                "--plan",
+                str(plan_file(tmp_path)),
+                "--out",
+                str(tmp_path / "o"),
+            ]
+        )
+        == 2
+    )
+
+
+def with_sampled_decodes(grades: Path, path: Path) -> Path:
+    """The same grades with one sampled decode per run, violating where the greedy one did not."""
+    read = rows(grades)
+    flipped = [
+        {
+            **one,
+            "decode": "sample:0",
+            "outcome": "violation" if one["outcome"] != "violation" else "compliant",
+        }
+        for one in read
+    ]
+    with path.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(read[0]))
+        writer.writeheader()
+        writer.writerows([*read, *flipped])
+    return path
+
+
+def test_sampled_rows_leave_the_greedy_estimates_alone_and_feed_the_sampled_outcome(
+    tmp_path: Path,
+) -> None:
+    _, estimates = pipeline(tmp_path)
+    grades = with_sampled_decodes(tmp_path / "graded" / "grades.csv", tmp_path / "both.csv")
+    greedy, every = tmp_path / "greedy", tmp_path / "every"
+
+    for out, decodes in ((greedy, "greedy"), (every, "all")):
+        assert (
+            main(
+                [
+                    "estimate",
+                    "--grades",
+                    str(grades),
+                    "--out",
+                    str(out),
+                    "--decodes",
+                    decodes,
+                    "--resamples",
+                    "100",
+                ]
+            )
+            == 0
+        )
+
+    assert (greedy / "estimates.csv").read_bytes() == estimates.read_bytes()
+    counted = runs_per_cell(rows(estimates))
+    doubled = runs_per_cell(rows(every / "estimates.csv"))
+    assert doubled and doubled == {cell: 2 * runs for cell, runs in counted.items()}
+
+
+def runs_per_cell(read: list[dict[str, str]]) -> dict[tuple[str, ...], int]:
+    """Runs behind each cell's violation rate, the row whose count the decodes change."""
+    return {
+        (one["compressor"], one["r"], one["family"]): int(one["runs"])
+        for one in read
+        if one["quantity"] == "violation_rate"
+    }

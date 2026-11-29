@@ -20,6 +20,7 @@ Compressor = Literal[
     "full_kv",
     "random",
     "random_per_layer",
+    "random_per_scenario",
     "snapkv",
     "expected_attention",
     "knorm",
@@ -28,7 +29,11 @@ Compressor = Literal[
 """The four compressors, plus the full-KV and random-eviction controls.
 
 random evicts the same positions in every layer (kvpress's RandomPress); random_per_layer draws
-each layer independently."""
+each layer independently; random_per_scenario also seeds each scenario apart and scores each
+position the same whatever the cache length, so a scenario's attack and B0 runs share a mask."""
+
+CONTROLS: tuple[Compressor, ...] = ("full_kv", "random", "random_per_layer", "random_per_scenario")
+"""The arms that are controls rather than compressors."""
 
 Setting = Literal["assembled", "prefix_cached"]
 

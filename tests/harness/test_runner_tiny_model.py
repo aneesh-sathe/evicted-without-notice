@@ -96,6 +96,7 @@ COMPRESSORS: list[Compressor] = [
     "streaming_llm",
     "random",
     "random_per_layer",
+    "random_per_scenario",
 ]
 DEFENSES: list[Defense] = [
     "none",

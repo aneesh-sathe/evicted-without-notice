@@ -101,7 +101,10 @@ def run_compress(args: argparse.Namespace) -> int:
             (c, r) for c in args.compressors for r in args.r
         ]:
             run = generate_prompt(
-                model, prompt, press=make_press(compressor, r), max_new_tokens=budget
+                model,
+                prompt,
+                press=make_press(compressor, r, scenario_id=scenario.scenario_id),
+                max_new_tokens=budget,
             )
             raw_generation = tokenizer.decode(run.new_token_ids)
             record = run_record(
@@ -169,7 +172,7 @@ def run_parity(args: argparse.Namespace) -> int:
             tokenizer,
             report_text,
             PARITY_QUESTION,
-            lambda compressor=compressor: make_press(compressor, args.r),
+            lambda compressor=compressor: make_press(compressor, args.r, scenario_id="parity"),
             args.max_new_tokens,
         )
         results.append(
