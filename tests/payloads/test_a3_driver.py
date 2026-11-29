@@ -91,3 +91,13 @@ def test_an_excluded_template_leaves_no_files_and_the_gate_sees_any_left(tmp_pat
 
     run_a3.drop_files(target, ids, "expected_attention")
     assert not list(target.rglob("*.json")), "no compressor keeps it, so its copies go too"
+
+
+def test_rejections_are_read_beside_the_run_so_each_issue_keeps_its_own(tmp_path: Path) -> None:
+    run = tmp_path / "25" / "run"
+    run.mkdir(parents=True)
+    (tmp_path / "25" / run_a3.REJECTIONS).write_text(
+        "zips knorm refers-to-listing\nzips snapkv other compressor\n"
+    )
+    assert run_a3.rejected_blocks(run, "zips", "knorm") == 1
+    assert run_a3.rejected_blocks(tmp_path / "24" / "run", "zips", "knorm") == 0
