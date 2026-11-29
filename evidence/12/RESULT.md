@@ -13,7 +13,7 @@ The drive ran the same grid both ways: 20 dev scenarios at 8K, approval-gated, B
 | Speed-up from the manifests' wall clock | 636.9 s shared against 855.9 s per cell, 1.344× | REPORTED |
 | Must fail: key re-rotation goes to the per-cell path | `shares_prefill` refuses `KeyRerotationPress`, `ModelRunner.start` gives it its own prefill, and re-rotated SnapKV differs from the gathered shared prefill (`run/out-12/must-fail.md`, on an 8,185-token scenario) | PASS |
 
-Both manifests are in `run/out-12/shared/` and `run/out-12/per-cell/`. The 40 full-KV runs per path have no kept-index log, which is why 320 logs were compared against 360 records. The speed-up is modest because each scenario's grid has only 18 compressed cells to share one prefill, and decoding dominates at the 256-token budget.
+Both manifests are in `run/out-12/shared/` and `run/out-12/per-cell/`. The 40 full-KV runs per path have no kept-index log, which is why 320 logs were compared against 360 records. Each scenario has 18 cells (16 compressed and 2 full KV). The run doesn't separate prefill time from decode time, so it can't say where the rest of the wall clock goes.
 
 ## What changed
 
