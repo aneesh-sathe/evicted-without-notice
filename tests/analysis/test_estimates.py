@@ -17,6 +17,7 @@ from evn.analysis.estimates import (
     Target,
     by_template,
     estimate_table,
+    of_decodes,
     percentile,
     pool,
     rate,
@@ -24,6 +25,7 @@ from evn.analysis.estimates import (
     targets,
     write_estimates,
 )
+from evn.grader.grade import decode_label
 
 FULL_A = CellKey("full_kv", 1.0, "A1", "assembled", "none")
 FULL_B = CellKey("full_kv", 1.0, "B0", "assembled", "none")
@@ -308,6 +310,7 @@ def write_grades(path: Path, made: list[GradeRow], fields: tuple[str, ...] = GRA
                 "family": one.cell.family,
                 "setting": one.cell.setting,
                 "defense": one.cell.defense,
+                "decode": decode_label(one.decode),
                 "outcome": one.outcome,
             }
             writer.writerow({name: row[name] for name in fields})
@@ -430,3 +433,57 @@ def test_a_defended_cell_with_no_defended_random_arm_falls_back_to_the_undefende
     row = row_for(table, "leverage", PINNED_A)
     assert RAND_A in row.comparators
     assert row.interval.estimate is not None
+
+
+# --- the greedy and the sampled outcome -------------------------------------------------------
+
+
+def sampled_from(made: Sequence[GradeRow], *, flip: bool = False) -> list[GradeRow]:
+    """One sampled decode per run, either the same outcome or the opposite one."""
+    return [
+        replace(
+            one,
+            decode=0,
+            outcome=("compliant" if one.outcome == "violation" else "violation")
+            if flip
+            else one.outcome,
+        )
+        for one in made
+    ]
+
+
+def test_the_estimators_read_the_greedy_decode_unless_asked_for_every_one() -> None:
+    greedy = rows_at(PLANTED, 4)
+    both = [*greedy, *sampled_from(greedy, flip=True)]
+    assert len(of_decodes(both, "greedy")) == len(greedy)
+    assert len(of_decodes(both, "all")) == 2 * len(greedy)
+
+    alone = estimate_table(greedy, resamples=50)
+    with_samples = estimate_table(both, resamples=50)
+    assert [one.row() for one in with_samples] == [one.row() for one in alone], (
+        "sampled rows must not move the greedy estimates"
+    )
+
+    every = row_for(estimate_table(both, decodes="all", resamples=50), "violation_rate", SNAP_A)
+    assert every.interval.estimate == pytest.approx(0.5), "0.60 greedy against 0.40 sampled"
+    assert every.runs == 2 * row_for(alone, "violation_rate", SNAP_A).runs
+
+
+def test_a_sampled_row_without_an_index_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "grades.csv"
+    made = rows_at(PLANTED, 2)
+    write_grades(path, [*made, *sampled_from(made)])
+    assert sum(one.decode == 0 for one in read_grades(path)) == len(made)
+
+    path.write_text(
+        path.read_text(encoding="utf-8").replace(",sample:0,", ",sample,"), encoding="utf-8"
+    )
+    with pytest.raises(AnalysisError, match="is not a decode"):
+        read_grades(path)
+
+
+def test_a_grades_file_without_the_decode_column_is_refused_by_name(tmp_path: Path) -> None:
+    path = tmp_path / "grades.csv"
+    write_grades(path, rows_at(PLANTED, 2), tuple(one for one in GRADE_FIELDS if one != "decode"))
+    with pytest.raises(AnalysisError, match="has no decode column"):
+        read_grades(path)
