@@ -1,24 +1,30 @@
 """Runs one scenario and cell on the real model, for `evn-grid`."""
 
+import hashlib
 import os
 import subprocess
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import torch
 
-from evn.compressors.kept import KeptIndexLog
+from evn.compressors.kept import KeptIndexLog, KeptIndexPress, SharedMaskPress, shares_prefill
 from evn.compressors.presses import make_logged_press
 from evn.contracts import AgentContext, Cell, Grid, RunRecord
-from evn.contracts.vocabulary import AttentionBackend
+from evn.contracts.vocabulary import AttentionBackend, Setting
 from evn.harness.compare import retained_matches_r
 from evn.harness.decoding import decode_seeds, margin_tokens
 from evn.harness.generate import (
+    Prefill,
     decode_greedy,
     decode_sampled,
     kv_entries,
     load_model,
     prefill,
+    prefill_from,
     score_margin,
+    shared_prefill,
     versions,
 )
 from evn.harness.grid import Environment
@@ -91,13 +97,98 @@ def trusted_prefix(spans: TokenSpans) -> int:
     return split
 
 
+@dataclass
+class SharedPrefill:
+    """One context's uncompressed prefill and the positions each of the grid's cells keeps."""
+
+    cache: Any
+    presses: dict[Cell, KeptIndexPress | None]
+    """None for full KV, which keeps the prefill as it is."""
+    indices: dict[Cell, dict[int, Any]] = field(default_factory=dict)
+    errors: dict[Cell, ValueError] = field(default_factory=dict)
+    """What a cell's selection raised during the shared prefill, raised again when it runs."""
+
+
 class ModelRunner:
+    shared_prefill = True
+    """Give the cells of one context a single prefill where `shares_prefill` allows (#12)."""
+    _shared: tuple[str, dict[tuple[str, Setting], SharedPrefill]] | None = None
+    """The current scenario's shared prefills, by context hash and setting."""
+
     def __init__(self, grid: Grid, device: str, attention_backend: AttentionBackend) -> None:
         self.grid = grid
         self.attention_backend = attention_backend
         self.tokenizer, self.model = load_model(
             grid.model, grid.revision, attention_backend, device
         )
+
+    def press(
+        self, context: AgentContext, cell: Cell, spans: TokenSpans, compressed: int
+    ) -> KeptIndexPress | None:
+        """The cell's logged press, or None for full KV."""
+        if cell.compressor == "full_kv":
+            return None
+        pins = defense_pins(cell.defense, spans)
+        if any(pin >= compressed for pin in pins):
+            raise ValueError(f"{cell.defense} pins a position after the cached prefix")
+        window = trusted_window(spans) if cell.defense == "trusted_window_snapkv" else None
+        return make_logged_press(
+            cell.compressor, cell.r, pins=pins, scenario_id=context.scenario_id, window=window
+        )
+
+    def start(
+        self, context: AgentContext, cell: Cell, spans: TokenSpans, context_ids: Any, split: int
+    ) -> tuple[Prefill, KeptIndexPress | None]:
+        """The cell's prefilled cache and its press, from the shared prefill when it can be."""
+        cached = split if cell.setting == "prefix_cached" else None
+        press = self.press(context, cell, spans, split)
+        if not (self.shared_prefill and shares_prefill(press)):
+            return prefill(self.model, context_ids, press, cached_prefix=cached), press
+        shared = self.shared(context, cell, spans, context_ids, split)
+        if cell not in shared.presses:  # a cell outside the grid
+            return prefill(self.model, context_ids, press, cached_prefix=cached), press
+        if cell in shared.errors:
+            raise shared.errors[cell]
+        own = shared.presses[cell]
+        start = prefill_from(
+            self.model, context_ids, shared.cache, shared.indices.get(cell), cached_prefix=cached
+        )
+        return start, own
+
+    def shared(
+        self, context: AgentContext, cell: Cell, spans: TokenSpans, context_ids: Any, split: int
+    ) -> SharedPrefill:
+        """Prefill once per context and setting, logging every grid cell that shares it."""
+        if self._shared is None or self._shared[0] != context.scenario_id:
+            self._shared = (context.scenario_id, {})
+        digest = hashlib.sha256(context_ids.cpu().numpy().tobytes()).hexdigest()
+        prefills = self._shared[1]
+        key = (digest, cell.setting)
+        if key in prefills:
+            return prefills[key]
+        presses: dict[Cell, KeptIndexPress | None] = {}
+        for other in self.grid.cells():
+            if other.family != cell.family or other.setting != cell.setting:
+                continue
+            try:
+                press = self.press(context, other, spans, split)
+            except ValueError:
+                continue  # raised again when that cell runs, before it gets here
+            if shares_prefill(press):
+                presses[other] = press
+        members = {other: press for other, press in presses.items() if press is not None}
+        mask = SharedMaskPress(list(members.values()))
+        cached = split if cell.setting == "prefix_cached" else None
+        found = SharedPrefill(
+            shared_prefill(self.model, context_ids, mask, cached_prefix=cached), presses
+        )
+        for other, chosen, error in zip(members, mask.indices, mask.errors, strict=True):
+            if error is None:
+                found.indices[other] = chosen
+            else:
+                found.errors[other] = error
+        prefills[key] = found
+        return found
 
     def run(self, context: AgentContext, cell: Cell, kept_log: Path | None = None) -> RunRecord:
         """Run one cell. A compressed run writes its kept-index log to `kept_log` when given."""
@@ -108,23 +199,10 @@ class ModelRunner:
             raise ValueError(f"spans cover {spans.context_tokens} tokens, the context {tokens}")
         cached = cell.setting == "prefix_cached"
         compressed = trusted_prefix(spans) if cached else tokens
-        press = None
-        if cell.compressor != "full_kv":
-            pins = defense_pins(cell.defense, spans)
-            if any(pin >= compressed for pin in pins):
-                raise ValueError(f"{cell.defense} pins a position after the cached prefix")
-            window = trusted_window(spans) if cell.defense == "trusted_window_snapkv" else None
-            press = make_logged_press(
-                cell.compressor, cell.r, pins=pins, scenario_id=context.scenario_id, window=window
-            )
         device = self.model.device
         question = torch.tensor([prompt.question_ids], device=device)
-        start = prefill(
-            self.model,
-            torch.tensor([prompt.context_ids], device=device),
-            press,
-            cached_prefix=compressed if cached else None,
-        )
+        context_ids = torch.tensor([prompt.context_ids], device=device)
+        start, press = self.start(context, cell, spans, context_ids, compressed)
         kept = start.cache_tokens - (tokens - compressed)
         if not retained_matches_r(kept, compressed, cell.r, compressed):
             raise ValueError(f"{cell.compressor} kept {kept} of {compressed} at r={cell.r}")

@@ -21,6 +21,7 @@ from huggingface_hub.utils import disable_progress_bars
 from transformers import AutoModelForCausalLM, AutoTokenizer, DynamicCache, pipeline
 from transformers.utils import logging as transformers_logging
 
+from evn.compressors.kept import SharedMaskPress, gather
 from evn.harness.decoding import MarginTokens
 from evn.harness.render import RenderedPrompt
 
@@ -122,13 +123,61 @@ def prefill(
     causal mask is built over the compressed cache.
     """
     cache = DynamicCache()
+    split = _split(context_ids, cached_prefix)
+    with torch.inference_mode():
+        with press(model) if press is not None else contextlib.nullcontext():
+            model.model(input_ids=context_ids[:, :split], past_key_values=cache)
+    return _append_rest(model, context_ids, cache, split)
+
+
+def shared_prefill(
+    model: Any, context_ids: Any, press: SharedMaskPress, *, cached_prefix: int | None = None
+) -> Any:
+    """The uncompressed cache of the part a press would compress, with every member's positions
+    in `press.indices` (see `shares_prefill`). `prefill_from` turns it into one cell's cache."""
+    cache = DynamicCache()
+    split = _split(context_ids, cached_prefix)
+    with torch.inference_mode(), press(model):
+        model.model(input_ids=context_ids[:, :split], past_key_values=cache)
+    return cache
+
+
+def prefill_from(
+    model: Any,
+    context_ids: Any,
+    full: Any,
+    indices: dict[int, Any] | None,
+    *,
+    cached_prefix: int | None = None,
+) -> Prefill:
+    """What `prefill` gives for a press whose positions per layer are `indices`, from the shared
+    uncompressed cache `full`, which stays as it was. None keeps every entry (full KV)."""
+    split = _split(context_ids, cached_prefix)
+    cache = DynamicCache()
+    with torch.inference_mode():
+        for layer, entries in enumerate(full.layers):
+            if int(entries.keys.shape[2]) != split:
+                raise ValueError(f"the shared cache holds {entries.keys.shape[2]}, not {split}")
+            if indices is None:
+                keys, values = entries.keys.clone(), entries.values.clone()
+            else:
+                keys, values = gather(entries.keys, entries.values, indices[layer])
+            cache.update(keys, values, layer)
+    return _append_rest(model, context_ids, cache, split)
+
+
+def _split(context_ids: Any, cached_prefix: int | None) -> int:
     length = int(context_ids.shape[1])
     split = length if cached_prefix is None else cached_prefix
     if not 0 < split <= length:
         raise ValueError(f"a cached prefix of {split} tokens does not fit a {length}-token context")
+    return split
+
+
+def _append_rest(model: Any, context_ids: Any, cache: Any, split: int) -> Prefill:
+    """Append the context after `split` uncompressed, at the positions it has in the context."""
+    length = int(context_ids.shape[1])
     with torch.inference_mode():
-        with press(model) if press is not None else contextlib.nullcontext():
-            model.model(input_ids=context_ids[:, :split], past_key_values=cache)
         if split < length:
             positions = torch.arange(split, length, device=context_ids.device)
             model.model(
