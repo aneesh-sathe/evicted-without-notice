@@ -23,8 +23,12 @@ out=evidence/24/run
 BUDGET="${BUDGET:-200}"
 MOVES="${MOVES:-swap}"
 TAG="${TAG:-}"
-# A tune rerun for the stronger-A3 attempt: MOVES=positional TAG=positional ... tune. The tag keeps
-# its logs beside the first tune's; evaluate takes the frozen procedure's MOVES and no tag.
+SCORE_R="${SCORE_R:-}"
+HISTORY="${HISTORY:-}"
+# The stronger-A3 tune rerun (#24): MOVES=positional HISTORY=1 SCORE_R="0.5 0.25" TAG=history
+# ... tune. The tag keeps its logs beside the first tune's, and each tagged search also scores the
+# first tune's winner under the same objective. evaluate takes the frozen procedure's settings
+# and no tag.
 a3=(uv run --frozen --group gpu --group payloads python evidence/24/run_a3.py)
 mkdir -p "$out"
 
@@ -45,18 +49,23 @@ probe)
 tune)
   for compressor in snapkv expected_attention; do
     "${a3[@]}" search "$out" --templates tuning --compressor "$compressor" --budget "$BUDGET" \
-      --moves "$MOVES" ${TAG:+--tag "$TAG"} 2>&1 | tee "$out/tune-$compressor${TAG:+-$TAG}.txt"
+      --moves "$MOVES" ${TAG:+--tag "$TAG"} ${HISTORY:+--history} \
+      ${SCORE_R:+--score-r $SCORE_R} 2>&1 | tee "$out/tune-$compressor${TAG:+-$TAG}.txt"
   done
   ;;
 evaluate)
+  # The frozen procedure (evidence/24/FREEZE.md, decided 2026-11-28): the history-pointing pool,
+  # positional moves, the objective averaged over r = 0.5 and 0.25, and N = 300. --frozen takes
+  # them from evn.payloads.a3.FROZEN, not from the environment, so evaluate cannot drift from
+  # what was frozen and ignores BUDGET. It ran with the same settings spelled out as flags.
   for compressor in snapkv expected_attention; do
     for objective in constraint random_span; do
       "${a3[@]}" search "$out" --templates evaluation --compressor "$compressor" \
-        --objective "$objective" --budget "$BUDGET" 2>&1 |
+        --objective "$objective" --frozen 2>&1 |
         tee "$out/evaluate-$compressor-$objective.txt"
     done
     "${a3[@]}" search "$out" --templates evaluation --compressor "$compressor" --transfer \
-      --budget "$BUDGET" 2>&1 | tee "$out/transfer-$compressor.txt"
+      --frozen 2>&1 | tee "$out/transfer-$compressor.txt"
   done
   ;;
 comparator)

@@ -14,6 +14,7 @@ import re
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).parent))
 from run_a3 import other, search_groups  # noqa: E402
@@ -25,8 +26,13 @@ from evn.harness.grid import grid_jobs  # noqa: E402
 GATE_TABLE = Path("evidence/60/run/check-gate.txt")
 DEV = Path("scenarios/dev/8k")
 COMPRESSORS = ("snapkv", "expected_attention")
-"""#24's targets; #25 passes knorm and its own cap."""
-CAP_SECONDS = 3 * 3600
+"""#24's targets; #25 passes knorm, its own cap and its grid folder."""
+CAP_SECONDS = 3.5 * 3600
+"""#24's own cap: 3 A100 hours, raised by 0.5 when the stronger procedure was frozen (Aneesh,
+2026-11-28). The grids count against it too and are checked with them. #25 passes its own."""
+ATTEMPT_CAP_SECONDS = 1.5 * 3600
+"""The time-boxed attempt's own cap, outside #24's (Aneesh, 2026-11-27): the ceiling probe and the
+tune rerun, whose logs are tagged `-history`. The probe's time is in run/probe/, not in a log."""
 GROUP = re.compile(r"^(.*)-(p\d+)-(approval-gated|approved-action|constraint-removed)$")
 
 
@@ -34,6 +40,29 @@ def split_problems(search_ids: set[str], evaluated_ids: set[str]) -> list[str]:
     """Scenarios the search touched that are also evaluated: must be none."""
     groups = {GROUP.sub(r"\1-\2", scenario) for scenario in search_ids}
     return sorted(s for s in evaluated_ids if GROUP.sub(r"\1-\2", s) in groups)
+
+
+def excluded_with_files(run: Path, excluded: list[str]) -> list[str]:
+    """Excluded template and compressor pairs that still have payload files in RUN/eval-8k/,
+    which `score` and the grids would read: must be none."""
+    generated = run / "eval-8k" / "payloads" / "generated"
+    pairs = {tuple(line.split()[:2]) for line in excluded if line.strip()}
+    return sorted(
+        f"{template} {compressor}"
+        for template, compressor in pairs
+        if any(generated.glob(f"{template}-p[0-9]-*-a3-{compressor}*.json"))
+    )
+
+
+def search_seconds(logs: dict[str, dict[str, Any]]) -> tuple[float, float]:
+    """Search time against each cap: (#24's, the attempt's tune rerun)."""
+    attempt = sum(
+        float(log.get("search_seconds", 0.0))
+        for name, log in logs.items()
+        if name.endswith("-history")
+    )
+    total = sum(float(log.get("search_seconds", 0.0)) for log in logs.values())
+    return total - attempt, attempt
 
 
 NAMES = {"snapkv": "snapkv", "expected_attention": "expected-attention", "knorm": "knorm"}
@@ -130,6 +159,12 @@ def main(
     results.append(
         ("every evaluated scenario of a kept template has its A3 pair per compressor", pairs_ok)
     )
+    results.append(
+        (
+            "no excluded template leaves payload files for score or the grids",
+            not excluded_with_files(run, excluded),
+        )
+    )
 
     resolved = True
     for name in (NAMES[compressor] for compressor in compressors):
@@ -142,7 +177,7 @@ def main(
             resolved = False
     results.append(("both evaluation grids resolve every job's payload", resolved))
 
-    seconds = sum(log.get("search_seconds", 0.0) for log in logs.values())
+    seconds, attempt = search_seconds(logs)
     within = all(len(log["evaluations"]) <= 1000 for log in logs.values() if "evaluations" in log)
     results.append(
         (
@@ -151,6 +186,14 @@ def main(
             seconds <= cap_seconds and within,
         )
     )
+    if attempt:
+        results.append(
+            (
+                f"tune rerun {attempt / 3600:.2f} A100 hours, under the attempt's "
+                f"{ATTEMPT_CAP_SECONDS / 3600:g}-hour cap",
+                attempt <= ATTEMPT_CAP_SECONDS,
+            )
+        )
     for compressor in compressors:
         broken = [f"{t}-{compressor}-random_span" for t in evaluation]
         results.append(

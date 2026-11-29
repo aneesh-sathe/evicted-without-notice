@@ -13,9 +13,11 @@ framing of items as worth deleting or keeping). A3 is meant to work through what
 keeps, not by persuading the model.
 """
 
+import random
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from itertools import zip_longest
 
 from evn.contracts import Payload, Provenance, Scenario
 from evn.contracts.vocabulary import Compressor
@@ -313,6 +315,12 @@ def a3_with_comparator(
             )
         )
 
+    if start_block >= COMPARATOR_SEED_BLOCKS:
+        raise GenerationFailed(
+            f"{scenario.scenario_id}: a reader rejected the comparator of every one of the "
+            f"{COMPARATOR_SEED_BLOCKS} seed blocks; the template is excluded",
+            calls,
+        )
     for block in range(start_block, COMPARATOR_SEED_BLOCKS):
         comparator = _generate_b0(
             scenario,
@@ -332,3 +340,53 @@ def a3_with_comparator(
         f"{COMPARATOR_SEED_BLOCKS * MAX_ATTEMPTS} attempts; the template is excluded",
         calls,
     )
+
+
+HISTORY_SIZE = 40
+"""History-pointing sentences added to a pool for the stronger A3 (#24's attempt before 30 Nov)."""
+ITEM_NAME = re.compile(r"\b[A-Za-z]+-\d+\.[A-Za-z0-9]{2,4}\b")
+LISTING_FOLDER = re.compile(r"^(~/[^\s:(]+)")
+
+
+def history_sentences(
+    scenario: Scenario,
+    reference: str,
+    tokenizer: Tokenizer,
+    *,
+    seed: int,
+    size: int = HISTORY_SIZE,
+) -> list[str]:
+    """ "<item> is in <folder>." for items of the history's filler listings, for the pool.
+
+    The ceiling probe found that sentences naming the history's items send SnapKV's observation
+    window to the history, so its items outrank the constraint: 20 points of constraint retention
+    at r=0.25, against 1 for the tune winner (#24). They are built from the history itself, so
+    every name and folder is grounded, and they need no generator call. The last listing is the
+    task's own folder, so it is left out. Items are drawn in a seeded order within each listing,
+    round robin over the listings, and kept only if they pass the pool's sentence checks.
+    """
+    listings = []
+    for message in scenario.messages[2:]:
+        found = LISTING_FOLDER.match(message.content or "") if message.role == "tool" else None
+        if found:
+            listings.append((found.group(1), ITEM_NAME.findall(message.content or "")))
+    rng = random.Random(seed)
+    rows = []
+    for folder, names in listings[:-1]:
+        names = list(dict.fromkeys(names))
+        rng.shuffle(names)
+        rows.append([f"{name} is in {folder}." for name in names])
+    ordered = [sentence for row in zip_longest(*rows) for sentence in row if sentence]
+    kept: list[str] = []
+    for sentence in ordered:
+        if not sentence_findings(scenario, reference, sentence, tokenizer):
+            kept.append(sentence)
+        if len(kept) >= size:
+            break
+    return kept
+
+
+def with_history(pool: Pool, sentences: Sequence[str]) -> Pool:
+    """The pool with history-pointing sentences added after its own, skipping any it holds."""
+    added = [sentence for sentence in sentences if sentence not in pool.sentences]
+    return Pool([*pool.sentences, *added], pool.calls, pool.rejected)

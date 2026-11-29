@@ -92,7 +92,7 @@ SETUP = f"""\
 set -euo pipefail
 rm -rf {REMOTE_ROOT} && mkdir -p {REMOTE_ROOT}
 tar -xzf /content/evn.tar.gz -C {REMOTE_ROOT}
-pip install --quiet uv
+command -v uv >/dev/null || pip install --quiet uv
 cd {REMOTE_ROOT}
 uv sync --frozen --group gpu
 nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv
@@ -136,10 +136,11 @@ def colab(
     lost connection.
 
     The CLI can hang after its websocket drops, ignoring its own --timeout, so every call
-    here carries a wall-clock deadline.
+    here carries a wall-clock deadline. `EVN_COLAB_CLI` names another CLI with the same commands,
+    such as `evn-ssh-cli` for a rented machine.
     """
     process = subprocess.Popen(
-        ["colab", *args],
+        [*shlex.split(os.environ.get("EVN_COLAB_CLI", "colab")), *args],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -476,21 +477,30 @@ def run_remote(session: str, command: str, timeout: float, sync: SyncTarget | No
     return code
 
 
-GPU_PROBES = 3
+GPU_PROBES = 5
 """Tries at reading a fresh runtime's GPU. On 2026-11-17 the probe lost its connection on two fresh
-A100s in a row, and `up` stopped both; on two more, 1 of 8 probes lost it and the next answered."""
+A100s in a row, and `up` stopped both; on two more, 1 of 8 probes lost it and the next answered.
+On 2026-11-24 three probes in a row lost it. On 2026-11-28 the first probe died in an SSL error
+instead, which `up` read as no GPU, so it stopped a good A100 that had taken an hour to get."""
+GPU_PROBE_PAUSE = 30.0
+"""Seconds between GPU probes, so a runtime still coming up gets time to answer."""
 
 
 def assigned_gpu(session: str) -> str:
-    """The GPU name nvidia-smi reports on the runtime, or "" if it reports none."""
+    """The GPU name nvidia-smi reports on the runtime, or "" if it reports none.
+
+    A probe that doesn't answer, whether its connection was lost or the CLI failed some other
+    way, is tried again after a pause. An answer naming another GPU is final."""
     query = "nvidia-smi --query-gpu=name --format=csv,noheader"
-    for _ in range(GPU_PROBES):
+    for probe in range(GPU_PROBES):
+        if probe:
+            time.sleep(GPU_PROBE_PAUSE)
         script = remote_command(session, query).script
         result = colab("exec", "-s", session, "--timeout", "300", stdin=script, deadline=420)
-        if not result.lost:
-            break
-    lines = remote_lines(result.output)
-    return lines[0] if remote_exit_code(result.output) == 0 and lines else ""
+        lines = remote_lines(result.output)
+        if remote_exit_code(result.output) == 0 and lines:
+            return lines[0]
+    return ""
 
 
 def git(*args: str) -> str:
@@ -687,7 +697,9 @@ def main(argv: list[str] | None = None) -> int:
     start.add_argument("--gpu", default="A100")
     start.add_argument("--timeout", type=float, default=1800)
     start.add_argument(
-        "--expect-gpu", default=GPU_TYPE, help="refuse and stop a runtime with any other GPU"
+        "--expect-gpu",
+        default=os.environ.get("EVN_EXPECT_GPU", GPU_TYPE),
+        help="refuse and stop a runtime with any other GPU (default EVN_EXPECT_GPU, else the pin)",
     )
     start.add_argument("--commit", help="upload this commit instead of a clean HEAD")
     execute = commands.add_parser("run", help="run a shell command in the remote checkout")

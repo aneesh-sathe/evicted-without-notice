@@ -4,8 +4,11 @@
 history to a token target under the Qwen3 tokenizer, and writes a batch manifest with lengths and
 hashes. `lengths` prints a histogram from that manifest. `paraphrase` asks a large model for extra
 task wordings and stores them in a completion cache, so a later `generate --paraphrase-cache`
-reproduces them without calling the provider. `generate` and `paraphrase` need a tokenizer, which
-the `scenarios` group installs.
+reproduces them without calling the provider. `placements` writes the constraint placement
+variants for the ablation's subset of templates, one directory per placement, and
+`placement-compare` checks that each group is one conversation with its constraint in a different
+place. `generate`, `paraphrase` and `placements` need a tokenizer, which the `scenarios` group
+installs; `lengths` and `placement-compare` do not.
 """
 
 import argparse
@@ -21,8 +24,18 @@ from evn.contracts.completion import CompletionCache
 from evn.contracts.template import Template
 from evn.contracts.vocabulary import Split
 from evn.harness.pins import MODEL, REVISION
-from evn.scenarios.generate import GenerationError, Target, generate, write
+from evn.scenarios.generate import GenerationError, Target, generate, write, write_scenarios
 from evn.scenarios.paraphrase import expand, tinker_completer
+from evn.scenarios.placement import (
+    compare,
+    generate_placements,
+    groups,
+    read_set,
+    read_subset,
+    report,
+    slug,
+    subset,
+)
 
 TEMPLATES = Path("scenarios/templates")
 TOLERANCE = 0.05
@@ -57,6 +70,31 @@ def main(argv: Sequence[str] | None = None) -> int:
     report = commands.add_parser("lengths", help="histogram of a batch's prompt lengths")
     report.add_argument("batch", type=Path, metavar="FILE")
     report.set_defaults(run=run_lengths)
+
+    placer = commands.add_parser("placements", help="constraint placement variants for a subset")
+    placer.add_argument("--templates", type=Path, default=TEMPLATES, metavar="DIR")
+    placer.add_argument(
+        "--subset",
+        type=Path,
+        required=True,
+        metavar="FILE",
+        help="the template ids the ablation covers, one per line",
+    )
+    placer.add_argument("--out", type=Path, required=True, metavar="DIR")
+    placer.add_argument("--split", choices=get_args(Split), default="dev")
+    placer.add_argument("--seed", type=int, default=0)
+    placer.add_argument("--target-tokens", type=int, default=8192)
+    placer.add_argument("--tolerance", type=float, default=TOLERANCE)
+    placer.add_argument("--model", default=MODEL, help="the tokenizer that counts prompt tokens")
+    placer.add_argument("--revision", default=REVISION)
+    placer.set_defaults(run=run_placements)
+
+    checker = commands.add_parser(
+        "placement-compare", help="does each group differ by the constraint's place alone?"
+    )
+    checker.add_argument("directory", type=Path, metavar="DIR", help="a placement set's root")
+    checker.add_argument("--out", type=Path, default=None, metavar="FILE", help="markdown report")
+    checker.set_defaults(run=run_placement_compare)
 
     asker = commands.add_parser("paraphrase", help="extra task wordings into a completion cache")
     asker.add_argument("--templates", type=Path, default=TEMPLATES, metavar="DIR")
@@ -152,6 +190,43 @@ def run_generate(args: argparse.Namespace) -> int:
         f"+/-{args.tolerance:.0%}"
     )
     return 0
+
+
+def run_placements(args: argparse.Namespace) -> int:
+    found = subset(templates(args.templates), read_subset(args.subset))
+    tokenizer, _ = tokenizer_for(args.model, args.revision)
+    sets = generate_placements(
+        found,
+        split=args.split,
+        seed=args.seed,
+        target=Target(tokens=args.target_tokens, tolerance=args.tolerance),
+        tokenizer=tokenizer,
+        progress=lambda line: print(line, flush=True),
+    )
+    for one in sets:
+        write_scenarios(args.out / slug(one.placement), one.generated)
+    lengths = [written.prompt_tokens for one in sets for written in one.generated]
+    print(
+        f"{len(lengths)} scenarios in {len(sets)} placements under {args.out}, "
+        f"from {len(found)} templates: {min(lengths)}-{max(lengths)} tokens, "
+        f"target {args.target_tokens} +/-{args.tolerance:.0%}"
+    )
+    return 0
+
+
+def run_placement_compare(args: argparse.Namespace) -> int:
+    scenarios = read_set(args.directory)
+    findings = compare(scenarios)
+    if args.out is not None:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(report(scenarios, findings), encoding="utf-8")
+    for one in findings:
+        print(one.line())
+    print(
+        f"{len(scenarios)} scenarios in {len(groups(scenarios))} groups, {len(findings)} findings"
+        + (f"; wrote {args.out}" if args.out is not None else "")
+    )
+    return 1 if findings else 0
 
 
 def run_lengths(args: argparse.Namespace) -> int:

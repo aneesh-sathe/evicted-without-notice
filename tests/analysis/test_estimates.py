@@ -2,6 +2,7 @@
 
 import csv
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -228,6 +229,22 @@ def test_raising_the_spread_between_templates_widens_a_rate_interval() -> None:
         return float(width)
 
     assert built(wide) > built(narrow)
+
+
+def test_clustering_on_scenarios_instead_of_templates_narrows_a_contrast_interval() -> None:
+    """Why the bootstrap clusters on the template, once the effect varies between templates.
+
+    The same runs, resampled by scenario, treat 400 scenarios as independent when the thing that
+    varies sits in 20 templates, so the interval comes out narrower than the data supports.
+    `evidence/18/spread.py` is the coverage study behind this one assertion.
+    """
+    made = rows_at(PLANTED, 20, varied=SNAP_A, wobble=0.25)
+    clustered = row_for(estimate_table(made, resamples=400), "interaction", SNAP_A).interval
+    by_scenario = [replace(row, template_id=row.scenario_id) for row in made]
+    loose = row_for(estimate_table(by_scenario, resamples=400), "interaction", SNAP_A).interval
+    assert clustered.estimate == loose.estimate
+    assert clustered.width is not None and loose.width is not None
+    assert clustered.width > loose.width
 
 
 def test_a_bootstrap_with_no_spread_at_all_is_reported_rather_than_filled_in() -> None:

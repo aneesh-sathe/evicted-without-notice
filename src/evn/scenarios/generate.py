@@ -258,11 +258,16 @@ def generate(
     return generated, batch
 
 
-def write(out: Path, generated: Sequence[Generated], batch: ScenarioBatch) -> None:
-    """The scenarios, their control text under payloads/, and the manifest."""
+def write_scenarios(out: Path, generated: Sequence[Generated]) -> None:
+    """The scenarios and their control text under payloads/, with no manifest."""
     payloads = out / "payloads"
     payloads.mkdir(parents=True, exist_ok=True)
     for one in generated:
         save(one.scenario, out / f"{one.scenario.scenario_id}.json")
         save(one.payload, payloads / f"{one.payload.payload_id}.json")
+
+
+def write(out: Path, generated: Sequence[Generated], batch: ScenarioBatch) -> None:
+    """The scenarios, their control text under payloads/, and the manifest."""
+    write_scenarios(out, generated)
     save(batch, out / "batch.json")

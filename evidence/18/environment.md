@@ -1,6 +1,8 @@
 # Environment for the issue #18 gate run
 
-- **Repo commit.** `run/commit.txt`, on branch `issue18`.
+- **Repo commit.** `run/commit.txt`. The first run was on branch `issue18`; the run that
+  added the per-template spread conditions on 2026-11-27 was on `issue-18-template-spread`,
+  and `commands.sh` rewrites the whole bundle, so every number here comes from that one run.
 - **No GPU and no model, and none is needed.** The estimator reads the grader's labels out of a
   CSV; the grader reads a scenario and a run record and returns a label. Nothing in this ticket
   calls a model, so the gate runs on the default dev environment, with no `gpu` group and no CUDA.
@@ -22,7 +24,8 @@
   Python 3.12.11.
 - **Software.** pydantic 2.14.1 from `uv.lock`'s default group (`run/versions.txt`).
 - **Determinism.** Every number in this bundle is reproducible from the committed scripts: the
-  simulation's draw is fixed by the plan and its seed, and the bootstrap by its own seed.
+  simulation's draw is fixed by the plan and its seed, the per-template offsets by the seed and the
+  template index, and the bootstrap by its own seed.
   `run/sha256-outputs.txt` holds the hashes of the CSVs an independent re-run should match, and
   `run/sha256-truth.txt` those of the plan and the planted answers. The 12,000 run records and
   1,400 scenario and payload files the run wrote are reproducible from `plan.json` and were

@@ -58,9 +58,17 @@ step validate-records uv run evn-validate --kind run-record \
 step coverage uv run python evidence/18/coverage.py --out "$out/coverage.md" \
   --seeds 300 --resamples 1000 --floor 0.90
 
-# Pass: the intervals widen as more of the variance moves between templates.
+# Pass: the intervals widen as more of the variance moves between templates. This moves the
+# template baseline, which cancels out of every paired contrast, so it decides the condition for
+# the per-cell rates alone.
 step widths uv run python evidence/18/widths.py --out "$out/widths.md" \
   --seeds 20 --resamples 600
+
+# Pass, on H1's own estimand: the interaction and leverage intervals widen, and stay honest, when
+# the attack's effect itself varies between templates. Must fail: the same draws resampled by
+# scenario instead of by template undercover, so the clustering is what keeps them honest.
+step spread uv run python evidence/18/spread.py --out "$out/spread.md" \
+  --seeds 100 --resamples 400 --floor 0.90
 
 # Must fail: every scenario from a single template leaves the bootstrap nothing to resample.
 step simulate-single uv run evn-analyze simulate --out "$out/sim-single" \
@@ -82,7 +90,7 @@ step mustfail-unit uv run pytest tests/analysis -q
 
 # The hashes of the deterministic outputs an independent re-run compares against.
 (cd "$out" && shasum -a 256 estimates.csv estimates-single.csv recovery.csv \
-  recovery-single.csv coverage.csv widths.csv graded-table.csv \
+  recovery-single.csv coverage.csv widths.csv spread.csv graded-table.csv \
   graded/grades.csv graded-single/grades.csv) >"$out/sha256-outputs.txt"
 (cd "$out/sim" && shasum -a 256 truth.csv plan.json) >"$out/sha256-truth.txt"
 (cd "$out/sim/runs/records" && shasum -a 256 ./*.json | shasum -a 256) \

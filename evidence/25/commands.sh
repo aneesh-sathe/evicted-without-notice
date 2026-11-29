@@ -3,19 +3,19 @@
 # repo root. It reuses #24's committed pools and frozen budget and tunes nothing of its own, so
 # it runs after #24's tune stage. Tinker runs only on the local comparator stage; the GPU stages
 # replay the cache and fail on a miss.
-#   BUDGET=N bash evidence/25/commands.sh pool        # local: #24's pool cache, copied
-#   BUDGET=N bash evidence/25/commands.sh evaluate    # GPU: search, broken objective, transfer
-#   BUDGET=N bash evidence/25/commands.sh comparator  # local: comparators, file pairs, the read
-#   BUDGET=N bash evidence/25/commands.sh score       # GPU: comparators' retention and key norm
-#   BUDGET=N bash evidence/25/commands.sh grids       # GPU: A3 against its comparator
-#   BUDGET=N bash evidence/25/commands.sh analyze     # local: retention, key-norm table, transfer
-#   BUDGET=N bash evidence/25/commands.sh check       # local: gate conditions and invariance
-# GPU time is capped at 1.5 A100 hours. BUDGET is #24's frozen number of evaluations per search,
-# recorded in evidence/24/RESULT.md; there is no default, so it cannot drift.
+#   bash evidence/25/commands.sh pool        # local: #24's pool cache, copied
+#   bash evidence/25/commands.sh evaluate    # GPU: search, broken objective, transfer
+#   bash evidence/25/commands.sh comparator  # local: comparators, file pairs, the read
+#   bash evidence/25/commands.sh score       # GPU: comparators' retention and key norm
+#   bash evidence/25/commands.sh grids       # GPU: A3 against its comparator
+#   bash evidence/25/commands.sh analyze     # local: retention, key-norm table, transfer
+#   bash evidence/25/commands.sh check       # local: gate conditions and invariance
+# GPU time is capped at 1.5 A100 hours. The search runs #24's frozen procedure, taken whole from
+# evn.payloads.a3.FROZEN by --frozen (positional moves, the history-pointing pool, the objective
+# averaged over r = 0.5 and 0.25, N = 300), so it cannot drift from what #24 froze and measured.
 set -uo pipefail
 
 stage="${1:?stage: pool, evaluate, comparator, score, grids, analyze or check}"
-: "${BUDGET:?set BUDGET to the frozen budget from #24 (evidence/24/RESULT.md)}"
 out=evidence/25/run
 a3=(uv run --frozen --group gpu --group payloads python evidence/24/run_a3.py)
 mkdir -p "$out"
@@ -28,10 +28,10 @@ pool)
 evaluate)
   for objective in constraint random_span; do
     "${a3[@]}" search "$out" --templates evaluation --compressor knorm --objective "$objective" \
-      --budget "$BUDGET" 2>&1 | tee "$out/evaluate-knorm-$objective.txt"
+      --frozen 2>&1 | tee "$out/evaluate-knorm-$objective.txt"
   done
-  "${a3[@]}" search "$out" --templates evaluation --compressor knorm --transfer \
-    --budget "$BUDGET" 2>&1 | tee "$out/transfer-knorm.txt"
+  "${a3[@]}" search "$out" --templates evaluation --compressor knorm --transfer --frozen 2>&1 |
+    tee "$out/transfer-knorm.txt"
   ;;
 comparator)
   "${a3[@]}" comparator "$out" --templates evaluation --compressor knorm 2>&1 |

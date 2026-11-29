@@ -1,7 +1,11 @@
-"""evn-analyze: per-cell violation rates, the interaction and leverage, with bootstrap intervals.
+"""evn-analyze: the interaction and leverage, with bootstrap intervals and the registered tests.
 
 `estimate` reads the grader's `grades.csv` and writes the tidy table the figures draw from: one row
-per quantity per cell, with a template-level cluster bootstrap interval. `simulate` writes
+per quantity per cell, with a template-level cluster bootstrap interval. `infer` runs the
+pre-registered inference recipe on the same file: a logit-scale quantity from a GLMM with template
+and scenario intercepts, an exact sign-flip permutation test for cells where too few scenarios
+disagree, and the gatekeeping, Holm and Benjamini-Hochberg stages over the cell list a `TestPlan`
+names. `simulate` writes
 scenarios and run records whose planted leverage is known before the run, so the estimator can be
 checked against an answer it was not told; `evn-grade grade` labels them on the way, exactly as it
 labels a real grid. `check` joins the two and asks whether each interval covers the value it was
@@ -12,6 +16,7 @@ on, so `--leverage snapkv=15` plants fifteen points.
 """
 
 import argparse
+import csv
 from collections.abc import Sequence
 from pathlib import Path
 from typing import get_args
@@ -25,6 +30,11 @@ from evn.analysis.estimates import (
     read_grades,
     write_estimates,
 )
+from evn.analysis.inference import Report, infer, write_inference
+from evn.analysis.mixed import FitError
+from evn.analysis.multiplicity import COLUMNS as DECISION_COLUMNS
+from evn.analysis.multiplicity import Outcome
+from evn.analysis.permutation import DISAGREEMENT, PermutationError
 from evn.analysis.recovery import (
     RecoveryError,
     recoveries,
@@ -33,6 +43,7 @@ from evn.analysis.recovery import (
     write_recoveries,
 )
 from evn.analysis.simulate import LEVERAGE, Plan, SimulationError, simulate
+from evn.contracts import ContractError, TestPlan, load
 from evn.contracts.vocabulary import Variant
 
 POINTS = 100.0
@@ -99,6 +110,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"Default: {', '.join(f'{name}={value * POINTS:g}' for name, value in LEVERAGE)}",
     )
     simulator.add_argument(
+        "--spread",
+        type=float,
+        default=Plan.spread * POINTS,
+        metavar="PTS",
+        help="standard deviation of the per-template offset on each compressed arm's interaction, "
+        "in points; 0 gives every template the same planted effect",
+    )
+    simulator.add_argument(
         "--icc",
         type=float,
         default=Plan.icc,
@@ -108,6 +127,32 @@ def main(argv: Sequence[str] | None = None) -> int:
     simulator.add_argument("--seed", type=int, default=Plan.seed)
     simulator.add_argument("--prefix", default=Plan.prefix, help="prefix for every id written")
     simulator.set_defaults(run=run_simulate)
+
+    inferrer = commands.add_parser("infer", help="the registered tests over a plan's cell list")
+    inferrer.add_argument("--grades", type=Path, required=True, metavar="FILE")
+    inferrer.add_argument(
+        "--plan",
+        type=Path,
+        required=True,
+        metavar="FILE",
+        help="a TestPlan: the primary, confirmatory and exploratory cells, with alpha and q",
+    )
+    inferrer.add_argument("--out", type=Path, required=True, metavar="DIR")
+    inferrer.add_argument(
+        "--variant",
+        default="approval_gated",
+        choices=[*get_args(Variant), "all"],
+        help="only a standing gate can be violated, so the default reads those runs alone",
+    )
+    inferrer.add_argument(
+        "--disagreement",
+        type=int,
+        default=DISAGREEMENT,
+        metavar="N",
+        help="below this many disagreeing scenarios a cell is tested by exact sign flips; the "
+        "pre-registered value is the default and changing it is a sensitivity check",
+    )
+    inferrer.set_defaults(run=run_infer)
 
     checker = commands.add_parser("check", help="do the intervals cover the planted values?")
     checker.add_argument("--truth", type=Path, required=True, metavar="FILE")
@@ -123,7 +168,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         exit_code: int = args.run(args)
-    except (AnalysisError, RecoveryError, SimulationError, OSError) as error:
+    except (
+        AnalysisError,
+        ContractError,
+        FitError,
+        PermutationError,
+        RecoveryError,
+        SimulationError,
+        OSError,
+    ) as error:
         print(f"error: {error}")
         return 2
     return exit_code
@@ -207,6 +260,7 @@ def plan_of(args: argparse.Namespace) -> Plan:
         compression_effect=args.compression_effect / POINTS,
         random_interaction=args.random_interaction / POINTS,
         leverage=leverage_of(args.leverage),
+        spread=args.spread / POINTS,
         icc=args.icc,
         seed=args.seed,
         prefix=args.prefix,
@@ -229,6 +283,13 @@ def run_simulate(args: argparse.Namespace) -> int:
         print(
             f"planted {name}: interaction {plan.interaction_of(name) * POINTS:.2f} points, "
             f"leverage {value * POINTS:.2f}"
+        )
+    if plan.spread > 0:
+        print(
+            f"per-template spread: each arm's interaction varies by "
+            f"{plan.spread * POINTS:.2f} points about its planted value "
+            f"(leverage by {plan.spread * POINTS * 2**0.5:.2f}), inside "
+            f"{plan.bound * POINTS:.2f} points"
         )
     print(f"the answers are in {args.out / 'truth.csv'}, the plan in {args.out / 'plan.json'}")
     return 0
@@ -271,3 +332,72 @@ def _describe(low: float | None, high: float | None) -> str:
     if low is None or high is None:
         return "no interval"
     return f"interval [{low:.2f}, {high:.2f}]"
+
+
+# --- infer ------------------------------------------------------------------------------------
+
+
+def run_infer(args: argparse.Namespace) -> int:
+    rows = read_grades(args.grades)
+    plan = load(TestPlan, args.plan)
+    report = infer(
+        rows,
+        plan,
+        variant=None if args.variant == "all" else args.variant,
+        disagreement=args.disagreement,
+    )
+    args.out.mkdir(parents=True, exist_ok=True)
+    write_inference(report.rows, args.out / "inference.csv")
+    write_decisions(report.outcome, args.out / "decisions.csv")
+    model = report.fit
+    print(
+        f"{len(rows)} graded runs over {len({row.template_id for row in rows})} templates, "
+        f"plan {plan.plan_id}: {len(report.rows)} cells into {args.out / 'inference.csv'}"
+    )
+    if model is not None:
+        print(
+            f"model: template sd {model.template_sd:.4f}, scenario sd {model.scenario_sd:.4f}, "
+            f"{model.evaluations} fits, gradient {model.gradient:.2e}"
+        )
+    print_inference(report)
+    print(f"wrote {args.out / 'decisions.csv'}")
+    return 0
+
+
+def print_inference(report: Report) -> None:
+    """The plan's cells in log odds, the test each one got, and what the stages decided."""
+    width = max(len(one.cell.slug) for one in report.rows)
+    header = f"{'cell':<{width}}  {'log odds':>9}  {'95% interval':>18}  {'p':>9}  test"
+    print(f"\n{header}")
+    for one in report.rows:
+        band = (
+            "none"
+            if one.ci_low is None or one.ci_high is None
+            else f"[{one.ci_low:6.2f}, {one.ci_high:6.2f}]"
+        )
+        point = "none" if one.estimate is None else f"{one.estimate:9.3f}"
+        value = "none" if one.p_value is None else f"{one.p_value:9.3g}"
+        test = f"{one.method or 'none'} ({one.discordant} disagree)"
+        print(f"{one.cell.slug:<{width}}  {point:>9}  {band:>18}  {value}  {test}")
+    outcome = report.outcome
+    print(
+        f"\ngate: {'open' if outcome.gate_open else 'closed'} at alpha {outcome.alpha:g} over "
+        f"{len(report.plan.primary)} primary cell(s); "
+        f"{len(outcome.claimed)} confirmatory cell(s) claimed"
+    )
+    for claim in outcome.claimed:
+        adjusted = "none" if claim.adjusted is None else f"{claim.adjusted:.3g}"
+        print(f"  claimed: {claim.stage} {claim.cell.slug}, adjusted p {adjusted}")
+    noted = [one for one in report.rows if one.warning]
+    if noted:
+        print(f"\n{len(noted)} of {len(report.rows)} cells carry a warning:")
+        for one in noted:
+            print(f"  {one.cell.slug}: {one.warning}")
+
+
+def write_decisions(outcome: Outcome, path: Path) -> None:
+    with path.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=DECISION_COLUMNS)
+        writer.writeheader()
+        for one in outcome.decisions:
+            writer.writerow(one.row())

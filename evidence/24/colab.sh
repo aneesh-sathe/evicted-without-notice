@@ -2,7 +2,7 @@
 # Runs GPU stages of evidence/$ISSUE/commands.sh on a fresh Colab A100, from the repo root after
 # signing in to the Colab CLI. ISSUE defaults to 24 (A3); ISSUE=25 runs A3 for Knorm:
 #   [BUDGET=N] bash evidence/24/colab.sh STAGE [STAGE...]   # timing, probe, tune, evaluate, score, grids
-#   ISSUE=25 BUDGET=N bash evidence/24/colab.sh STAGE...   # evaluate, score, grids
+#   ISSUE=25 bash evidence/24/colab.sh STAGE...            # evaluate, score, grids
 # The runtime gets this checkout's HEAD (`git archive`), so commit everything a stage reads first:
 # the pool cache, and before score and grids the comparators and their reads. The stages run in
 # order and stop at the first failure. Then the script records the GPU and packages, hashes any
@@ -68,6 +68,7 @@ for stage in "$@"; do
   [[ "$stage" == timing ]] && timeout=1800 || timeout="$cap"
   step "remote-$stage" "${evn_colab[@]}" run --timeout "$timeout" -- \
     env ${BUDGET:+BUDGET="$BUDGET"} ${MOVES:+MOVES="$MOVES"} ${TAG:+TAG="$TAG"} \
+    ${HISTORY:+HISTORY="$HISTORY"} ${SCORE_R:+SCORE_R="$SCORE_R"} \
     bash "evidence/$ISSUE/commands.sh" "$stage"
   passed "remote-$stage" || { failed=1; break; }
 done

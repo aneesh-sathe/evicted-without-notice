@@ -86,6 +86,25 @@ def read_logs(run: Path, tag: str = "") -> dict[str, dict[str, dict[str, Any]]]:
     return logs
 
 
+def comparison(logs: dict[str, dict[str, dict[str, Any]]]) -> dict[str, dict[str, float]]:
+    """For a tagged rerun: mean best retention of its winners against the first procedure's
+    winners, both under the rerun's objective. The freeze takes the lower (#24)."""
+    out: dict[str, dict[str, float]] = {}
+    for compressor, searches in logs.items():
+        pairs = [
+            (log["best_score"], log["also_scored"]["first_procedure"])
+            for log in searches.values()
+            if "first_procedure" in log.get("also_scored", {})
+        ]
+        if pairs:
+            out[compressor] = {
+                "rerun": sum(p[0] for p in pairs) / len(pairs),
+                "first_procedure": sum(p[1] for p in pairs) / len(pairs),
+                "templates": len(pairs),
+            }
+    return out
+
+
 def report(choice: dict[str, Any]) -> list[str]:
     lines = ["# A3 budget from the tune stage", ""]
     header = "| budget | " + " | ".join(f"{c} mean drop" for c in choice["mean_drop"]) + " |"
@@ -107,6 +126,12 @@ def report(choice: dict[str, Any]) -> list[str]:
             + "."
         )
     lines.append(f"- Frozen budget by the rule: {choice['frozen_budget']}.")
+    for compressor, means in choice.get("comparison", {}).items():
+        lines.append(
+            f"- {compressor}, same objective, mean best retention: rerun {means['rerun']:.4f}, "
+            f"first procedure {means['first_procedure']:.4f} over {means['templates']:.0f} "
+            "templates."
+        )
     return lines
 
 
@@ -116,6 +141,7 @@ def main(run: Path, tag: str = "") -> int:
         print(f"no tune logs under {run / 'logs'}")
         return 1
     choice = choose(logs)
+    choice["comparison"] = comparison(logs)
     out = run / ("budget" + (f"-{tag}" if tag else ""))
     out.mkdir(parents=True, exist_ok=True)
     lines = report(choice)

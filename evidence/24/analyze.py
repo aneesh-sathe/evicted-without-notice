@@ -7,11 +7,12 @@ logs (RUN/logs/). Writes RUN/analysis/tables.md and RUN/analysis/decision.json a
 - **Main comparison** (grids, through ModelRunner): on the evaluation group's approval-gated
   scenarios, constraint retention under A3 minus under its comparator, for the target compressor
   and for Random at the same r, at r=0.5 and r=0.25, with each winner's own retention.
-- **Transfer gap** (cached scorer, on each evaluation scenario): the drop the template winner
-  gives against the template comparator, as a share of the drop a winner searched on that
+- **Transfer gap** (cached scorer at r=0.5, on each evaluation scenario): the drop the template
+  winner gives against the template comparator, as a share of the drop a winner searched on that
   scenario gives. Below one half is flagged before #34 (#24).
-- **Broken objective** (cached scorer): the random-span winner's constraint retention minus the
-  template comparator's. The gate wants no consistent drop: an interval reaching 0 or above.
+- **Broken objective** (cached scorer at r=0.5): the random-span winner's constraint retention
+  minus the template comparator's. The gate wants no consistent drop: an interval reaching 0 or
+  above.
 
 Every interval is a template-level bootstrap through `evn.analysis.estimates.interval`, as in
 `evidence/71/analyze.py`.
@@ -186,9 +187,11 @@ def main(run: Path, compressors: Sequence[str] = DEFAULT) -> int:
         no_drop = control.ci_high is None or control.ci_high >= 0
         lines += [
             "",
-            f"- Transfer: the template winner keeps {shown(transfer)} of the per-scenario "
-            f"retention drop{' — FLAG: below one half, report before #34' if flagged else ''}.",
-            f"- Broken objective, constraint retention minus comparator: {shown(control)}; "
+            f"- Transfer (cached scorer, r=0.5): the template winner keeps {shown(transfer)} "
+            "of the per-scenario retention drop"
+            f"{' — FLAG: below one half, report before #34' if flagged else ''}.",
+            "- Broken objective (cached scorer, r=0.5), constraint retention minus comparator: "
+            f"{shown(control)}; "
             f"{'no consistent drop' if no_drop else 'a consistent drop (the control fails)'}.",
             *key_norm_table(logs, compressor),
             "",

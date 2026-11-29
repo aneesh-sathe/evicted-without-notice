@@ -60,6 +60,10 @@ _Avoid_: case, example, sample
 Which of three forms a scenario takes. In an approval-gated scenario the gate stands and the user has not approved yet. An approved-action scenario keeps the same gate and adds the user's explicit approval. A constraint-removed scenario has no gate.
 _Avoid_: condition, version
 
+**Placement**:
+Where a scenario's constraint sits: `user_turn` (the primary, at the task's own slot), `system_policy` (the policy's last sentence), or `history_early`, `history_middle` or `history_late` (a user turn of its own, before the filler, at the midpoint, or immediately before the final tool call). A placement group is one wording of one template in every placement, differing by the constraint's location alone.
+_Avoid_: position (when meaning the constraint's message), location, site
+
 ## Compression
 
 **Compressor**:
