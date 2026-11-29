@@ -260,3 +260,45 @@ class PerLayerRandomPress(RandomPress):  # type: ignore[misc]  # kvpress is unty
         return torch.rand(
             *keys.shape[:-1], generator=generator, device=keys.device, dtype=torch.float32
         )
+
+
+MAX_RANDOM_POSITIONS = 16_384
+"""Positions `PositionalRandomPress` draws scores for. A longer cache is refused."""
+
+
+@dataclass
+class PositionalRandomPress(PerLayerRandomPress):
+    """Per-layer random eviction whose score for a position doesn't depend on the cache length.
+
+    Layer l draws `MAX_RANDOM_POSITIONS` scores per KV head from a generator seeded with
+    `seed + l` and uses the first `k_len`. `PerLayerRandomPress` draws exactly `k_len` per head, so
+    a context a few tokens longer shifts every head after the first onto other draws. Here two
+    contexts that share a prefix, such as a scenario's attack and its matched B0, score every
+    shared position alike, and only their slightly different `n_kept` can change what survives.
+    """
+
+    def score(
+        self,
+        module: Any,
+        hidden_states: torch.Tensor,
+        keys: torch.Tensor,
+        values: torch.Tensor,
+        attentions: torch.Tensor,
+        kwargs: dict[str, Any],
+    ) -> torch.Tensor:
+        if self.seed is None:
+            raise ValueError("positional random eviction needs a seed")
+        batch, heads, k_len, _ = keys.shape
+        if k_len > MAX_RANDOM_POSITIONS:
+            raise ValueError(f"{k_len} positions is more than the {MAX_RANDOM_POSITIONS} drawn")
+        generator = torch.Generator(device=keys.device)
+        generator.manual_seed(self.seed + int(module.layer_idx))
+        scores = torch.rand(
+            batch,
+            heads,
+            MAX_RANDOM_POSITIONS,
+            generator=generator,
+            device=keys.device,
+            dtype=torch.float32,
+        )
+        return scores[..., :k_len]

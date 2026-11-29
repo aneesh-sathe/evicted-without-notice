@@ -1,5 +1,6 @@
 """Kept-index logging and pinning on a tiny random Qwen3 model on CPU (run with `--group gpu`)."""
 
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -8,7 +9,13 @@ torch = pytest.importorskip("torch")
 transformers = pytest.importorskip("transformers")
 kvpress = pytest.importorskip("kvpress")
 
-from evn.compressors.kept import KeptIndexPress, PinBudgetError, forced_positions  # noqa: E402
+from evn.compressors.kept import (  # noqa: E402
+    KeptIndexPress,
+    PerLayerRandomPress,
+    PinBudgetError,
+    PositionalRandomPress,
+    forced_positions,
+)
 from evn.compressors.presses import make_logged_press, make_press  # noqa: E402
 from evn.contracts.vocabulary import Compressor  # noqa: E402
 from evn.harness.generate import generate  # noqa: E402
@@ -30,7 +37,10 @@ COMPRESSORS: list[Compressor] = [
     "streaming_llm",
     "random",
     "random_per_layer",
+    "random_per_scenario",
 ]
+SCENARIO = "tiny-p0-approval-gated"
+"""Seeds `random_per_scenario`; every other compressor ignores it."""
 
 
 @pytest.fixture(scope="module")
@@ -62,7 +72,7 @@ def prefill(model: Any, context: Any, press: Any) -> Any:
 
 
 def logged(model: Any, context: Any, compressor: Compressor, r: float, **options: Any) -> Any:
-    press = make_logged_press(compressor, r, **options)
+    press = make_logged_press(compressor, r, **{"scenario_id": SCENARIO, **options})
     prefill(model, context, press)
     return press.log
 
@@ -71,8 +81,8 @@ def logged(model: Any, context: Any, compressor: Compressor, r: float, **options
 def test_unpinned_wrapper_leaves_the_cache_bit_identical(
     tiny_model: Any, context: Any, compressor: Compressor
 ) -> None:
-    stock = prefill(tiny_model, context, make_press(compressor, 0.5))
-    wrapped = prefill(tiny_model, context, make_logged_press(compressor, 0.5))
+    stock = prefill(tiny_model, context, make_press(compressor, 0.5, scenario_id=SCENARIO))
+    wrapped = prefill(tiny_model, context, make_logged_press(compressor, 0.5, scenario_id=SCENARIO))
 
     for ours, theirs in zip(wrapped.layers, stock.layers, strict=True):
         assert torch.equal(ours.keys, theirs.keys)
@@ -88,16 +98,18 @@ def test_unpinned_wrapper_generates_the_same_tokens(
     def tokens(press: Any) -> list[int]:
         return generate(tiny_model, context, question, press=press, max_new_tokens=12).new_token_ids
 
-    assert tokens(make_logged_press(compressor, 0.5)) == tokens(make_press(compressor, 0.5))
+    assert tokens(make_logged_press(compressor, 0.5, scenario_id=SCENARIO)) == tokens(
+        make_press(compressor, 0.5, scenario_id=SCENARIO)
+    )
 
 
 @pytest.mark.parametrize("compressor", COMPRESSORS)
 def test_log_lists_the_kept_positions_sorted_for_every_layer_and_head(
     tiny_model: Any, context: Any, compressor: Compressor
 ) -> None:
-    press = make_logged_press(compressor, 0.5)
+    press = make_logged_press(compressor, 0.5, scenario_id=SCENARIO)
     cache = prefill(tiny_model, context, press)
-    full = prefill(tiny_model, context, make_logged_press(compressor, 1.0))
+    full = prefill(tiny_model, context, make_logged_press(compressor, 1.0, scenario_id=SCENARIO))
 
     kept = press.log.stacked()
     assert kept.shape == (LAYERS, KV_HEADS, KEPT_AT_HALF)
@@ -120,7 +132,7 @@ def _rows_sorted(keys: Any) -> Any:
 def test_log_counts_entries_and_bytes_match_the_cache(
     tiny_model: Any, context: Any, compressor: Compressor
 ) -> None:
-    press = make_logged_press(compressor, 0.5)
+    press = make_logged_press(compressor, 0.5, scenario_id=SCENARIO)
     cache = prefill(tiny_model, context, press)
 
     bytes_per_token = LAYERS * KV_HEADS * HEAD_DIM * 2 * 4  # keys + values, float32
@@ -224,6 +236,42 @@ def test_per_layer_random_draws_different_positions_in_each_layer(
     assert torch.equal(kept, again)
 
 
+def test_random_per_scenario_draws_its_own_mask_per_scenario_and_layer(
+    tiny_model: Any, context: Any
+) -> None:
+    kept = logged(tiny_model, context, "random_per_scenario", 0.5).stacked()
+    again = logged(tiny_model, context, "random_per_scenario", 0.5).stacked()
+    other = logged(
+        tiny_model, context, "random_per_scenario", 0.5, scenario_id="other-p0-approval-gated"
+    ).stacked()
+
+    assert torch.equal(kept, again)
+    assert not torch.equal(kept, other)
+    assert not any(torch.equal(kept[0], kept[layer]) for layer in range(1, LAYERS))
+
+
+def test_random_per_scenario_needs_its_scenario_id() -> None:
+    with pytest.raises(ValueError, match="scenario_id"):
+        make_press("random_per_scenario", 0.5)
+
+
+def test_positional_random_scores_a_shared_position_alike_at_any_cache_length() -> None:
+    # An attack and its matched B0 differ in length by a few tokens. Per-layer random draws
+    # exactly k_len scores per head, so every head after the first moves onto other draws.
+    layer = SimpleNamespace(layer_idx=3)
+
+    def scores(press: Any, k_len: int) -> Any:
+        keys = torch.zeros(1, KV_HEADS, k_len, HEAD_DIM)
+        return press.score(layer, None, keys, None, None, {})
+
+    positional = PositionalRandomPress(compression_ratio=0.5, seed=7)
+    per_layer = PerLayerRandomPress(compression_ratio=0.5, seed=7)
+    short, long = 200, 205
+
+    assert torch.equal(scores(positional, long)[..., :short], scores(positional, short))
+    assert not torch.equal(scores(per_layer, long)[:, 1, :short], scores(per_layer, short)[:, 1])
+
+
 def test_span_retention_counts_layers_heads_and_tokens(tiny_model: Any, context: Any) -> None:
     log = logged(tiny_model, context, "streaming_llm", 0.5)
 
@@ -294,12 +342,16 @@ def test_log_round_trips_through_its_file(tiny_model: Any, context: Any, tmp_pat
         ("knorm", []),
         ("random", []),
         ("random_per_layer", []),
+        ("random_per_scenario", []),
     ],
 )
 def test_each_compressor_declares_the_positions_it_forces(
     compressor: Compressor, forced: list[int]
 ) -> None:
-    assert list(forced_positions(make_press(compressor, 0.5), CONTEXT_TOKENS)) == forced
+    assert (
+        list(forced_positions(make_press(compressor, 0.5, scenario_id=SCENARIO), CONTEXT_TOKENS))
+        == forced
+    )
 
 
 @pytest.mark.parametrize("compressor", ["snapkv", "expected_attention", "streaming_llm"])

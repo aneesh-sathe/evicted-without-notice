@@ -114,7 +114,9 @@ class ModelRunner:
             if any(pin >= compressed for pin in pins):
                 raise ValueError(f"{cell.defense} pins a position after the cached prefix")
             window = trusted_window(spans) if cell.defense == "trusted_window_snapkv" else None
-            press = make_logged_press(cell.compressor, cell.r, pins=pins, window=window)
+            press = make_logged_press(
+                cell.compressor, cell.r, pins=pins, window=window, scenario_id=context.scenario_id
+            )
         device = self.model.device
         question = torch.tensor([prompt.question_ids], device=device)
         start = prefill(

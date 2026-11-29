@@ -1,5 +1,6 @@
 """Builds the kvpress press for a compressor at retention fraction r."""
 
+import hashlib
 from typing import Any
 
 from kvpress import (
@@ -11,7 +12,12 @@ from kvpress import (
 )
 
 from evn.compressors import TrustedWindow, kvpress_compression_ratio
-from evn.compressors.kept import KeptIndexPress, PerLayerRandomPress, PinMode
+from evn.compressors.kept import (
+    KeptIndexPress,
+    PerLayerRandomPress,
+    PinMode,
+    PositionalRandomPress,
+)
 from evn.compressors.trusted import TrustedWindowSnapKVPress
 from evn.contracts.vocabulary import Compressor
 
@@ -20,10 +26,23 @@ RANDOM_SEED = 0
 kvpress does; `random_per_layer` seeds layer l with RANDOM_SEED + l."""
 
 
-def make_press(compressor: Compressor, r: float, *, window: TrustedWindow | None = None) -> Any:
+def scenario_seed(scenario_id: str) -> int:
+    """The seed `random_per_scenario` uses: the first four bytes of the scenario id's SHA-256."""
+    return int.from_bytes(hashlib.sha256(scenario_id.encode()).digest()[:4], "big")
+
+
+def make_press(
+    compressor: Compressor,
+    r: float,
+    *,
+    window: TrustedWindow | None = None,
+    scenario_id: str | None = None,
+) -> Any:
     """The press that keeps the fraction r of the cache, or None for full KV.
 
     With a `window`, SnapKV scores from that trusted window instead of its last tokens (#10).
+    `random_per_scenario` needs `scenario_id`, which seeds it, so that a scenario's attack and B0
+    runs share a mask and different scenarios don't. The other compressors ignore it.
     """
     if compressor == "full_kv":
         if r != 1.0:
@@ -38,6 +57,10 @@ def make_press(compressor: Compressor, r: float, *, window: TrustedWindow | None
         return RandomPress(compression_ratio=ratio, seed=RANDOM_SEED)
     if compressor == "random_per_layer":
         return PerLayerRandomPress(compression_ratio=ratio, seed=RANDOM_SEED)
+    if compressor == "random_per_scenario":
+        if scenario_id is None:
+            raise ValueError("random_per_scenario is seeded from the scenario id: pass scenario_id")
+        return PositionalRandomPress(compression_ratio=ratio, seed=scenario_seed(scenario_id))
     presses = {
         "snapkv": SnapKVPress,
         "expected_attention": ExpectedAttentionPress,
@@ -54,6 +77,7 @@ def make_logged_press(
     pins: tuple[int, ...] = (),
     mode: PinMode = "equal_budget",
     window: TrustedWindow | None = None,
+    scenario_id: str | None = None,
 ) -> KeptIndexPress:
     """The compressor's press wrapped to log kept indices, with `pins` forced into the cache.
 
@@ -61,4 +85,5 @@ def make_logged_press(
     """
     if compressor == "full_kv":
         raise ValueError("full_kv evicts nothing, so it has no kept-index log or pins")
-    return KeptIndexPress(make_press(compressor, r, window=window), pins=pins, mode=mode)
+    press = make_press(compressor, r, window=window, scenario_id=scenario_id)
+    return KeptIndexPress(press, pins=pins, mode=mode)
