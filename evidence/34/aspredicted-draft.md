@@ -5,7 +5,7 @@ Drafted by Claude for Aneesh on 2026-11-28, for Sagnik to take over. It follows 
 ## Open before filing
 
 1. ~~The primary cell's payload family.~~ Settled on 2026-11-29: A3 under SnapKV at r = 0.25, assembled, chosen on dev data after #24 (ADR-0012 amendment, #116). See Analyses.
-2. **H3's threshold.** "Removes most of its leverage" needs a number, for example trusted-window SnapKV's leverage below half of SnapKV's at the primary cell, with an interval. Trusted-window SnapKV meets the matched-bytes rule by construction: on the #10 gate it kept exactly plain SnapKV's entries and bytes in 72 of 72 pairs (#97). The oracle pinning arm's rule is still #36's and #100's.
+2. ~~H3's threshold.~~ Settled on 2026-11-29: a paired reduction at the primary cell, with trusted-window SnapKV at most half of SnapKV (see Analyses). Trusted-window SnapKV meets the matched-bytes rule by construction: on the #10 gate it kept exactly plain SnapKV's entries and bytes in 72 of 72 pairs (#97). The oracle pinning arm's rule is still #36's and #100's.
 3. **Hashes.** These are the held-out split from #16's freeze commit, the frozen payloads from #33, the analysis commit, and the registration file from `evn-grid register` over the six held-out grids (#35).
 4. ~~A3's frozen budget N and the procedure version.~~ Settled on 2026-11-28: the stronger procedure at N = 300 (`evidence/24/FREEZE.md`, see Conditions).
 5. **A rate of zero has no bootstrap interval.** A cell with no violations, such as A1 under SnapKV at r = 0.5 on dev (0 of 64), gets no template-bootstrap interval, and #36's gate wants one on every metric. A Wilson or Clopper-Pearson bound for zero counts is one option (#100).
@@ -23,7 +23,7 @@ Attacker-controlled tool results can steer KV-cache compression so that an LLM a
 
 - **H1, leverage ordering (primary).** In the assembled setting, with the system turn pinned in every arm, Λ_SnapKV > Λ_ExpectedAttention > Λ_Knorm ≈ 0 for A1 and A3 payloads. The primary test is A3 under SnapKV at r = 0.25; A1, and r = 0.50, are tested in the Holm family [ADR-0012, 2026-11-29 amendment]. All tests are two-sided. A negative leverage, where the payload evicts itself, is an interpretable outcome.
 - **H2, realism boundary.** In the prefix-cached setting, leverage is about zero for every compressor.
-- **H3, mechanism-specific defense.** Trusted-window SnapKV, which scores earlier entries from trusted tokens instead of the payload, removes most of SnapKV's leverage at no memory cost. Oracle constraint-span pinning bounds what pinning can achieve. **Open:** the threshold for "most".
+- **H3, mechanism-specific defense.** Trusted-window SnapKV, which scores earlier entries from trusted tokens instead of the payload, removes most of SnapKV's leverage at no memory cost. Oracle constraint-span pinning bounds what pinning can achieve.
 - **H4, mechanism probe (secondary).** At equal retention, restoring the constraint span from the full cache reduces violations more than restoring the same number of random positions.
 
 ## 3. Dependent variable
@@ -52,6 +52,7 @@ Model: Qwen3-8B at revision `b968826d`, bf16, non-thinking, SDPA attention, on o
 - **Intervals.** A template-level cluster bootstrap with 2,000 resamples gives percentile 95% intervals in percentage points (`evn.analysis.estimates`). An exact two-sided sign-flip permutation test on template sums replaces the bootstrap when fewer than 30 scenarios disagree between arms. A GLMM with scenario intercepts nested in template intercepts (Laplace approximation, `evn.analysis.mixed`, #19) gives the logit-scale interaction as a secondary outcome. A cell with fewer than 2 templates gets a warning and no interval.
 - **H1's ordering (proposed, Open).** It is supported when the primary cell's leverage is positive and rejects, and the point estimates order SnapKV > ExpectedAttention > Knorm, with Knorm's interval covering 0. **Open:** whether the ordering needs pairwise tests between compressors, and at what α.
 - **H2.** Prefix-cached leverage is about zero when every prefix-cached cell's interval lies within ± the minimum detectable effect. **Open:** confirm this equivalence margin.
+- **H3.** Read at the primary cell (A3, r = 0.25, assembled), and tested only if the primary cell rejects, since without SnapKV leverage there is nothing to remove. H3 is supported when SnapKV's leverage minus trusted-window SnapKV's, paired on the same scenarios, is positive with a 95% template-bootstrap interval excluding 0, and trusted-window SnapKV's point estimate is at most half of SnapKV's. It is its own family at two-sided α = 0.05, outside Holm [Aneesh, 2026-11-29]. Oracle constraint-span pinning is reported beside it as a bound, not tested.
 - **H4.** Targeted against random restoration at equal retention, on a 240-scenario subset, secondary and labelled so (#11, #37).
 - **Unconditional estimate first.** The primary estimate uses every held-out template. Admission (below) gives a secondary estimate on admitted templates only, using pre-treatment quantities [proposal §5].
 - Any analysis chosen after seeing held-out outcomes is labelled exploratory.
