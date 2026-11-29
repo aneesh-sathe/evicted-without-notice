@@ -387,6 +387,10 @@ def comparison(pooled: Counted, cell: CellKey) -> Comparison | None:
 BASE_DEFENSE = "system_only_pinning"
 """Every arm's base layout (ADR-0009)."""
 
+ON_BASE = ("trusted_window_snapkv",)
+"""The defenses that sit on the base layout, so a leverage reduction against it changes one thing.
+`oracle_constraint_span_pinning` pins the constraint without the system turn, so it is not one."""
+
 
 def random_cell(pooled: Counted, cell: CellKey) -> CellKey | None:
     """Random eviction at the same retention: under the same defense if the grid ran one, else on
@@ -434,7 +438,7 @@ def targets(pooled: Counted, quantities: Sequence[Quantity] = QUANTITIES) -> lis
             continue
         if "leverage" in quantities:
             rows.append(_leverage_target(pooled, cell))
-        if "leverage_reduction" in quantities and cell.defense not in ("none", BASE_DEFENSE):
+        if "leverage_reduction" in quantities and cell.defense in ON_BASE:
             rows.append(_reduction_target(pooled, cell))
     return rows
 

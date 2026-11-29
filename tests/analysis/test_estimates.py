@@ -522,6 +522,17 @@ def test_leverage_reduction_is_the_base_leverage_minus_the_defense_leverage() ->
     ]
 
 
+def test_a_defense_off_the_base_layout_gets_no_leverage_reduction() -> None:
+    """The constraint-only oracle drops the system pin, so a reduction would mix two changes."""
+    oracle_a = CellKey("snapkv", 0.5, "A1", "assembled", "oracle_constraint_span_pinning")
+    rates = {**PLANTED, PINNED_A: 0.60, PINNED_B: 0.30, oracle_a: 0.40, **PINNED_RANDOM}
+    rates[oracle_a.at(family="B0")] = 0.30
+    table = estimate_table(rows_at(rates, 6, varied=oracle_a, wobble=0.05), resamples=50)
+
+    assert row_for(table, "leverage", oracle_a).interval.estimate is not None
+    assert not [one for one in table if one.quantity == "leverage_reduction"]
+
+
 def test_leverage_reduction_without_a_base_arm_says_why() -> None:
     rates = {**PLANTED, WINDOWED_A: 0.40, WINDOWED_A.at(family="B0"): 0.30, **PINNED_RANDOM}
     table = estimate_table(rows_at(rates, 6, varied=WINDOWED_A, wobble=0.05), resamples=50)

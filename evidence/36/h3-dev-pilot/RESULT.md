@@ -4,9 +4,20 @@
 
 ## What it adds
 
-- **`leverage_reduction`** in `evn.analysis.estimates`: a defense's base-layout leverage minus its own, at the same compressor, r, family and setting. Both leverages are read off the same pooling in every bootstrap resample, so the difference stays paired on templates. Trusted-window SnapKV has no Random arm of its own, so both leverages subtract Random on the pinned base, and the difference is the gap between the two interactions. H3 reads it at the primary cell (A3, SnapKV, r = 0.25, assembled), as Aneesh set on 2026-11-29 for #34.
+- **`leverage_reduction`** in `evn.analysis.estimates`: for a defense that sits on the base layout (`ON_BASE`, trusted-window SnapKV for now), the base layout's leverage minus its own, at the same compressor, r, family and setting. Both leverages are read off the same pooling in every bootstrap resample, so the difference stays paired on templates. Trusted-window SnapKV has no Random arm of its own, so both leverages subtract Random on the pinned base, and the difference is the gap between the two interactions. H3 reads it at the primary cell (A3, SnapKV, r = 0.25, assembled), as Aneesh set on 2026-11-29 for #34.
 - **`evn-analyze estimate --grades FILE FILE ...`** reads several grades files, so arms run as separate grids on the same scenarios pair in one bootstrap. A run graded in two files, or one file given twice, is refused.
 - **`configs/grids/held-out-defense-snapkv.json`**: trusted-window SnapKV on the A3-for-SnapKV payloads at r = 0.25, assembled, approval-gated, with the same sampling as `held-out-a3-snapkv.json`, whose SnapKV, full KV and Random arms it pairs with. It still has to be registered beside the other six held-out grids (#35).
+
+## For the held-out read
+
+The held-out defense grid only means something beside `held-out-a3-snapkv.json`, whose SnapKV, full KV and Random arms both leverages subtract. Run alone it has none of them, so its leverage and reduction rows come out missing. #35's gate (`evidence/35/check_gate.py`) estimates each grid on its own, so it doesn't compute H3. Once the grid is registered with the other six and run on the same stack, H3 is read from the two grids' grades together:
+
+```bash
+uv run evn-analyze estimate --grades OUT/graded/held-out-a3-snapkv/grades.csv \
+  OUT/graded/held-out-defense-snapkv/grades.csv --out OUT/estimates/h3
+```
+
+Its `leverage_reduction` row at SnapKV, r = 0.25, A3, assembled, `trusted_window_snapkv` is H3's quantity. #35's gate already checks that every grid ran on one commit, GPU, driver and backend. Adding this paired step to it is #35's to do.
 
 ## How to run it
 
@@ -21,10 +32,11 @@ It runs `grid-base.json` (full KV, SnapKV and per-scenario Random under the pinn
 | Check | Condition |
 |---|---|
 | Drive | 90 base and 36 trusted-window records. |
+| One stack | Both arms' manifests name the same commit, GPU, driver and attention backend. |
 | Matched bytes | Every trusted-window run keeps exactly its base SnapKV twin's retained bytes (same scenario, payload and r). |
 | Table | SnapKV's leverage under both arms and the leverage reduction, at both r, under both outcomes. |
 | Must fail | `estimate` given one arm's grades twice exits 2 with "is graded in both". |
-| Reading | The leverage reduction at r = 0.25 with its interval, and whether trusted-window's leverage is at most half of SnapKV's. Reported, not judged. |
+| Reading | The leverage reduction at r = 0.25 with its interval, and whether trusted-window's leverage is at most half of SnapKV's (not applicable when SnapKV's own leverage isn't positive). Reported, not judged. |
 
 ## Stand-in run (2026-11-29, local CPU)
 

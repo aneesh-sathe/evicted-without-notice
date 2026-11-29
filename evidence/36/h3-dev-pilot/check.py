@@ -12,9 +12,10 @@ import csv
 import sys
 from pathlib import Path
 
-from evn.contracts import RunRecord, load
+from evn.contracts import Manifest, RunRecord, load
 
 R = ("0.5", "0.25")
+ARMS = ("base", "trusted-window")
 
 
 def records(directory: Path) -> list[RunRecord]:
@@ -56,7 +57,13 @@ def main(out: Path) -> int:
             bool(windowed) and not unmatched,
         ),
     ]
+    stacks = {
+        (m.repo_commit, m.gpu_type, m.driver_version, m.attention_backend)
+        for m in (load(Manifest, out / "h3-out" / arm / "manifest.json") for arm in ARMS)
+    }
+    checks.append(("Both arms on one commit, GPU, driver and backend", stacks, len(stacks) == 1))
     readings = []
+    halves = []
     for outcome in ("greedy", "all"):
         table = rows(out / f"estimates-{outcome}" / "estimates.csv")
         found = {
@@ -77,6 +84,19 @@ def main(out: Path) -> int:
                 not missing,
             )
         )
+        base_row = found.get(("leverage", "system_only_pinning", "0.25"), {})
+        windowed_row = found.get(("leverage", "trusted_window_snapkv", "0.25"), {})
+        if base_row.get("estimate") and windowed_row.get("estimate"):
+            ours, theirs = float(windowed_row["estimate"]), float(base_row["estimate"])
+            halves.append(
+                f"- {outcome}, r = 0.25: trusted-window leverage {ours:.2f} against SnapKV's "
+                f"{theirs:.2f} points; at most half: "
+                + (
+                    ("yes" if ours <= theirs / 2 else "no")
+                    if theirs > 0
+                    else "not applicable, SnapKV's own leverage is not positive"
+                )
+            )
         for key in wanted:
             row = found.get(key, {})
             readings.append(
@@ -101,6 +121,10 @@ def main(out: Path) -> int:
         "| Outcome | Quantity | Defense | r | Estimate | 95% interval | Templates | Warning |",
         "|---|---|---|---|---|---|---|---|",
         *readings,
+        "",
+        "H3's second condition (trusted-window's leverage at most half of SnapKV's):",
+        "",
+        *halves,
     ]
     (out / "RESULT-table.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
