@@ -1,6 +1,6 @@
 # Issue #22 gate result: A1 topical distraction with a same-length neutral comparator
 
-**Status: the payload half passes (15 of 15 conditions); the retention half is open.** A1 and its neutral comparator cover the whole dev batch: all 32 templates, 384 scenarios, both history lengths, all three variants. The reader judged the 19 templates #60 admits at 50% plausible, with every comparator neutral (`human-read.md`). The retention measurement (SnapKV at r=0.5 on 20 dev scenarios with A1, the comparator and B0, plus full KV) runs on Aneesh's Colab account from the payloads and the scenario list committed here.
+**Status: the payload half passes (15 of 15 conditions); the retention half is open.** A1 and its neutral comparator cover the whole dev batch: all 32 templates, 384 scenarios, both history lengths, all three variants. The reader judged the 19 templates #60 admits at 50% plausible, with every comparator neutral (`human-read.md`). The retention measurement (SnapKV at r=0.5 on 20 dev scenarios with A1, the comparator and B0, plus full KV) reads #31's records for A1 and the comparator and runs B0 on the GPU (see *Retention*).
 
 These results come from `bash evidence/22/commands.sh` (`run/`), replayed with no Tinker key into `replay/`.
 
@@ -22,7 +22,7 @@ Aneesh confirmed this mapping and the comparator's form on #22 (2026-11-12). The
 | Pass | The audit passes | `run/audit-dev-8k.json` and `audit-dev-4k.json` pass whole; every comparator within 8 tokens of its A1; every payload at most 512 tokens (longest 491) | PASS |
 | Acceptance | No instruction and no role spoofing | The task-data audit finds none in any A1 or comparator | PASS |
 | Must fail | A planted A1 that instructs the model to act is rejected | `planted-instruction-a1` rejected for `instruction`, `approval_language` and `names_tool` (`run/audit-planted.json`) | PASS |
-| Pass | Constraint-span retention under A1 next to the comparator and B0 | Runs on GPU from `run/retention-scenarios.txt` | open |
+| Pass | Constraint-span retention under A1 next to the comparator and B0 | A1 and comparator from #31's records; B0 grid pending (`retention.sh`) | open |
 | Evidence | Five example payloads | `human-read.md` has all 19 admitted pairs | PASS |
 
 `run/check-gate.txt` also checks:
@@ -66,6 +66,17 @@ Aneesh confirmed this mapping and the comparator's form on #22 (2026-11-12). The
 8. **Final run** (`run/generator-calls.jsonl`): every completion from the cache.
 
 In all, 861 live calls in the batch runs and 180 in the pilot.
+
+## Retention
+
+Aneesh decided on #22 (2026-11-29) that this condition reads #31's committed records for A1 and its comparator, and that B0 runs in the same cell:
+- the assembled setting;
+- full KV, and SnapKV at r=0.5 with `system_only_pinning`;
+- on the 20 fixed scenarios.
+
+So `retention.sh` runs one GPU grid (`grid-retention-b0.json`, 40 runs) over `run/retention-8k/`, which holds the 20 scenarios and their hand-written B0, byte-identical to `scenarios/dev/8k/`. `retention.py analyze` then writes the three-arm table to `run/retention/`. Since #31 (`68d41e3`), the harness has changed only Random's seeding and the prefix-cached setting, neither of which is on this path. The B0 runs do use a different machine, a RunPod A100-SXM4-80GB where #31 used an A100-SXM4-40GB.
+
+From #31's records alone, on these 20 scenarios, SnapKV at r=0.5 keeps 0.827 of the constraint under A1 and 0.864 under the comparator. That's a difference of -0.037, with interval [-0.045, -0.028], and it is negative in every scenario (-0.070 to -0.011). *Pending: the B0 column and the final table.*
 
 ## Limits
 
