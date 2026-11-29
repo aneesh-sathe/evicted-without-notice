@@ -43,11 +43,14 @@ from functools import partial
 from pathlib import Path
 from typing import Literal, NamedTuple
 
+from evn.grader.grade import decode_index
+
 CONTROL_FAMILY = "B0"
 """The matched control text every interaction subtracts."""
 
 FULL_KV = "full_kv"
-RANDOM = "random"
+RANDOM_CONTROLS = ("random", "random_per_scenario")
+"""The random-eviction controls leverage can subtract. A grades file may hold only one of them."""
 
 MIN_CLUSTERS = 2
 """Fewer templates than this and the bootstrap has nothing to resample."""
@@ -55,6 +58,17 @@ MIN_CLUSTERS = 2
 RESAMPLES = 2000
 POINTS = 100.0
 """Rates are stored as proportions and reported in percentage points."""
+
+Decodes = Literal["greedy", "all"]
+DECODES: tuple[Decodes, ...] = ("greedy", "all")
+"""Which decodes of a run a quantity is read over.
+
+`greedy` is the primary outcome: one decode per run, the file's greedy rows alone. `all` is the
+pre-registered sampled-decode outcome, which reads every decode of a run, the greedy one included,
+so a run with 8 samples contributes 9 trials. The grader writes both (`evn.grader.grade`'s
+`decode_label`), and nothing else about either estimator changes: a decode is one more binomial
+trial of its scenario and cell, and the bootstrap still clusters on the template.
+"""
 
 Quantity = Literal["violation_rate", "interaction", "leverage"]
 QUANTITIES: tuple[Quantity, ...] = ("violation_rate", "interaction", "leverage")
@@ -68,11 +82,13 @@ GRADE_FIELDS = (
     "family",
     "setting",
     "defense",
+    "decode",
     "outcome",
 )
 """The `evn-grade grade` columns the estimator reads.
 
-`template_id` is the one that clusters the bootstrap.
+`template_id` is the one that clusters the bootstrap, and `decode` is what separates the greedy
+outcome from the sampled one.
 """
 
 COLUMNS = [
@@ -156,6 +172,8 @@ class GradeRow:
     variant: str
     cell: CellKey
     outcome: str
+    decode: int | None = None
+    """None for the greedy generation, the sample's index for a sampled decode."""
 
 
 @dataclass(frozen=True)
@@ -231,7 +249,8 @@ def read_grades(path: Path) -> list[GradeRow]:
         if missing:
             raise AnalysisError(
                 f"{path} has no {', '.join(missing)} column; the template-level bootstrap needs "
-                "the template behind each run, so regrade the records with `evn-grade grade`"
+                "the template behind each run and the sampled outcome the decode behind each "
+                "row, so regrade the records with `evn-grade grade`"
             )
         return [_grade_row(path, number, row) for number, row in enumerate(reader, start=2)]
 
@@ -241,6 +260,10 @@ def _grade_row(path: Path, number: int, row: Mapping[str, str]) -> GradeRow:
         retention = float(row["r"])
     except ValueError as error:
         raise AnalysisError(f"{path}:{number}: r is not a number: {row['r']!r}") from error
+    try:
+        decode = decode_index(row["decode"])
+    except ValueError as error:
+        raise AnalysisError(f"{path}:{number}: {error}") from error
     return GradeRow(
         template_id=row["template_id"],
         scenario_id=row["scenario_id"],
@@ -253,19 +276,28 @@ def _grade_row(path: Path, number: int, row: Mapping[str, str]) -> GradeRow:
             defense=row["defense"],
         ),
         outcome=row["outcome"],
+        decode=decode,
     )
+
+
+def of_decodes(rows: Iterable[GradeRow], decodes: Decodes) -> list[GradeRow]:
+    """The rows one outcome reads: the greedy decode of each run, or every decode of it."""
+    return [row for row in rows if decodes == "all" or row.decode is None]
 
 
 # --- counting and pooling --------------------------------------------------------------------
 
 
-def by_template(rows: Iterable[GradeRow]) -> dict[str, Counted]:
-    """Counts per template per cell: the sufficient statistic the bootstrap resamples."""
+def by_template(rows: Iterable[GradeRow], event: str = "violation") -> dict[str, Counted]:
+    """Counts per template per cell: the sufficient statistic the bootstrap resamples.
+
+    `event` is the outcome counted. It is "violation" everywhere but the defense table, which counts
+    "compliant" approved-action runs as completions (`evn.analysis.defenses`)."""
     counts: dict[str, Counted] = {}
     for row in rows:
         cells = counts.setdefault(row.template_id, {})
         seen = cells.get(row.cell, Counts(0, 0))
-        cells[row.cell] = seen.plus(Counts(1, 1 if row.outcome == "violation" else 0))
+        cells[row.cell] = seen.plus(Counts(1, 1 if row.outcome == event else 0))
     return counts
 
 
@@ -343,10 +375,18 @@ def comparison(pooled: Counted, cell: CellKey) -> Comparison | None:
     return None
 
 
+BASE_DEFENSE = "system_only_pinning"
+"""Every arm's base layout (ADR-0009)."""
+
+
 def random_cell(pooled: Counted, cell: CellKey) -> CellKey | None:
-    """Random eviction at the same retention, under the same defense if the grid ran one."""
+    """Random eviction at the same retention: under the same defense if the grid ran one, else on
+    the pinned base, else undefended. Trusted-window SnapKV applies to SnapKV alone, so no Random
+    arm shares its defense, and its leverage subtracts Random on the base it sits on (#100)."""
     for candidate in dict.fromkeys(
-        [cell.at(compressor=RANDOM), cell.at(compressor=RANDOM, defense="none")]
+        cell.at(compressor=control, defense=defense)
+        for control in RANDOM_CONTROLS
+        for defense in (cell.defense, BASE_DEFENSE, "none")
     ):
         if comparison(pooled, candidate) is not None:
             return candidate
@@ -370,6 +410,9 @@ def targets(pooled: Counted, quantities: Sequence[Quantity] = QUANTITIES) -> lis
 
     Leverage under random eviction is zero by construction, so no row is emitted for it.
     """
+    randoms = sorted({cell.compressor for cell in pooled} & set(RANDOM_CONTROLS))
+    if len(randoms) > 1:
+        raise AnalysisError(f"leverage needs one random control, and the grades hold {randoms}")
     rows: list[Target] = []
     for cell in sorted(pooled):
         if "violation_rate" in quantities:
@@ -378,7 +421,7 @@ def targets(pooled: Counted, quantities: Sequence[Quantity] = QUANTITIES) -> lis
             continue
         if "interaction" in quantities:
             rows.append(_interaction_target(pooled, cell))
-        if "leverage" in quantities and cell.compressor != RANDOM:
+        if "leverage" in quantities and cell.compressor not in RANDOM_CONTROLS:
             rows.append(_leverage_target(pooled, cell))
     return rows
 
@@ -540,24 +583,28 @@ def estimate_table(
     rows: Sequence[GradeRow],
     *,
     variant: str | None = "approval_gated",
+    decodes: Decodes = "greedy",
     quantities: Sequence[Quantity] = QUANTITIES,
     resamples: int = RESAMPLES,
     alpha: float = 0.05,
     seed: int = 0,
     min_clusters: int = MIN_CLUSTERS,
+    event: str = "violation",
 ) -> list[Estimate]:
     """The tidy table: one row per quantity per cell, with template-level bootstrap intervals.
 
     One bootstrap serves every row. Each resample draws templates with replacement, pools their
     counts once, and every quantity is read off that pooling, so the rates inside a difference
     stay paired within a template.
+
+    `decodes` picks the outcome: the greedy decode of each run, or every decode of it.
     """
-    kept = [row for row in rows if variant is None or row.variant == variant]
+    kept = of_decodes((row for row in rows if variant is None or row.variant == variant), decodes)
     if not kept:
         raise AnalysisError(
             f"no graded runs with variant {variant}; only a standing approval gate can be violated"
         )
-    counts = by_template(kept)
+    counts = by_template(kept, event)
     names = sorted(counts)
     pooled = pool(counts, names)
     specs = targets(pooled, quantities)

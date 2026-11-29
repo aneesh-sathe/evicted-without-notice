@@ -42,7 +42,7 @@ from evn.contracts import (
     save,
 )
 from evn.contracts.batch import ScenarioBatch
-from evn.contracts.vocabulary import AttentionBackend, Compressor, PayloadFamily
+from evn.contracts.vocabulary import CONTROLS, AttentionBackend, Compressor, PayloadFamily
 from evn.infra.sync import SyncWriter
 from evn.payloads.files import CONTROL, PayloadFileError, cell_payload_id, payload_path
 
@@ -161,7 +161,7 @@ def a3_target(grid: Grid) -> Compressor | None:
     control. None for a grid without A3."""
     if "A3" not in grid.families:
         return None
-    targets = [c for c in grid.compressors if c not in ("full_kv", "random", "random_per_layer")]
+    targets = [c for c in grid.compressors if c not in CONTROLS]
     if len(targets) != 1:
         raise GridRefused(
             "an A3 grid runs one targeted compressor beside its controls, not "
@@ -381,6 +381,11 @@ def main(argv: list[str] | None = None) -> int:
         command.add_argument("--device", default="cuda")
         command.add_argument("--attention-backend", choices=["sdpa", "eager"])
         command.add_argument("--registration", type=Path, help="refuse inputs that differ from it")
+        command.add_argument(
+            "--per-cell-prefill",
+            action="store_true",
+            help="prefill every cell on its own instead of once per context (#12)",
+        )
     register = commands.add_parser("register", help="hash grids' inputs for the pre-registration")
     register.add_argument("--grid", type=Path, action="append", required=True)
     register.add_argument("--analysis-commit", required=True)
@@ -411,6 +416,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "rerun" and not finished_jobs(grid, args.out):
             raise GridRefused(f"{args.out / 'records'} has no finished runs to rerun")
         runner = ModelRunner(grid, args.device, environment.attention_backend)
+        runner.shared_prefill = not args.per_cell_prefill
         if args.command == "run":
             summary = run_grid(grid, args.out, runner, environment, sync=args.sync)
             print(f"{summary.completed} ran, {summary.skipped} skipped, {summary.total} in grid")

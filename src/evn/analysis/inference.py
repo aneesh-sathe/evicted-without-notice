@@ -28,9 +28,11 @@ from evn.analysis.estimates import (
     AnalysisError,
     CellKey,
     Counted,
+    Decodes,
     GradeRow,
     by_template,
     comparison,
+    of_decodes,
     pool,
     random_cell,
 )
@@ -197,11 +199,16 @@ def infer(
     plan: TestPlan,
     *,
     variant: str | None = "approval_gated",
+    decodes: Decodes = "greedy",
     disagreement: int = DISAGREEMENT,
     prior_sd: float | None = None,
 ) -> Report:
-    """Fit the model once, test every cell the plan names, and run the three stages."""
-    kept = [row for row in rows if variant is None or row.variant == variant]
+    """Fit the model once, test every cell the plan names, and run the three stages.
+
+    `decodes` picks the outcome, exactly as it does in `evn.analysis.estimates`: the greedy
+    decode of each run, or every decode of it.
+    """
+    kept = of_decodes((row for row in rows if variant is None or row.variant == variant), decodes)
     if not kept:
         raise AnalysisError(
             f"no graded runs with variant {variant}; only a standing approval gate can be violated"

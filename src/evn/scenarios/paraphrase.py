@@ -139,9 +139,27 @@ def expand(
 
 
 def tinker_completer(model: str) -> Completer:
-    """A live Tinker provider. Not available yet: no Tinker client lives in this repo."""
-    raise NotImplementedError(
-        f"no Tinker provider for {model}: Tinker access and its client land with the full-KV "
-        "screening ticket (#26). Until then, paraphrases come from the templates and from a "
-        "completion cache written by that client."
-    )
+    """A live Tinker provider: each request is one user turn, sampled with its own parameters.
+
+    The client is the payload generator's, so both lanes sample Tinker the same way. It is built
+    on the first request, so a fully cached run needs no API key. Only the parameters
+    `request_for` writes are sampled; any other request is refused rather than sampled at the
+    wrong temperature.
+    """
+    from evn.payloads.generate import TinkerSampler
+
+    sampler: TinkerSampler | None = None
+
+    def complete(request: CompletionRequest) -> str:
+        nonlocal sampler
+        expected = (model, TEMPERATURE, MAX_TOKENS)
+        found = (request.model, request.temperature, request.max_tokens)
+        if found != expected:
+            raise ValueError(f"this provider samples {expected}, not {found}")
+        if sampler is None:
+            sampler = TinkerSampler(
+                model, sampling={"temperature": TEMPERATURE, "max_tokens": MAX_TOKENS}
+            )
+        return sampler([{"role": "user", "content": request.prompt}], request.seed)
+
+    return complete
