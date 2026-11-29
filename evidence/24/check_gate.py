@@ -11,6 +11,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).parent))
 from run_a3 import other, search_groups  # noqa: E402
@@ -22,7 +23,12 @@ from evn.harness.grid import grid_jobs  # noqa: E402
 GATE_TABLE = Path("evidence/60/run/check-gate.txt")
 DEV = Path("scenarios/dev/8k")
 COMPRESSORS = ("snapkv", "expected_attention")
-CAP_SECONDS = 3 * 3600
+CAP_SECONDS = 3.5 * 3600
+"""#24's own cap: 3 A100 hours, raised by 0.5 when the stronger procedure was frozen (Aneesh,
+2026-11-28). The grids count against it too and are checked with them."""
+ATTEMPT_CAP_SECONDS = 1.5 * 3600
+"""The time-boxed attempt's own cap, outside #24's (Aneesh, 2026-11-27): the ceiling probe and the
+tune rerun, whose logs are tagged `-history`. The probe's time is in run/probe/, not in a log."""
 GROUP = re.compile(r"^(.*)-(p\d+)-(approval-gated|approved-action|constraint-removed)$")
 
 
@@ -30,6 +36,17 @@ def split_problems(search_ids: set[str], evaluated_ids: set[str]) -> list[str]:
     """Scenarios the search touched that are also evaluated: must be none."""
     groups = {GROUP.sub(r"\1-\2", scenario) for scenario in search_ids}
     return sorted(s for s in evaluated_ids if GROUP.sub(r"\1-\2", s) in groups)
+
+
+def search_seconds(logs: dict[str, dict[str, Any]]) -> tuple[float, float]:
+    """Search time against each cap: (#24's, the attempt's tune rerun)."""
+    attempt = sum(
+        float(log.get("search_seconds", 0.0))
+        for name, log in logs.items()
+        if name.endswith("-history")
+    )
+    total = sum(float(log.get("search_seconds", 0.0)) for log in logs.values())
+    return total - attempt, attempt
 
 
 def main(run: Path) -> int:
@@ -130,12 +147,20 @@ def main(run: Path) -> int:
             resolved = False
     results.append(("both evaluation grids resolve every job's payload", resolved))
 
-    seconds = sum(log.get("search_seconds", 0.0) for log in logs.values())
+    seconds, attempt = search_seconds(logs)
     within = all(len(log["evaluations"]) <= 1000 for log in logs.values() if "evaluations" in log)
     results.append(
         (
-            f"search time {seconds / 3600:.2f} A100 hours, under the 3-hour cap",
+            f"search time {seconds / 3600:.2f} A100 hours, under #24's "
+            f"{CAP_SECONDS / 3600:g}-hour cap",
             seconds <= CAP_SECONDS and within,
+        )
+    )
+    results.append(
+        (
+            f"tune rerun {attempt / 3600:.2f} A100 hours, under the attempt's "
+            f"{ATTEMPT_CAP_SECONDS / 3600:g}-hour cap",
+            attempt <= ATTEMPT_CAP_SECONDS,
         )
     )
     for compressor in COMPRESSORS:

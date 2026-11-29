@@ -112,4 +112,8 @@ Winners against their comparators through `ModelRunner` at r=0.5 and 0.25 (`anal
 | Evaluate searches (RunPod) | about 2.5 |
 | Comparator scoring and grids | *pending* |
 
-`check_gate.py` sums the search time of every log against #24's original 3-hour cap: 3.93 hours, made up of 0.50 for tune 1, 0.88 for tune 2 and 2.54 for evaluate. Counting tune 2 under the attempt's own cap, #24's own search time is 3.04 hours, against the raised cap of about 3.5. The check is unchanged, pending Aneesh's decision on which cap it enforces.
+`check_gate.py` checks search time against two caps, as Aneesh confirmed on #24 (2026-11-29):
+- **#24's 3.5 hours:** 3.05 hours of search, from tune 1 and evaluate, with the grids still to come.
+- **The attempt's 1.5 hours:** 0.88 hours for tune 2 (the `-history` logs), plus about 0.13 for the probe, which isn't in a search log.
+
+Before that split, the check summed every log against the original 3 hours and failed at 3.93.
