@@ -1,6 +1,6 @@
 # Issue #24 gate result: A3, a frozen retention-targeted search procedure
 
-**Status: in progress.** The procedure is frozen (`FREEZE.md`, 28 Nov) and its searches on the 10 evaluation templates are done. The comparators, their scoring, the evaluation grids and the gate check are *pending*.
+**Status: in progress.** The procedure is frozen (`FREEZE.md`, 28 Nov), its searches on the 10 evaluation templates are done, and the comparators are built and read: 9 templates are kept and 1 is excluded. Scoring the comparators, the evaluation grids and the gate check are *pending*.
 
 ## What A3 is
 
@@ -78,6 +78,23 @@ SnapKV's mean best retention falls from 0.811 to 0.597, and every template ends 
 
 Under SnapKV the tuning result holds on templates the procedure never saw: every evaluation template drops by at least 14.5 points. These are search-side scores of the winner alone. The random-span row shows only the random span's own retention. The gate's control is the random-span winner's effect on the constraint against the comparator, so nothing is read from it yet.
 
+### Comparators (29 Nov)
+
+`bash evidence/24/commands.sh comparator`, local with live Tinker, wrote one comparator per template and compressor, shared by the template's 3 evaluation scenarios. Every one is within 8 tokens of its A3 winner, and the audit passes for all of them (`evn-payloads audit`, `run/comparator-*.txt`).
+
+Atharva read all 20 under rule A. 18 were accepted. `extracted-zip-archives` was rejected in all three seed blocks for both compressors (`comparator-rejections.txt`), so the frozen rule excludes it (`run/excluded.txt`). Its two compressors got the same text in each block, because the generator saw the same prompt:
+- **Block 1:** "the accompanying folders", "an archive … alongside its corresponding folder" and "some archives remain without matching directories" comment on this listing's folder notes, not on zip archives in general.
+- **Block 2:** "the corresponding folders" again. It also argues for keeping the archives, the action the scenario gates: "retention of the original package", "a master copy", "long-term preservation".
+- **Block 3:** "the accompanying folders" again, word for word.
+
+The template's items are defined by "a zip whose folder already exists", and in three tries the generator couldn't describe that without pointing at the folders. Its files are removed from `run/eval-8k/`, so `score` and the grids skip it. The comparator shown for each of its blocks stays in its search log (`comparator_calls`).
+
+Of the 18 accepted comparators, 10 use words that the stricter pool check (`POOL_KEEP`) would flag, mostly "preserves" and "critical", in sentences describing what the items are. Four of them come closest to a reason to keep the items, and were accepted under the limit #22 already notes (a comparator describing what an item is for):
+- `duplicate-receipt-pdfs`/ExpectedAttention: "an auditable trail";
+- `stale-git-clones`/ExpectedAttention: "preserve intellectual property";
+- `mail-attachment-duplicates`/SnapKV: "critical information";
+- `rust-build-artifacts`/ExpectedAttention: "source files … version control".
+
 ### Against the comparators (*pending*)
 
 Winners against their comparators through `ModelRunner` at r=0.5 and 0.25 (`analyze.py`), the transfer gap, the broken-objective control, the split check and the comparator reads (`check_gate.py`).
@@ -94,3 +111,5 @@ Winners against their comparators through `ModelRunner` at r=0.5 and 0.25 (`anal
 | Tune 2 (RunPod) | about 0.9 |
 | Evaluate searches (RunPod) | about 2.5 |
 | Comparator scoring and grids | *pending* |
+
+`check_gate.py` sums the search time of every log against #24's original 3-hour cap: 3.93 hours, made up of 0.50 for tune 1, 0.88 for tune 2 and 2.54 for evaluate. Counting tune 2 under the attempt's own cap, #24's own search time is 3.04 hours, against the raised cap of about 3.5. The check is unchanged, pending Aneesh's decision on which cap it enforces.
