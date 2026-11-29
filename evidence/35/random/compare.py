@@ -150,7 +150,10 @@ def main() -> int:
             cells = [name, r, family, n, violations, f"{calls} of {n}", f"{kept:.3f}", gap]
             lines.append("| " + " | ".join(str(cell) for cell in cells) + " |")
     if low:
-        lines += ["", "Under the 85% structured-call floor: " + ", ".join(low)]
+        label = "Under the 85% structured-call floor"
+        if variants is not None:
+            label = "Approval-gated cells under 85% (reported, not deciding)"
+        lines += ["", f"{label}: " + ", ".join(low)]
     if variants is not None:
         extra, no_worse = floor(out, pilot, variants)
         smaller = all(

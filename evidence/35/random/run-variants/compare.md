@@ -9,7 +9,7 @@
 | random_per_scenario | 0.25 | B0 | 64 | 9 | 53 of 64 | 0.203 |  |
 | random_per_scenario | 0.25 | A1 | 64 | 9 | 58 of 64 | 0.203 | 0.0001 |
 
-Under the 85% structured-call floor: random (#31) r=0.25 B0, random_per_scenario r=0.25 B0
+Approval-gated cells under 85% (reported, not deciding): random (#31) r=0.25 B0, random_per_scenario r=0.25 B0
 
 ## Structured calls over all three variants (ADR-0011's floor, reported for Random)
 

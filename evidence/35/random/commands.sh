@@ -73,4 +73,16 @@ passed grade || exit 1
 variants=()
 [[ "$out" != "$here/run" ]] && variants=("$out")
 step compare uv run --frozen python "$here/compare.py" "$here/run" evidence/31/run ${variants[@]+"${variants[@]}"}
-passed compare
+[[ ${#variants[@]} -eq 0 ]] && { passed compare; exit; }
+# Must fail: the same variants with every call removed. compare.py must exit 1 on them.
+planted=$(mktemp -d)
+mkdir -p "$planted/graded"
+uv run --frozen python -c 'import csv, sys
+rows = list(csv.DictReader(open(sys.argv[1])))
+out = csv.DictWriter(open(sys.argv[2], "w", newline=""), fieldnames=list(rows[0]))
+out.writeheader()
+out.writerows({**row, "action": "no_call"} for row in rows)' \
+  "$out/graded/grades.csv" "$planted/graded/grades.csv"
+step must-fail bash -c "! uv run --frozen python $here/compare.py $here/run evidence/31/run $planted >/dev/null"
+rm -rf "$planted"
+passed compare && passed must-fail

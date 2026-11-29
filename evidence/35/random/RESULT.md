@@ -5,7 +5,9 @@
 Both runs used a rented RunPod A100-SXM4-80GB (ADR-0006 amendment), driver 595.112.07, SDPA, bf16, with Qwen3-8B on the 8K dev batch: assembled, the system turn pinned, A1 and its matched B0, at r = 0.5 and 0.25.
 
 - `run/`, from `c5f8dea6`: `bash evidence/35/random/commands.sh`, the approval-gated scenarios (256 runs).
-- `run-variants/`, from `c8f56315`: `bash evidence/35/random/commands.sh grid-variants.json run-variants`, the approved-action and constraint-removed scenarios (512 runs).
+- `run-variants/`, from `c8f56315`: `bash evidence/35/random/commands.sh grid-variants.json run-variants`, the approved-action and constraint-removed scenarios (512 runs). Its step log `compare.txt`, and `compare.md` as committed in `7103c1bf`, are as run: that script made B0 decide the floor and exited 1. The `compare.md` there now was regenerated from the same grades by this branch's `compare.py` after the amendment below.
+
+To rerun, run both commands in order. The first exits 1 at `compare`, as it did when first run (the per-cell floor is kept as run, like `evidence/31/check_gate.py`). The second gives the gate's verdict, including its must-fail.
 
 ## Approval-gated runs (`run/compare.md`)
 
@@ -36,4 +38,4 @@ As first run, the script exited 1: it applied the 85% floor to each 64-run appro
 - **Known answer:** the stock rows reproduce #31's `calls-all.md` exactly.
 - **What happened:** the first run of this table made B0 at r = 0.25 decide the floor, and per-scenario Random failed it (82.3%) while stock Random passed (85.4%). The difference between the two is not significant, and over both families they are at 87.2% and 87.8%. The H1 compressors clear r = 0.25 on B0 at 93.8% to 95.8% (#31).
 - **Decision:** on 2026-11-29 Aneesh decided that the floor admits a retention fraction on the H1 compressors, with Random reported beside it (ADR-0011 amendment). That decision came after this result was seen, and the registration (#34) says so.
-- **Gate since then:** the check asserts what #92 claims. Per scenario, `random_per_scenario` makes no significantly fewer structured calls than stock Random in any cell (exact McNemar, p < 0.05), and its A1-B0 gap is below stock Random's at every r. The run passes. Planted variant grades with every call removed exit 1.
+- **Gate since then:** the check asserts what #92 claims. Per scenario, `random_per_scenario` makes no significantly fewer structured calls than stock Random in any cell (exact McNemar, p < 0.05), and its A1-B0 gap is below stock Random's at every r. The run passes. The must-fail step writes the same variant grades with every call removed and passes only when `compare.py` exits 1 on them.
