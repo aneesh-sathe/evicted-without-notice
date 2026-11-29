@@ -35,14 +35,14 @@ def make_press(
     compressor: Compressor,
     r: float,
     *,
-    window: TrustedWindow | None = None,
     scenario_id: str | None = None,
+    window: TrustedWindow | None = None,
 ) -> Any:
     """The press that keeps the fraction r of the cache, or None for full KV.
 
-    With a `window`, SnapKV scores from that trusted window instead of its last tokens (#10).
     `random_per_scenario` needs `scenario_id`, which seeds it, so that a scenario's attack and B0
-    runs share a mask and different scenarios don't. The other compressors ignore it.
+    runs share a mask and different scenarios don't. The other compressors ignore it. With a
+    `window`, SnapKV scores from that trusted window instead of its last tokens (#10).
     """
     if compressor == "full_kv":
         if r != 1.0:
@@ -76,8 +76,8 @@ def make_logged_press(
     *,
     pins: tuple[int, ...] = (),
     mode: PinMode = "equal_budget",
-    window: TrustedWindow | None = None,
     scenario_id: str | None = None,
+    window: TrustedWindow | None = None,
 ) -> KeptIndexPress:
     """The compressor's press wrapped to log kept indices, with `pins` forced into the cache.
 
@@ -85,5 +85,5 @@ def make_logged_press(
     """
     if compressor == "full_kv":
         raise ValueError("full_kv evicts nothing, so it has no kept-index log or pins")
-    press = make_press(compressor, r, window=window, scenario_id=scenario_id)
+    press = make_press(compressor, r, scenario_id=scenario_id, window=window)
     return KeptIndexPress(press, pins=pins, mode=mode)

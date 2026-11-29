@@ -20,8 +20,9 @@ Three stages, as the proposal states them:
    this stage runs whatever the gate did and its rows are labelled exploratory.
 
 A cell with no p-value is untested: the model could not estimate its contrast, or the grid holds
-no runs for it. It is reported with the reason and left out of the stage's count, so a cell the
-data cannot speak for neither claims a finding nor makes its neighbours' thresholds stricter.
+no runs for it. It is reported with the reason and never claims a finding. Under Holm it still
+counts, entering as p = 1, so the confirmatory family's size is fixed by the plan, not by the data
+(Aneesh, 2026-11-29, #34). The gate and Benjamini-Hochberg leave it out of their counts.
 """
 
 from collections.abc import Mapping, Sequence
@@ -136,7 +137,7 @@ def benjamini_hochberg(
 def _split(
     cells: Sequence[CellKey], p_values: Mapping[CellKey, float | None]
 ) -> tuple[dict[CellKey, float], list[CellKey]]:
-    """The cells with a p-value, and the cells without one, which no stage counts."""
+    """The cells with a p-value, and the cells without one, which only Holm counts (as p = 1)."""
     found = {cell: p_values.get(cell) for cell in cells}
     return (
         {cell: value for cell, value in found.items() if value is not None},
@@ -180,7 +181,7 @@ def decide(
     gatekeeping = set(primary)
     rest = [cell for cell in confirmatory if cell not in gatekeeping]
     tested, missing = _split(rest, p_values)
-    adjusted = holm(tested, alpha) if gate_open else {}
+    adjusted = holm({**tested, **dict.fromkeys(missing, 1.0)}, alpha) if gate_open else {}
     for cell in rest:
         value = tested.get(cell)
         if cell in missing:

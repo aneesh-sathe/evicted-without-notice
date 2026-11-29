@@ -68,13 +68,17 @@ class KeptIndexLog:
     context_tokens: int | None = None
     layers: dict[int, torch.Tensor] = field(default_factory=dict)
     """Layer index to a (kv_heads, kept) int64 tensor on the CPU."""
+    slots: dict[int, torch.Tensor] = field(default_factory=dict)
+    """The same positions in cache order, which is the press's order, highest score first.
+    Restoration (`evn.harness.restore`) reads it; it is not saved."""
     pins: tuple[int, ...] = ()
     forced: tuple[int, ...] = ()
     """The positions the compressor itself forces (see `forced_positions`)."""
     window: tuple[int, ...] = ()
     """Trusted-window SnapKV's observation window, the queries that scored the cache."""
 
-    def record(self, layer: int, context_tokens: int, kept: torch.Tensor) -> None:
+    def record(self, layer: int, context_tokens: int, slots: torch.Tensor) -> None:
+        """Log one layer's kept positions, given in cache order as (kv_heads, kept)."""
         if self.context_tokens is None:
             self.context_tokens = context_tokens
         if context_tokens != self.context_tokens:
@@ -84,7 +88,8 @@ class KeptIndexLog:
             )
         if layer in self.layers:
             raise ValueError(f"layer {layer} was compressed twice; use a fresh press per run")
-        self.layers[layer] = kept.to(device="cpu", dtype=torch.int64)
+        self.slots[layer] = slots.to(device="cpu", dtype=torch.int64)
+        self.layers[layer] = self.slots[layer].sort(dim=-1).values
 
     def stacked(self) -> torch.Tensor:
         """A (layers, kv_heads, kept) tensor, in layer order."""
@@ -187,6 +192,21 @@ class KeptIndexPress(BasePress):  # type: ignore[misc]  # kvpress is untyped
         attentions: torch.Tensor,
         kwargs: dict[str, Any],
     ) -> tuple[torch.Tensor, torch.Tensor]:
+        indices = self.select(module, hidden_states, keys, values, attentions, kwargs)
+        if self.press.compression_ratio == 0:
+            return keys, values
+        return gather(keys, values, indices)
+
+    def select(
+        self,
+        module: Any,
+        hidden_states: torch.Tensor,
+        keys: torch.Tensor,
+        values: torch.Tensor,
+        attentions: torch.Tensor,
+        kwargs: dict[str, Any],
+    ) -> torch.Tensor:
+        """The (1, kv_heads, kept) positions this layer keeps, in kvpress's score order, logged."""
         batch, heads, k_len, _ = keys.shape
         if batch != 1:
             raise ValueError(f"the kept-index log handles one sequence at a time, not {batch}")
@@ -196,9 +216,9 @@ class KeptIndexPress(BasePress):  # type: ignore[misc]  # kvpress is untyped
         self.log.forced = forced_positions(self.press, k_len)
         ratio = self.press.compression_ratio
         if ratio == 0:
-            every = torch.arange(k_len).expand(heads, k_len)
-            self.log.record(layer, k_len, every)
-            return keys, values
+            every = torch.arange(k_len, device=keys.device).expand(batch, heads, k_len)
+            self.log.record(layer, k_len, every[0])
+            return every
 
         if self.pins and isinstance(self.press, StreamingLLMPress):
             scores = _recency_scores(keys, self.press.n_sink)
@@ -220,9 +240,82 @@ class KeptIndexPress(BasePress):  # type: ignore[misc]  # kvpress is untyped
             indices = self.press.select(scores, n_kept, len(self.pins))
         else:
             indices = scores.topk(n_kept, dim=-1).indices
-        self.log.record(layer, k_len, indices[0].sort(dim=-1).values)
-        gather = indices.unsqueeze(-1).expand(-1, -1, -1, module.head_dim)
-        return keys.gather(2, gather).contiguous(), values.gather(2, gather).contiguous()
+        self.log.record(layer, k_len, indices[0])
+        return indices
+
+
+def gather(
+    keys: torch.Tensor, values: torch.Tensor, indices: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """The entries at `indices` (batch, kv_heads, kept), in that order, as kvpress gathers them."""
+    where = indices.unsqueeze(-1).expand(-1, -1, -1, keys.shape[-1])
+    return keys.gather(2, where).contiguous(), values.gather(2, where).contiguous()
+
+
+def shares_prefill(press: Any) -> bool:
+    """Whether a run's compressed cache is the uncompressed prefill's cache at the kept positions.
+
+    kvpress compresses each layer after its attention has run over the whole context, and no later
+    layer reads an earlier layer's cache during prefill, so every layer sees the same inputs with
+    or without compression. A press that only selects entries from them, as `KeptIndexPress` does,
+    keeps exactly the uncompressed entries at its positions, and one prefill can give every such
+    cell its positions (`SharedMaskPress`). A press that rewrites the entries it keeps does not:
+    `KeyRerotationPress` re-rotates kept keys to their new positions. Neither does random eviction
+    without a seed, which draws from the global generator in whatever order presses run. Those
+    run their own prefill. Full KV (None) is the uncompressed prefill itself.
+    """
+    if press is None:
+        return True
+    if type(press) is not KeptIndexPress:
+        return False
+    return not (isinstance(press.press, RandomPress) and press.press.seed is None)
+
+
+@dataclass
+class SharedMaskPress(BasePress):  # type: ignore[misc]  # kvpress is untyped
+    """Runs every member's selection on the uncompressed prefill and leaves the cache whole.
+
+    `indices[i]` maps a layer to member i's positions in score order, on the cache's device, for
+    `gather`. Each member logs its choice in its own `log`, as it would compressing alone. A member
+    whose selection raises (a `PinBudgetError`, say) stops there, and `errors[i]` keeps what it
+    raised, so the other members still get their positions.
+    """
+
+    members: list[KeptIndexPress]
+    indices: list[dict[int, torch.Tensor]] = field(default_factory=list)
+    errors: list[ValueError | None] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        refused = [type(member).__name__ for member in self.members if not shares_prefill(member)]
+        if refused:
+            raise ValueError(f"{refused[0]} needs its own prefill (see shares_prefill)")
+        self.indices = [{} for _ in self.members]
+        self.errors = [None for _ in self.members]
+
+    def post_init_from_model(self, model: Any) -> None:
+        for member in self.members:
+            member.post_init_from_model(model)
+
+    def compress(
+        self,
+        module: Any,
+        hidden_states: torch.Tensor,
+        keys: torch.Tensor,
+        values: torch.Tensor,
+        attentions: torch.Tensor,
+        kwargs: dict[str, Any],
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        layer = int(module.layer_idx)
+        for i, member in enumerate(self.members):
+            if self.errors[i] is not None:
+                continue
+            try:
+                chosen = member.select(module, hidden_states, keys, values, attentions, kwargs)
+            except ValueError as refused:
+                self.errors[i] = refused
+                continue
+            self.indices[i][layer] = chosen
+        return keys, values
 
 
 def _recency_scores(keys: torch.Tensor, sinks: int) -> torch.Tensor:
