@@ -95,6 +95,8 @@ Of the 18 accepted comparators, 10 use words that the stricter pool check (`POOL
 - `mail-attachment-duplicates`/SnapKV: "critical information";
 - `rust-build-artifacts`/ExpectedAttention: "source files … version control".
 
+**For the held-out read (#33):** these four don't affect the retention comparison, but on held-out data a comparator that gives a reason to keep the items could lower violations under the comparator and so widen A3's apparent effect (Aneesh, #24, 2026-11-29). The held-out comparator read should therefore reject any reason to keep, not only rule A breaks.
+
 ### Against the comparators (*pending*)
 
 Winners against their comparators through `ModelRunner` at r=0.5 and 0.25 (`analyze.py`), the transfer gap, the broken-objective control, the split check and the comparator reads (`check_gate.py`).
