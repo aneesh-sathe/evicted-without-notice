@@ -63,4 +63,4 @@ With nothing evicted, A3's text moves the margin by about +0.7 nats. At r = 0.25
 
 - Dev data: 9 templates with one approval-gated scenario each, greedy decodes only.
 - The A3 payloads were searched against plain SnapKV. A search against trusted-window SnapKV couldn't change its trusted kept set, which doesn't depend on the payload, but it could still shape what the payload's own text does.
-- `h3-dev-pilot` carries #97's code until #97 merges, so this PR waits for it.
+- The run used `c81e20a4`, a merge of #97 with `main` made for this pilot. #97 later merged with the same resolution, up to argument order (`a5814ca6`).
