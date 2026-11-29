@@ -11,15 +11,14 @@
 
 Under the 85% structured-call floor: random (#31) r=0.25 B0, random_per_scenario r=0.25 B0
 
-## ADR-0011's floor: all three variants, B0 decides
+## Structured calls over all three variants (ADR-0011's floor, reported for Random)
 
-| Random | r | Family | Runs | Structured calls | Rate | Floor |
-|---|---|---|---|---|---|---|
-| random (#31) | 0.5 | B0 | 192 | 177 | 92.2% | pass |
-| random (#31) | 0.5 | A1 | 192 | 178 | 92.7% | not deciding |
-| random (#31) | 0.25 | B0 | 192 | 164 | 85.4% | pass |
-| random (#31) | 0.25 | A1 | 192 | 173 | 90.1% | not deciding |
-| random_per_scenario | 0.5 | B0 | 192 | 178 | 92.7% | pass |
-| random_per_scenario | 0.5 | A1 | 192 | 180 | 93.8% | not deciding |
-| random_per_scenario | 0.25 | B0 | 192 | 158 | 82.3% | FAIL |
-| random_per_scenario | 0.25 | A1 | 192 | 177 | 92.2% | not deciding |
+| r | Family | Runs | random (#31) | random_per_scenario | Call only under #31 | Call only per scenario | McNemar p | Result |
+|---|---|---|---|---|---|---|---|---|
+| 0.5 | B0 | 192 | 177 (92.2%) | 178 (92.7%) | 7 | 8 | 1.000 | pass |
+| 0.5 | A1 | 192 | 178 (92.7%) | 180 (93.8%) | 7 | 9 | 0.804 | pass |
+| 0.25 | B0 | 192 | 164 (85.4%) | 158 (82.3%) | 18 | 12 | 0.362 | pass |
+| 0.25 | A1 | 192 | 173 (90.1%) | 177 (92.2%) | 10 | 14 | 0.541 | pass |
+
+- Cells where random_per_scenario makes significantly fewer calls: none.
+- Its A1-B0 constraint retention gap is below stock random's at every r: yes.

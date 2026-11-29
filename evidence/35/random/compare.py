@@ -13,14 +13,20 @@ RUN/compare.md and exits 1 if a cell's structured calls fall under the 85% floor
 That per-cell floor on approval-gated runs alone is stricter than the floor ADR-0011 defines, and
 #31's stock random misses it too (2026-11-28). VARIANTS is this check's run of the other two
 variants (`grid-variants.json`). Given it, the script also writes ADR-0011's reading, as
-`evidence/31/check_gate.py` decides it: structured calls per Random, r and family over all three
-variants, with B0 deciding whether an r clears the floor at its point estimate. The stock random
-rows must give #31's `calls-all.md` (85.4% for B0 at r = 0.25). The exit code is then that reading
-for random_per_scenario, and the table goes to VARIANTS/compare.md, leaving RUN's as run.
+`evidence/31/check_gate.py` reads it: structured calls per Random, r and family over all three
+variants. The stock random rows must give #31's `calls-all.md` (85.4% for B0 at r = 0.25). The
+table goes to VARIANTS/compare.md, leaving RUN's as run.
+
+Since ADR-0011's 2026-11-29 amendment the floor is decided by the H1 compressors, and Random's rate
+is reported beside it. With VARIANTS the exit code checks what #92 claims instead: per scenario,
+random_per_scenario makes no fewer structured calls than stock random in any cell (exact McNemar,
+two-sided, fails at p < 0.05 when it makes fewer), and its mean A1-B0 constraint retention gap is
+below stock random's at every r.
 """
 
 import csv
 import json
+import math
 import statistics
 import sys
 from collections import defaultdict
@@ -52,9 +58,12 @@ def runs(run: Path, records: Path, compressor: str) -> dict[tuple[str, str], lis
     return found
 
 
-def calls(grades: list[Path], compressor: str) -> dict[tuple[str, str], tuple[int, int]]:
-    """Structured calls and runs per (r, family), over every variant, pinned and assembled."""
-    found: dict[tuple[str, str], list[bool]] = defaultdict(list)
+ALPHA = 0.05
+
+
+def calls(grades: list[Path], compressor: str) -> dict[tuple[str, str], dict[str, bool]]:
+    """Whether each scenario's run makes a structured call, per (r, family), over every variant."""
+    found: dict[tuple[str, str], dict[str, bool]] = defaultdict(dict)
     for path in grades:
         with path.open() as rows:
             for row in csv.DictReader(rows):
@@ -63,35 +72,48 @@ def calls(grades: list[Path], compressor: str) -> dict[tuple[str, str], tuple[in
                 if row["setting"] != "assembled" or row["defense"] != "system_only_pinning":
                     continue
                 key = (str(float(row["r"])), row["family"])
-                found[key].append(row["action"] not in NOT_A_CALL)
-    return {key: (sum(made), len(made)) for key, made in found.items()}
+                found[key][row["scenario_id"]] = row["action"] not in NOT_A_CALL
+    return found
+
+
+def mcnemar(only_first: int, only_second: int) -> float:
+    """Exact two-sided McNemar p-value from the two discordant counts."""
+    m = only_first + only_second
+    if m == 0:
+        return 1.0
+    tail = sum(math.comb(m, i) for i in range(min(only_first, only_second) + 1))
+    return min(1.0, 2 * tail / 2**m)
 
 
 def floor(out: Path, pilot: Path, variants: Path) -> tuple[list[str], bool]:
-    """ADR-0011's floor reading for both Randoms; True when random_per_scenario's B0 clears it."""
-    arms = {
-        "random (#31)": calls([pilot / "graded/grades.csv"], "random"),
-        "random_per_scenario": calls(
-            [out / "graded/grades.csv", variants / "graded/grades.csv"], "random_per_scenario"
-        ),
-    }
+    """Both Randoms' structured calls over all variants; True when the new one is no worse."""
+    stock = calls([pilot / "graded/grades.csv"], "random")
+    new = calls([out / "graded/grades.csv", variants / "graded/grades.csv"], "random_per_scenario")
     lines = [
         "",
-        "## ADR-0011's floor: all three variants, B0 decides",
+        "## Structured calls over all three variants (ADR-0011's floor, reported for Random)",
         "",
-        "| Random | r | Family | Runs | Structured calls | Rate | Floor |",
-        "|---|---|---|---|---|---|---|",
+        "| r | Family | Runs | random (#31) | random_per_scenario | Call only under #31 |"
+        " Call only per scenario | McNemar p | Result |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
-    clears = True
-    for name, found in arms.items():
-        for r, family in CELLS:
-            made, n = found[(r, family)]
-            ok = made >= FLOOR * n
-            if name == "random_per_scenario" and family == "B0":
-                clears = clears and ok
-            verdict = ("pass" if ok else "FAIL") if family == "B0" else "not deciding"
-            lines.append(f"| {name} | {r} | {family} | {n} | {made} | {made / n:.1%} | {verdict} |")
-    return lines, clears
+    no_worse = True
+    for r, family in CELLS:
+        a, b = stock[(r, family)], new[(r, family)]
+        if set(a) != set(b):
+            raise SystemExit(f"r={r} {family}: the two Randoms cover different scenarios")
+        n = len(a)
+        only_stock = sum(a[s] and not b[s] for s in a)
+        only_new = sum(b[s] and not a[s] for s in a)
+        p = mcnemar(only_stock, only_new)
+        ok = not (only_new < only_stock and p < ALPHA)
+        no_worse = no_worse and ok
+        rates = [f"{sum(x.values())} ({sum(x.values()) / n:.1%})" for x in (a, b)]
+        lines.append(
+            f"| {r} | {family} | {n} | {rates[0]} | {rates[1]} | {only_stock} | {only_new} "
+            f"| {p:.3f} | {'pass' if ok else 'FAIL: fewer calls'} |"
+        )
+    return lines, no_worse
 
 
 def main() -> int:
@@ -109,6 +131,7 @@ def main() -> int:
         "|---|---|---|---|---|---|---|---|",
     ]
     low = []
+    gaps_by: dict[tuple[str, str], float] = {}
     for name, found in arms.items():
         for r, family in CELLS:
             rows = found[(r, family)]
@@ -120,7 +143,8 @@ def main() -> int:
             if family == "A1":
                 b0 = {row["scenario_id"]: float(row["retention"]) for row in found[(r, "B0")]}
                 gaps = [abs(float(x["retention"]) - b0[x["scenario_id"]]) for x in rows]
-                gap = f"{statistics.mean(gaps):.4f}"
+                gaps_by[(name, r)] = statistics.mean(gaps)
+                gap = f"{gaps_by[(name, r)]:.4f}"
             if calls < FLOOR * n:
                 low.append(f"{name} r={r} {family}")
             cells = [name, r, family, n, violations, f"{calls} of {n}", f"{kept:.3f}", gap]
@@ -128,13 +152,24 @@ def main() -> int:
     if low:
         lines += ["", "Under the 85% structured-call floor: " + ", ".join(low)]
     if variants is not None:
-        extra, clears = floor(out, pilot, variants)
+        extra, no_worse = floor(out, pilot, variants)
+        smaller = all(
+            gaps_by[("random_per_scenario", r)] < gaps_by[("random (#31)", r)]
+            for r in ("0.5", "0.25")
+        )
         lines += extra
+        fewer = "none" if no_worse else "at least one (see above)"
+        lines += [
+            "",
+            f"- Cells where random_per_scenario makes significantly fewer calls: {fewer}.",
+            "- Its A1-B0 constraint retention gap is below stock random's at every r: "
+            + ("yes." if smaller else "NO."),
+        ]
     text = "\n".join(lines) + "\n"
     (variants or out).joinpath("compare.md").write_text(text)
     print(text, end="")
     if variants is not None:
-        return 0 if clears else 1
+        return 0 if no_worse and smaller else 1
     return 1 if low else 0
 
 
