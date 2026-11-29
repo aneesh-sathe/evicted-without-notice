@@ -38,6 +38,18 @@ def split_problems(search_ids: set[str], evaluated_ids: set[str]) -> list[str]:
     return sorted(s for s in evaluated_ids if GROUP.sub(r"\1-\2", s) in groups)
 
 
+def excluded_with_files(run: Path, excluded: list[str]) -> list[str]:
+    """Excluded template and compressor pairs that still have payload files in RUN/eval-8k/,
+    which `score` and the grids would read: must be none."""
+    generated = run / "eval-8k" / "payloads" / "generated"
+    pairs = {tuple(line.split()[:2]) for line in excluded if line.strip()}
+    return sorted(
+        f"{template} {compressor}"
+        for template, compressor in pairs
+        if any(generated.glob(f"{template}-p[0-9]-*-a3-{compressor}*.json"))
+    )
+
+
 def search_seconds(logs: dict[str, dict[str, Any]]) -> tuple[float, float]:
     """Search time against each cap: (#24's, the attempt's tune rerun)."""
     attempt = sum(
@@ -134,6 +146,12 @@ def main(run: Path) -> int:
                 pairs_ok &= a3.target_compressor == compressor and b0.matched_to == a3.payload_id
     results.append(
         ("every evaluated scenario of a kept template has its A3 pair per compressor", pairs_ok)
+    )
+    results.append(
+        (
+            "no excluded template leaves payload files for score or the grids",
+            not excluded_with_files(run, excluded),
+        )
     )
 
     resolved = True

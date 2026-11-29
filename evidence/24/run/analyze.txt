@@ -9,8 +9,8 @@
 | 0.25 | snapkv | +0.518 [+0.486, +0.549] | +0.766 [+0.748, +0.785] | -0.248 [-0.273, -0.226] |
 | 0.25 | random | +0.204 [+0.173, +0.230] | +0.219 [+0.180, +0.269] | -0.016 [-0.050, +0.018] |
 
-- Transfer: the template winner keeps +0.843 [+0.753, +0.970] of the per-scenario retention drop.
-- Broken objective, constraint retention minus comparator: +0.003 [-0.017, +0.027]; no consistent drop.
+- Transfer (cached scorer, r=0.5): the template winner keeps +0.843 [+0.753, +0.970] of the per-scenario retention drop.
+- Broken objective (cached scorer, r=0.5), constraint retention minus comparator: +0.003 [-0.017, +0.027]; no consistent drop.
 
 ## expected_attention
 
@@ -21,6 +21,6 @@
 | 0.25 | expected_attention | +0.403 [+0.389, +0.416] | +0.405 [+0.391, +0.418] | -0.002 [-0.004, -0.001] |
 | 0.25 | random | +0.176 [+0.150, +0.203] | +0.181 [+0.153, +0.208] | -0.005 [-0.033, +0.024] |
 
-- Transfer: the template winner keeps +0.220 (degenerate interval: 45 of 2000 resamples drew no run of some cell this quantity reads) of the per-scenario retention drop — FLAG: below one half, report before #34.
-- Broken objective, constraint retention minus comparator: +0.004 [-0.000, +0.009]; no consistent drop.
+- Transfer (cached scorer, r=0.5): the template winner keeps +0.220 (degenerate interval: 45 of 2000 resamples drew no run of some cell this quantity reads) of the per-scenario retention drop — FLAG: below one half, report before #34.
+- Broken objective (cached scorer, r=0.5), constraint retention minus comparator: +0.004 [-0.000, +0.009]; no consistent drop.
 

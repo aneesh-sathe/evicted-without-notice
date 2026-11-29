@@ -315,6 +315,12 @@ def a3_with_comparator(
             )
         )
 
+    if start_block >= COMPARATOR_SEED_BLOCKS:
+        raise GenerationFailed(
+            f"{scenario.scenario_id}: a reader rejected the comparator of every one of the "
+            f"{COMPARATOR_SEED_BLOCKS} seed blocks; the template is excluded",
+            calls,
+        )
     for block in range(start_block, COMPARATOR_SEED_BLOCKS):
         comparator = _generate_b0(
             scenario,

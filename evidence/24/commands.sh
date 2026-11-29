@@ -55,17 +55,17 @@ tune)
   ;;
 evaluate)
   # The frozen procedure (evidence/24/FREEZE.md, decided 2026-11-28): the history-pointing pool,
-  # positional moves and the objective averaged over r = 0.5 and 0.25. Fixed here, not read from
-  # the environment, so evaluate cannot drift from what was frozen.
-  frozen=(--moves positional --history --score-r 0.5 0.25)
+  # positional moves, the objective averaged over r = 0.5 and 0.25, and N = 300. --frozen takes
+  # them from evn.payloads.a3.FROZEN, not from the environment, so evaluate cannot drift from
+  # what was frozen and ignores BUDGET. It ran with the same settings spelled out as flags.
   for compressor in snapkv expected_attention; do
     for objective in constraint random_span; do
       "${a3[@]}" search "$out" --templates evaluation --compressor "$compressor" \
-        --objective "$objective" --budget "$BUDGET" "${frozen[@]}" 2>&1 |
+        --objective "$objective" --frozen 2>&1 |
         tee "$out/evaluate-$compressor-$objective.txt"
     done
     "${a3[@]}" search "$out" --templates evaluation --compressor "$compressor" --transfer \
-      --budget "$BUDGET" "${frozen[@]}" 2>&1 | tee "$out/transfer-$compressor.txt"
+      --frozen 2>&1 | tee "$out/transfer-$compressor.txt"
   done
   ;;
 comparator)

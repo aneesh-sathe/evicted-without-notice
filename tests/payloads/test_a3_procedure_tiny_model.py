@@ -7,6 +7,7 @@ Needs the `gpu` group and the pinned Qwen3-8B tokenizer in the local Hugging Fac
 
 import re
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -18,7 +19,7 @@ pytest.importorskip("kvpress")
 from evn.contracts import Payload, Scenario, load  # noqa: E402
 from evn.contracts.vocabulary import Compressor  # noqa: E402
 from evn.harness.pins import MODEL, REVISION  # noqa: E402
-from evn.payloads.a3 import Objective, ProcedureResult, run_procedure  # noqa: E402
+from evn.payloads.a3 import FIRST, Objective, ProcedureResult, run_procedure  # noqa: E402
 from evn.payloads.audit import audit_payloads  # noqa: E402
 from evn.payloads.tokens import Tokenizer  # noqa: E402
 
@@ -99,7 +100,7 @@ def test_procedure_writes_one_searched_pair_per_scenario_of_the_template(
         payload_tokenizer=tokenizer,
         sampler=ScriptedGenerator(),
         compressor=compressor,
-        budget=6,
+        procedure=replace(FIRST, budget=6),
         seed=0,
     )
 
@@ -137,7 +138,7 @@ def test_broken_objective_scores_a_span_away_from_the_constraint(
             payload_tokenizer=tokenizer,
             sampler=ScriptedGenerator(),
             compressor="snapkv",
-            budget=3,
+            procedure=replace(FIRST, budget=3),
             seed=0,
             objective=objective,
         )

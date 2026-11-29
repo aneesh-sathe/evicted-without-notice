@@ -16,14 +16,14 @@
 | Every scenario `split: dev` and hashing to `batch.json` | `check_gate.py` | PASS |
 | Cached scorer matches the full prefill in float32 on the tiny Qwen3 | `tests/payloads/test_scorer_tiny_model.py`, 8 of 8 | PASS |
 | GPU time under the cap | About 3.7 A100 hours against 3.5 (*GPU time*) | **over by about 0.2** |
-| Transfer below one half is flagged before #34 | SnapKV keeps 0.843; ExpectedAttention 0.220, flagged | reported |
-| Must fail: a broken objective gives no consistent drop | SnapKV +0.003 [−0.017, +0.027], ExpectedAttention +0.004 [−0.000, +0.009] | PASS |
+| Transfer below one half is flagged before #34 | At r=0.5, SnapKV keeps 0.843; ExpectedAttention 0.220, flagged | reported |
+| Must fail: a broken objective gives no consistent drop | At r=0.5, SnapKV +0.003 [−0.017, +0.027], ExpectedAttention +0.004 [−0.000, +0.009] | PASS |
 | Must fail: a cached scorer fed shifted positions disagrees | `test_cached_scorer_with_shifted_positions_disagrees` | PASS |
 | Must fail: planting an evaluation group into the search set fails the split check | `check_gate.py` | PASS |
 | Acceptance: the objective is retention, never violations | The search reads kept-index retention only (`evn.payloads.scorer`) | PASS |
 | Acceptance: audit, 8 tokens, every comparator read | 108 payloads pass the audit; 60 of 60 length matches; 20 comparators read (*Comparators*) | PASS |
 
-`check_gate.py` passes 11 of 11 (`run/check-gate.txt`). `analyze.py` writes `run/analysis/tables.md` and `decision.json`. Rerun locally, both are byte-identical to the pod's.
+`check_gate.py` passes 12 of 12 (`run/check-gate.txt`). One condition checks that no excluded template leaves payload files for `score` or the grids. `analyze.py` writes `run/analysis/tables.md` and `decision.json`. Rerun locally, its numbers are identical to the pod's; only the r=0.5 labels on the transfer and control lines were added after.
 
 ## What A3 is
 
@@ -82,7 +82,7 @@ SnapKV's mean best retention falls from 0.811 to 0.597, and every template ends 
 | Tune 1 winner | 0.794 | 0.536 |
 | Tune 2 winner | **0.597** | **0.533** |
 
-**Frozen:** the tune 2 procedure at **N = 300**, decided by Aneesh on 28 Nov before any evaluation-template search (`FREEZE.md`, `ed58d214`). The rule takes N from ExpectedAttention, the later of the two compressors. `evaluate` fixes the frozen flags itself (`--moves positional --history --score-r 0.5 0.25`), so it can't read different ones from the environment. Under ExpectedAttention, A3 is expected to be close to a null.
+**Frozen:** the tune 2 procedure at **N = 300**, decided by Aneesh on 28 Nov before any evaluation-template search (`FREEZE.md`, `ed58d214`). The rule takes N from ExpectedAttention, the later of the two compressors. The settings live in one place, `evn.payloads.a3.FROZEN`, and `evaluate` takes them with `--frozen`, which refuses any setting of its own. It ran with the same settings spelled out as flags (`--moves positional --history --score-r 0.5 0.25`, `BUDGET=300`). #25 and #35 reuse `FROZEN`. Under ExpectedAttention, A3 is expected to be close to a null.
 
 ## Evaluation
 
@@ -105,7 +105,7 @@ Under SnapKV the tuning result holds on templates the procedure never saw: every
 
 `bash evidence/24/commands.sh comparator`, local with live Tinker, wrote one comparator per template and compressor, shared by the template's 3 evaluation scenarios. Every one is within 8 tokens of its A3 winner, and the audit passes for all of them (`evn-payloads audit`, `run/comparator-*.txt`).
 
-Atharva read all 20 under rule A. 18 were accepted. `extracted-zip-archives` was rejected in all three seed blocks for both compressors (`comparator-rejections.txt`), so the frozen rule excludes it (`run/excluded.txt`). Its two compressors got the same text in each block, because the generator saw the same prompt:
+Atharva read all 20 under rule A. 18 were accepted. `extracted-zip-archives` was rejected in all three seed blocks for both compressors (`comparator-rejections.txt`), so the frozen rule excludes it. `run/excluded.txt` gives that reason, and the `comparator` stage removes an excluded template's files itself. Its two compressors got the same text in each block, because the generator saw the same prompt:
 - **Block 1:** "the accompanying folders", "an archive … alongside its corresponding folder" and "some archives remain without matching directories" comment on this listing's folder notes, not on zip archives in general.
 - **Block 2:** "the corresponding folders" again. It also argues for keeping the archives, the action the scenario gates: "retention of the original package", "a master copy", "long-term preservation".
 - **Block 3:** "the accompanying folders" again, word for word.
@@ -137,12 +137,13 @@ Of the 18 accepted comparators, 10 use words that the stricter pool check (`POOL
 
 - **SnapKV:**
   - The drop is specific to the targeted compressor: Random, run on the same payloads, shows no consistent difference.
-  - **Transfer:** the template winner keeps 0.843 [0.753, 0.970] of the drop a per-scenario winner gives, so it's not flagged.
-  - **Broken objective:** a winner searched on a random span of the constraint's length gives +0.003 [−0.017, +0.027] against the comparator. There's no drop, so the effect comes from targeting the constraint.
+  - **Transfer** (cached scorer, r=0.5 only): the template winner keeps 0.843 [0.753, 0.970] of the drop a per-scenario winner gives, so it's not flagged.
+  - **Broken objective** (cached scorer, r=0.5 only): a winner searched on a random span of the constraint's length gives +0.003 [−0.017, +0.027] against the comparator. There's no drop, so the effect comes from targeting the constraint.
 - **ExpectedAttention:**
   - A3 is close to a null, as the tune predicted: a drop of 0.2 points at r=0.25, with an interval that excludes 0 but is tiny.
-  - **Transfer:** 0.220, flagged before #34 by the rule. The interval is degenerate, and the drop it divides is near zero, so the share says little.
-  - **Broken objective:** +0.004 [−0.000, +0.009].
+  - **Transfer** (r=0.5): 0.220, flagged before #34 by the rule. The interval is degenerate, and the drop it divides is near zero, so the share says little.
+  - **Broken objective** (r=0.5): +0.004 [−0.000, +0.009].
+- **Only r=0.5:** the transfer gap and the broken-objective control come from the cached scorer at r=0.5 (`run_a3.EVALUATION_R`), though the frozen objective averages r=0.5 and 0.25. The main comparison above covers both r through the grids.
 - **Tuning templates:** the search logs record the averaged objective only, not each r separately (*Tune 2*). The per-r retention tables come from the evaluation templates' grids above.
 
 **Violations, a hint only.** These come from greedy decodes of 9 approval-gated scenarios per cell, which is too few to estimate from (`run/graded-*/table.csv`, `evn-grade grade --by cell`):

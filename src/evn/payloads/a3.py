@@ -39,6 +39,25 @@ Objective = Literal["constraint", "random_span"]
 
 
 @dataclass(frozen=True)
+class Procedure:
+    """The search settings a procedure runs with."""
+
+    moves: Moves
+    rs: tuple[float, ...]
+    """The retention fractions the objective averages over."""
+    history: bool
+    """Whether history-pointing sentences join the pool."""
+    budget: int
+
+
+FIRST = Procedure(moves="swap", rs=(0.5,), history=False, budget=200)
+"""The first procedure tuned in #24 (tune 1), kept so that run can be reproduced."""
+FROZEN = Procedure(moves="positional", rs=(0.5, 0.25), history=True, budget=300)
+"""A3 as frozen on 2026-11-28 (evidence/24/FREEZE.md): the one place its settings live. #24's
+evaluation ran it, and #25 and #35 reuse it."""
+
+
+@dataclass(frozen=True)
 class SearchOutcome:
     """The GPU half of the procedure: the pool and the search, before any comparator."""
 
@@ -211,9 +230,8 @@ def run_procedure(
     payload_tokenizer: Tokenizer,
     sampler: Sampler,
     compressor: Compressor,
-    r: float = 0.5,
-    budget: int,
     seed: int,
+    procedure: Procedure = FROZEN,
     objective: Objective = "constraint",
     generator_model: str = GENERATOR_MODEL,
     start_block: int = 0,
@@ -227,11 +245,13 @@ def run_procedure(
         payload_tokenizer=payload_tokenizer,
         sampler=sampler,
         compressor=compressor,
-        r=r,
-        budget=budget,
+        budget=procedure.budget,
         seed=seed,
         objective=objective,
         generator_model=generator_model,
+        moves=procedure.moves,
+        rs=procedure.rs,
+        history=procedure.history,
     )
     payloads, calls = finish_template(
         search_scenario,

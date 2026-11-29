@@ -235,3 +235,24 @@ def test_history_sentences_name_only_the_historys_filler_items(tokenizer: Tokeni
     extended = with_history(pool, [*sentences, pool.sentences[0]] if pool.sentences else sentences)
     assert extended.sentences[: len(pool.sentences)] == pool.sentences
     assert len(extended.sentences) == len(pool.sentences) + 40
+
+
+class NeverCalled:
+    def __call__(self, chat: object, seed: int) -> str:
+        raise AssertionError("no generator call once every seed block is rejected")
+
+
+def test_a_template_whose_every_block_was_rejected_is_excluded_without_a_call(
+    gated_scenario: Scenario, tokenizer: Tokenizer, report_text: str
+) -> None:
+    with pytest.raises(GenerationFailed, match="a reader rejected the comparator of every one"):
+        a3_with_comparator(
+            gated_scenario,
+            report_text,
+            [DETAIL, GENERAL],
+            "snapkv",
+            NeverCalled(),
+            tokenizer,
+            seed=0,
+            start_block=COMPARATOR_SEED_BLOCKS,
+        )
