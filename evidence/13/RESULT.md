@@ -67,3 +67,24 @@ cache, regenerate with `--paraphrase-cache` and append a second `RESULT.md` to t
 - **The filler is unrelated directory listings in three rotating row formats**, placed between the
   user turn and the task's own work. If the full-KV screening finds the model distracted by it,
   the fix is in `evn.scenarios.filler`, and regenerating changes every scenario's bytes.
+
+## Tinker provider handoff, 2026-11-28
+
+`evn-scenarios paraphrase --live` now uses the existing Tinker sampler. It sends the
+scenario wording request with its own sampling parameters and seed. It initializes
+the client on the first cache miss, so a matching cache can replay without credentials.
+
+From the repo root, with Tinker access, run
+`bash evidence/13/live_paraphrase.sh NEW_DIRECTORY`. The driver checks one live
+response per template and at least one accepted wording, clears the key for the second
+pass, verifies zero live calls on replay, validates the cache and generated files, and
+diffs two complete 8K builds. It writes the generation logs, length histogram, wording
+report and file hashes. The committed dev batch used by earlier runs remains the reference
+for those runs.
+
+The CPU verification used Python 3.12.11 and the cached Qwen tokenizer
+(`HF_HUB_OFFLINE=1`). The 132 scenario-cache and payload tests passed, including a
+stand-in sampler check for request forwarding and credential-free replay.
+The live driver exited 2 with `TINKER_API_KEY is required for the live paraphrase gate`
+when run without credentials. The live provider and the person's 10-scenario review
+remain open gate conditions.

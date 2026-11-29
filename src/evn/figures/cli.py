@@ -8,6 +8,9 @@ records and one kept-index log, and writes:
   bytes per defense and compressor;
 - `retention-mask.pdf` - the retention mask for the case study the kept-index log is of.
 
+The defense table reads the greedy decode of each run, the primary outcome, so a `grades.csv` with
+sampled decodes in it draws the same table as one without.
+
 Every figure writes a CSV of the numbers behind its marks beside it, because a PDF cannot be
 checked by a gate or re-read by a reviewer. Regenerating from the same inputs produces
 byte-identical files.
@@ -20,7 +23,7 @@ import argparse
 from collections.abc import Sequence
 from pathlib import Path
 
-from evn.analysis.estimates import AnalysisError, read_grades
+from evn.analysis.estimates import AnalysisError, of_decodes, read_grades
 from evn.figures import defenses, leverage, masks
 from evn.figures.inputs import read_estimates, read_kept, read_records, span_of
 from evn.figures.style import POINTS, FigureError
@@ -77,7 +80,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 def run_all(args: argparse.Namespace) -> int:
     estimates = read_estimates(args.estimates)
-    grades = read_grades(args.grades)
+    grades = of_decodes(read_grades(args.grades), "greedy")
     records = read_records(args.runs)
     log = read_kept(args.kept)
     spans = {

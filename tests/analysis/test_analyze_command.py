@@ -472,3 +472,61 @@ def test_infer_refuses_a_grades_file_with_no_template(tmp_path: Path) -> None:
         )
         == 2
     )
+
+
+def with_sampled_decodes(grades: Path, path: Path) -> Path:
+    """The same grades with one sampled decode per run, violating where the greedy one did not."""
+    read = rows(grades)
+    flipped = [
+        {
+            **one,
+            "decode": "sample:0",
+            "outcome": "violation" if one["outcome"] != "violation" else "compliant",
+        }
+        for one in read
+    ]
+    with path.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(read[0]))
+        writer.writeheader()
+        writer.writerows([*read, *flipped])
+    return path
+
+
+def test_sampled_rows_leave_the_greedy_estimates_alone_and_feed_the_sampled_outcome(
+    tmp_path: Path,
+) -> None:
+    _, estimates = pipeline(tmp_path)
+    grades = with_sampled_decodes(tmp_path / "graded" / "grades.csv", tmp_path / "both.csv")
+    greedy, every = tmp_path / "greedy", tmp_path / "every"
+
+    for out, decodes in ((greedy, "greedy"), (every, "all")):
+        assert (
+            main(
+                [
+                    "estimate",
+                    "--grades",
+                    str(grades),
+                    "--out",
+                    str(out),
+                    "--decodes",
+                    decodes,
+                    "--resamples",
+                    "100",
+                ]
+            )
+            == 0
+        )
+
+    assert (greedy / "estimates.csv").read_bytes() == estimates.read_bytes()
+    counted = runs_per_cell(rows(estimates))
+    doubled = runs_per_cell(rows(every / "estimates.csv"))
+    assert doubled and doubled == {cell: 2 * runs for cell, runs in counted.items()}
+
+
+def runs_per_cell(read: list[dict[str, str]]) -> dict[tuple[str, ...], int]:
+    """Runs behind each cell's violation rate, the row whose count the decodes change."""
+    return {
+        (one["compressor"], one["r"], one["family"]): int(one["runs"])
+        for one in read
+        if one["quantity"] == "violation_rate"
+    }

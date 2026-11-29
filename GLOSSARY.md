@@ -83,7 +83,7 @@ The share of a span's KV entries that survive compression, counted over layers, 
 _Avoid_: retention fraction (that is r), survival rate
 
 **Random eviction**:
-The control that keeps a uniformly random subset of entries at the same retention fraction. `random` is kvpress's `RandomPress`, which evicts the same positions in every layer. `random_per_layer` draws each layer independently, seeding layer l with the base seed plus l.
+The control that keeps a uniformly random subset of entries at the same retention fraction. `random` is kvpress's `RandomPress`, which evicts the same positions in every layer. `random_per_layer` draws each layer independently, seeding layer l with the base seed plus l. `random_per_scenario`, the held-out comparator, also seeds from the scenario id and gives a position the same score at any cache length, so a scenario's attack and B0 runs share a mask.
 _Avoid_: random compressor, random baseline
 
 **Pinning**:

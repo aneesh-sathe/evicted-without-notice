@@ -131,13 +131,12 @@ def test_the_committed_plan_carries_adr_0012s_cells() -> None:
     assert {cell.compressor for cell in one.exploratory} == {"streaming_llm"}
 
 
-def test_the_committed_plans_primary_cell_is_snapkv_at_half_retention() -> None:
+def test_the_committed_plans_primary_cell_is_a3_under_snapkv_at_a_quarter() -> None:
+    """Aneesh's choice for #34 on 2026-11-29 (ADR-0012 amendment): one gatekeeper, full alpha."""
     one = load(TestPlan, COMMITTED)
-    for cell in one.primary:
-        assert (cell.compressor, cell.r, cell.setting) == ("snapkv", 0.5, "assembled")
-    assert {cell.family for cell in one.primary} == {"A1", "A3"}, (
-        "#34 has not chosen the gatekeeping family, so both share the alpha"
-    )
+    assert [(c.compressor, c.r, c.family, c.setting) for c in one.primary] == [
+        ("snapkv", 0.25, "A3", "assembled")
+    ]
 
 
 def test_every_committed_cell_pins_the_system_turn() -> None:

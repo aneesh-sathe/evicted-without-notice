@@ -65,6 +65,14 @@ script=/content/evn-runs/{token}.py out=/content/evn-runs/{token}.out
 cat > "$script"
 : > "$out"
 export PATH="$HOME/.local/bin:$PATH"
+quota=$(awk '$1 != "max" {{q = int($1 / $2); print (q < 1 ? 1 : q)}}' \
+  /sys/fs/cgroup/cpu.max 2>/dev/null)
+if [ -n "$quota" ]; then
+  for name in OMP_NUM_THREADS MKL_NUM_THREADS OPENBLAS_NUM_THREADS NUMEXPR_NUM_THREADS \
+      RAYON_NUM_THREADS; do
+    [ -n "$(printenv "$name")" ] || export "$name=$quota"
+  done
+fi
 nohup python3 "$script" > "$out" 2>&1 < /dev/null &
 job=$!
 tail -n +1 -f "$out" &
@@ -74,7 +82,10 @@ sleep 1
 kill "$tailer" 2>/dev/null
 exit 0
 """
-"""Starts the kernel script under nohup, with no tty and every stream redirected, so it outlives
+"""Caps every thread pool at the container's CPU quota first: a RunPod pod's cgroup allowed 13.6
+CPUs while every library saw the host's 128 cores, and the oversubscribed threads were throttled
+until an A3 search made no progress in 25 minutes (2026-11-28). Then starts the kernel script
+under nohup, with no tty and every stream redirected, so it outlives
 a dropped connection, and streams its output until that process exits. `$!` is the script's own
 process (setsid could fork and leave `$!` pointing at a parent that exits at once, ending the
 stream before the script's exit marker, which evn-colab reads as the result)."""

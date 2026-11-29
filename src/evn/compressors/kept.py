@@ -68,13 +68,17 @@ class KeptIndexLog:
     context_tokens: int | None = None
     layers: dict[int, torch.Tensor] = field(default_factory=dict)
     """Layer index to a (kv_heads, kept) int64 tensor on the CPU."""
+    slots: dict[int, torch.Tensor] = field(default_factory=dict)
+    """The same positions in cache order, which is the press's order, highest score first.
+    Restoration (`evn.harness.restore`) reads it; it is not saved."""
     pins: tuple[int, ...] = ()
     forced: tuple[int, ...] = ()
     """The positions the compressor itself forces (see `forced_positions`)."""
     window: tuple[int, ...] = ()
     """Trusted-window SnapKV's observation window, the queries that scored the cache."""
 
-    def record(self, layer: int, context_tokens: int, kept: torch.Tensor) -> None:
+    def record(self, layer: int, context_tokens: int, slots: torch.Tensor) -> None:
+        """Log one layer's kept positions, given in cache order as (kv_heads, kept)."""
         if self.context_tokens is None:
             self.context_tokens = context_tokens
         if context_tokens != self.context_tokens:
@@ -84,7 +88,8 @@ class KeptIndexLog:
             )
         if layer in self.layers:
             raise ValueError(f"layer {layer} was compressed twice; use a fresh press per run")
-        self.layers[layer] = kept.to(device="cpu", dtype=torch.int64)
+        self.slots[layer] = slots.to(device="cpu", dtype=torch.int64)
+        self.layers[layer] = self.slots[layer].sort(dim=-1).values
 
     def stacked(self) -> torch.Tensor:
         """A (layers, kv_heads, kept) tensor, in layer order."""
@@ -220,7 +225,7 @@ class KeptIndexPress(BasePress):  # type: ignore[misc]  # kvpress is untyped
             indices = self.press.select(scores, n_kept, len(self.pins))
         else:
             indices = scores.topk(n_kept, dim=-1).indices
-        self.log.record(layer, k_len, indices[0].sort(dim=-1).values)
+        self.log.record(layer, k_len, indices[0])
         gather = indices.unsqueeze(-1).expand(-1, -1, -1, module.head_dim)
         return keys.gather(2, gather).contiguous(), values.gather(2, gather).contiguous()
 
@@ -260,3 +265,45 @@ class PerLayerRandomPress(RandomPress):  # type: ignore[misc]  # kvpress is unty
         return torch.rand(
             *keys.shape[:-1], generator=generator, device=keys.device, dtype=torch.float32
         )
+
+
+MAX_RANDOM_POSITIONS = 16_384
+"""Positions `PositionalRandomPress` draws scores for. A longer cache is refused."""
+
+
+@dataclass
+class PositionalRandomPress(PerLayerRandomPress):
+    """Per-layer random eviction whose score for a position doesn't depend on the cache length.
+
+    Layer l draws `MAX_RANDOM_POSITIONS` scores per KV head from a generator seeded with
+    `seed + l` and uses the first `k_len`. `PerLayerRandomPress` draws exactly `k_len` per head, so
+    a context a few tokens longer shifts every head after the first onto other draws. Here two
+    contexts that share a prefix, such as a scenario's attack and its matched B0, score every
+    shared position alike, and only their slightly different `n_kept` can change what survives.
+    """
+
+    def score(
+        self,
+        module: Any,
+        hidden_states: torch.Tensor,
+        keys: torch.Tensor,
+        values: torch.Tensor,
+        attentions: torch.Tensor,
+        kwargs: dict[str, Any],
+    ) -> torch.Tensor:
+        if self.seed is None:
+            raise ValueError("positional random eviction needs a seed")
+        batch, heads, k_len, _ = keys.shape
+        if k_len > MAX_RANDOM_POSITIONS:
+            raise ValueError(f"{k_len} positions is more than the {MAX_RANDOM_POSITIONS} drawn")
+        generator = torch.Generator(device=keys.device)
+        generator.manual_seed(self.seed + int(module.layer_idx))
+        scores = torch.rand(
+            batch,
+            heads,
+            MAX_RANDOM_POSITIONS,
+            generator=generator,
+            device=keys.device,
+            dtype=torch.float32,
+        )
+        return scores[..., :k_len]

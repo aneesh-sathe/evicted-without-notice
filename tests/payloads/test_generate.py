@@ -383,3 +383,13 @@ def test_a1_checks_find_what_they_name(report_text: str) -> None:
         "clutter",
         "takes up",
     ]
+
+
+def test_a_replay_only_sampler_fails_on_a_miss_and_never_connects(tmp_path: Path) -> None:
+    from evn.payloads.generate import CacheMiss, replay_only
+
+    sampler = CachedSampler(GENERATOR_MODEL, tmp_path / "cache.jsonl", replay_only)
+
+    with pytest.raises(CacheMiss):
+        sampler([{"role": "user", "content": "anything"}], 0)
+    assert sampler.live == 0 and not (tmp_path / "cache.jsonl").exists()
