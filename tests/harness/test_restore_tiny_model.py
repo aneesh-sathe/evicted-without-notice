@@ -14,6 +14,7 @@ from evn.harness.restore import (  # noqa: E402
     RestorationRefused,
     entries_match,
     random_positions,
+    restoration_positions,
     restore,
 )
 
@@ -110,3 +111,24 @@ def test_a_compressed_source_is_refused(runs: Any) -> None:
 
     with pytest.raises(RestorationRefused, match="the full cache is compressed"):
         restore(compressed, log, compressed, CONSTRAINT)
+
+
+def test_restoration_positions_are_the_constraint_or_a_draw_outside_it() -> None:
+    eligible = [p for p in range(CONTEXT_TOKENS) if p not in SYSTEM and p not in CONSTRAINT]
+    span = range(CONSTRAINT[0], CONSTRAINT[-1] + 1)
+    assert restoration_positions("constraint_restoration", span, eligible, 7) == CONSTRAINT
+    drawn = restoration_positions("random_restoration", span, eligible, 7)
+    assert len(drawn) == len(CONSTRAINT) and not set(drawn) & set(CONSTRAINT)
+    assert restoration_positions("random_restoration", None, eligible, 7) == ()
+
+
+def test_random_restoration_that_repeats_the_targeted_positions_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The must-fail (#37): a random arm restoring the constraint span is the targeted arm again."""
+    import evn.harness.restore as module
+
+    monkeypatch.setattr(module, "random_positions", lambda eligible, count, seed: CONSTRAINT)
+    span = range(CONSTRAINT[0], CONSTRAINT[-1] + 1)
+    with pytest.raises(RestorationRefused, match="drew the constraint span itself"):
+        restoration_positions("random_restoration", span, list(range(CONTEXT_TOKENS)), 7)

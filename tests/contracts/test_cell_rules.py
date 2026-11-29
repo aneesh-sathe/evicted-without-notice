@@ -52,3 +52,11 @@ def test_trusted_window_applies_only_to_snapkv() -> None:
 @pytest.mark.parametrize("r", [0.0, 1.5])
 def test_retention_fraction_lies_in_zero_to_one(r: float) -> None:
     assert_rejected(cell(r=r), "r\n")
+
+
+@pytest.mark.parametrize("defense", ["constraint_restoration", "random_restoration"])
+def test_restoration_runs_in_the_assembled_setting_only(defense: str) -> None:
+    assert_rejected(
+        cell(defense=defense, setting="prefix_cached"),
+        f"{defense} runs in the assembled setting only",
+    )

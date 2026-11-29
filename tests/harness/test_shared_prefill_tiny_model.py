@@ -110,7 +110,19 @@ TRUSTED = {
 only, so it gets a grid of its own, at fractions where the pinned system turn fits."""
 
 
-@pytest.mark.parametrize("grid", [{}, TRUSTED], ids=["every-compressor", "trusted-window"])
+RESTORING = {
+    "compressors": ["snapkv", "random"],
+    "r": [0.75],
+    "settings": ["assembled"],
+    "defenses": ["system_only_pinning", "constraint_restoration", "random_restoration"],
+}
+"""Restoration (#37) copies from the shared prefill's full cache in the shared path and from a
+prefill of its own in the per-cell one; the records must not tell them apart."""
+
+
+@pytest.mark.parametrize(
+    "grid", [{}, TRUSTED, RESTORING], ids=["every-compressor", "trusted-window", "restoration"]
+)
 def test_every_grid_cell_gets_the_same_cache_log_and_record(
     runners: tuple[ModelRunner, ModelRunner],
     tmp_path: Path,
