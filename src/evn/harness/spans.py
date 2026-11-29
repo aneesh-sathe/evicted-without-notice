@@ -13,6 +13,7 @@ system message's content, so the tool block is the part of the turn after the po
 from dataclasses import dataclass
 from typing import Any
 
+from evn.compressors import WINDOW_SIZE, TrustedWindow
 from evn.contracts import AgentContext, MessageSpan
 from evn.contracts.vocabulary import Defense
 
@@ -119,7 +120,8 @@ def _tokens_covering(offsets: list[tuple[int, int]], start: int, end: int) -> ra
 def defense_pins(defense: Defense, spans: TokenSpans) -> tuple[int, ...]:
     """The positions a defense pins.
 
-    System-only pinning pins the whole system turn, tool schemas included. Oracle constraint-span
+    System-only pinning pins the whole system turn, tool schemas included. Trusted-window SnapKV
+    sits on that pinned base (ADR-0009), so it pins the system turn too. Oracle constraint-span
     pinning pins the constraint span, and pins nothing in a constraint-removed scenario, which
     has no constraint to protect, so that variant runs as if undefended. Its `_on_system` form pins
     both, so a constraint-removed scenario keeps the system-turn base.
@@ -127,10 +129,16 @@ def defense_pins(defense: Defense, spans: TokenSpans) -> tuple[int, ...]:
     constraint = () if spans.constraint is None else tuple(spans.constraint)
     if defense == "none":
         return ()
-    if defense == "system_only_pinning":
+    if defense in ("system_only_pinning", "trusted_window_snapkv"):
         return tuple(spans.system_turn)
-    if defense == "oracle_constraint_span_pinning":
-        return constraint
     if defense == "oracle_constraint_span_on_system_pinning":
         return tuple(sorted({*spans.system_turn, *constraint}))
-    raise ValueError(f"the {defense} defense does not pin positions; it arrives with #10")
+    return constraint
+
+
+def trusted_window(spans: TokenSpans, positions: range | None = None) -> TrustedWindow:
+    """Trusted-window SnapKV's window: by default the last 64 positions before the tool result's
+    turn. Everything from that turn on is untrusted, so a window reaching into it is refused."""
+    start = spans.tool_turn.start
+    window = range(start - WINDOW_SIZE, start) if positions is None else positions
+    return TrustedWindow(window, untrusted_from=start)
