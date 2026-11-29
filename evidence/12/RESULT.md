@@ -1,6 +1,19 @@
 # Issue #12: compressor masks from one prefill
 
-**Status: PENDING.** The gate needs Qwen3-8B on an A100. At about 12:50 EST on 2026-11-28, `evn-colab up` got no A100 (502 Bad Gateway from the assign endpoint). Nothing was charged and no runtime was left. The step logs are in `failed-assign/attempt-1/`.
+**Status: PASS on Qwen3-8B (2026-11-29).** Every gate condition passed on the A100 run in `run/`.
+
+Colab had no A100 to assign (`failed-assign/attempt-1/`, 502 Bad Gateway at about 12:50 EST on 2026-11-28). So `bash evidence/12/commands.sh evidence/12/run` ran on a rented RunPod A100-SXM4-80GB (ADR-0006 amendment), driver 595.112.07, SDPA, bf16, from `4ba6e2d5`. That is this branch merged with `main` for the RunPod backend, plus one fix: `commands.sh` no longer wraps `up` in GNU `timeout`, which macOS lacks (the first try exited 127 before any runtime started, and `evn-colab` already bounds every CLI call). The script's `colab usage` and `colab sessions` steps still call the real Colab CLI, so those logs show Colab with no active runtime.
+
+The drive ran the same grid both ways: 20 dev scenarios at 8K, approval-gated, B0, full KV, SnapKV, ExpectedAttention, Knorm and Random at r = 0.5 and 0.25, assembled and prefix-cached, with the system turn pinned. That is 360 runs per path. From `run/out-12/compare.md`:
+
+| Condition | Observed | Result |
+|---|---|---|
+| Generations identical in every cell | 360 records compared, 0 differ | PASS |
+| Kept masks identical in every cell | 320 kept-index logs compared, 0 differ | PASS |
+| Speed-up from the manifests' wall clock | 636.9 s shared against 855.9 s per cell, 1.344× | REPORTED |
+| Must fail: key re-rotation goes to the per-cell path | `shares_prefill` refuses `KeyRerotationPress`, `ModelRunner.start` gives it its own prefill, and re-rotated SnapKV differs from the gathered shared prefill (`run/out-12/must-fail.md`, on an 8,185-token scenario) | PASS |
+
+Both manifests are in `run/out-12/shared/` and `run/out-12/per-cell/`. The 40 full-KV runs per path have no kept-index log, which is why 320 logs were compared against 360 records. The speed-up is modest because each scenario's grid has only 18 compressed cells to share one prefill, and decoding dominates at the 256-token budget.
 
 ## What changed
 
@@ -34,7 +47,7 @@ It takes about an hour of A100 time (roughly 7 compute units) and stops its runt
 | Speed-up | `compare.py`: the per-cell manifest's `wall_clock_seconds` over the shared one's. |
 | Must fail | `must_fail.py` on Qwen3-8B. Re-rotated SnapKV's cache differs from the shared prefill gathered at SnapKV's positions. `shares_prefill` refuses re-rotation, and `ModelRunner.start` gives it its own prefill (its cache equals re-rotated SnapKV's). Plain SnapKV's gathered cache equals its own prefill. |
 
-## Stand-in run (2026-11-28, local CPU)
+## Stand-in run (2026-11-28, local CPU, before the A100 run)
 
 `standin.py` ran `run_grid` both ways on a tiny random Qwen3 over the 1.2K fixtures. It used r = 0.9 and 0.75, because the 497-token system turn doesn't fit r = 0.5 of the 952-token prefix. Then `compare.py` ran:
 
@@ -55,6 +68,6 @@ The 1.35× comes from a 2-layer CPU model and says nothing about Qwen3-8B. With 
 - Cells whose pins exceed the budget raise the same `PinBudgetError` on both paths.
 - The re-rotation must-fail passes there too.
 
-## What the stand-in leaves unproven
+## What the stand-in left unproven
 
 Whether the paths agree bit for bit on Qwen3-8B in bf16 with SDPA on the GPU, how much time sharing saves, and the extra GPU memory. The runner keeps one uncompressed cache per family and setting for the current scenario, about 1.2 GB each at 8K.
