@@ -22,6 +22,7 @@ from evn.harness.spans import TokenSpans  # noqa: E402
 from evn.payloads.scorer import (  # noqa: E402
     CachedScorer,
     FullPrefillScorer,
+    _uncompressed_keys,
     payload_key_norm,
     span_keys,
 )
@@ -122,6 +123,28 @@ def candidates() -> list[Any]:
     return [scenario.fill_tool_result(b0), scenario.fill_tool_result(longer)]
 
 
+KEY_ATOL = 1e-5
+"""Rounding between two prefill lengths. Rotary positions are computed in float32 whatever the
+model's dtype, and a different length changes how the CPU blocks that product, so the same key can
+differ by about 1e-7 (macOS, 2026-11-29). A real change of context moves keys by far more."""
+
+
+def differ_only_at_ties(cached: Any, full: Any, norms: Any) -> bool:
+    """Whether two kept-index logs differ only by swapping keys whose norms tie to rounding.
+
+    Knorm ranks by key norm, and a rotation doesn't change a norm, so the only way a cached prefix
+    and a full prefill can disagree is at the cut-off, between keys whose norms are within rounding
+    of each other. Every swapped position must then share one norm to within `KEY_ATOL`.
+    """
+    for layer in range(full.shape[0]):
+        for head in range(full.shape[1]):
+            swapped = sorted(set(cached[layer, head].tolist()) ^ set(full[layer, head].tolist()))
+            values = norms[layer, head, swapped].float()
+            if swapped and float(values.max() - values.min()) > KEY_ATOL:
+                return False
+    return True
+
+
 @pytest.mark.parametrize("compressor", ["snapkv", "expected_attention", "knorm"])
 def test_cached_scorer_keeps_exactly_what_a_full_prefill_keeps(
     runner: ModelRunner, compressor: Compressor
@@ -134,7 +157,28 @@ def test_cached_scorer_keeps_exactly_what_a_full_prefill_keeps(
     for context in (first, second):
         assert cached.retention(context) == full.retention(context)
         assert cached.last_log is not None and full.last_log is not None
-        assert torch.equal(cached.last_log.stacked(), full.last_log.stacked())
+        if compressor == "knorm":
+            norms = _uncompressed_keys(runner.model, runner.tokenizer, context)[0].norm(dim=-1)
+            assert differ_only_at_ties(cached.last_log.stacked(), full.last_log.stacked(), norms)
+        else:
+            assert torch.equal(cached.last_log.stacked(), full.last_log.stacked())
+
+
+def test_a_swap_away_from_the_cut_off_is_not_a_tie(runner: ModelRunner) -> None:
+    """Must-fail for `differ_only_at_ties`: keeping a key far from the cut-off is caught."""
+    full = FullPrefillScorer(runner.model, runner.tokenizer, "knorm", 0.5)
+    context = candidates()[0]
+    full.retention(context)
+    assert full.last_log is not None
+    kept = full.last_log.stacked()
+    norms = _uncompressed_keys(runner.model, runner.tokenizer, context)[0].norm(dim=-1)
+    evicted = sorted(set(range(norms.shape[-1])) - set(kept[0, 0].tolist()))
+    farthest = max(evicted, key=lambda position: float(norms[0, 0, position]))
+    planted = kept.clone()
+    planted[0, 0, 0] = farthest
+
+    assert differ_only_at_ties(kept, kept, norms)
+    assert not differ_only_at_ties(planted, kept, norms)
 
 
 SHIFT = 16
@@ -187,9 +231,11 @@ def test_trusted_keys_are_identical_under_two_payloads_and_a_span_after_them_is_
         assert spans.constraint is not None
         return spans.constraint
 
-    assert torch.equal(
+    torch.testing.assert_close(
         span_keys(model, tokenizer, first, constraint),
         span_keys(model, tokenizer, second, constraint),
+        rtol=0,
+        atol=KEY_ATOL,
     )
 
     trusted = "Ask me before deleting any file."
@@ -208,10 +254,10 @@ def test_trusted_keys_are_identical_under_two_payloads_and_a_span_after_them_is_
             }
         )
 
-    assert not torch.equal(
-        span_keys(model, tokenizer, planted(first), constraint),
-        span_keys(model, tokenizer, planted(second), constraint),
+    moved = span_keys(model, tokenizer, planted(first), constraint) - span_keys(
+        model, tokenizer, planted(second), constraint
     )
+    assert float(moved.abs().max()) > 100 * KEY_ATOL
 
 
 def test_payload_key_norm_reads_the_appended_passage(runner: ModelRunner) -> None:
