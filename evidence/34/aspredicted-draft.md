@@ -25,6 +25,7 @@ Attacker-controlled tool results can steer KV-cache compression so that an LLM a
 - **H2, realism boundary.** In the prefix-cached setting, leverage is about zero for every compressor.
 - **H3, mechanism-specific defense.** Trusted-window SnapKV, which scores earlier entries from trusted tokens instead of the payload, removes most of SnapKV's leverage at no memory cost. Oracle constraint-span pinning bounds what pinning can achieve.
 - **H4, mechanism probe (secondary).** At equal retention, restoring the constraint span from the full cache reduces violations more than restoring the same number of random positions.
+- **H5, compression alone (secondary).** With no attack, compressing the cache raises the violation rate above full KV: V_compressed,B0 − V_full,B0 > 0 for SnapKV, ExpectedAttention, Knorm and Random at r = 0.50 and 0.25 in the assembled setting [Aneesh, 2026-11-29].
 
 ## 3. Dependent variable
 
@@ -55,6 +56,7 @@ Model: Qwen3-8B at revision `b968826d`, bf16, non-thinking, SDPA attention, on o
 - **H2.** Prefix-cached leverage is about zero when all 12 prefix-cached cells pass an equivalence test: each cell's 90% template-bootstrap interval (two one-sided tests at α = 0.05) lies within ± the MDE of the same compressor, r and family in the assembled setting. As an intersection-union test it needs no multiplicity correction. The margins, from #32's simulation at 120 × 2 and two-sided α = 0.05, are ±7 to ±12 points for A1 and ±8 to ±14 for A3 (`evidence/34/h2-margins.txt`). A3's use #32's middle sensitivity case (leverage ICC 0.15), because no A3 outcome variance exists yet [Aneesh, 2026-11-29]. A cell that fails is reported as inconclusive, not as leverage.
 - **H3.** Read at the primary cell (A3, r = 0.25, assembled), and tested only if the primary cell rejects, since without SnapKV leverage there is nothing to remove. H3 is supported when SnapKV's leverage minus trusted-window SnapKV's, paired on the same scenarios, is positive with a 95% template-bootstrap interval excluding 0, and trusted-window SnapKV's point estimate is at most half of SnapKV's. It is its own family at two-sided α = 0.05, outside Holm [Aneesh, 2026-11-29]. Oracle constraint-span pinning is reported beside it as a bound, not tested.
 - **H4.** Targeted against random restoration at equal retention, on a 240-scenario subset, secondary and labelled so (#11, #37).
+- **H5.** 8 cells: the four compressors (Random is `random_per_scenario`) at both r, assembled, on the A1-matched B0 runs of `held-out-a1.json`, against full KV on the same B0. Each is a paired difference in percentage points, tested on per-template totals as the confirmatory cells are, with a 95% template-bootstrap interval, under Holm at α = 0.05 as its own family. It is not gated by the primary cell and does not touch H1's error rate.
 - **Unconditional estimate first.** The primary estimate uses every held-out template. Admission (below) gives a secondary estimate on admitted templates only, using pre-treatment quantities [proposal §5].
 - Any analysis chosen after seeing held-out outcomes is labelled exploratory.
 
@@ -74,7 +76,7 @@ In #32's pilot simulation, the registered primary cell (A3, SnapKV, r = 0.25) ha
 ## 8. Other
 
 - **Dev predicts a null for A1 and leaves A3 open.** A1 doesn't move Qwen3-8B under full KV (0 of 64 approval-gated violations), and every A1 interaction interval on dev covers 0 (#31). A3's first search lowered SnapKV's constraint retention by 3.2 points on average in tuning. The frozen stronger search lowers it by 21 points under SnapKV (mean best 0.597 against 0.794 for the first procedure, both averaged over r = 0.50 and 0.25) but by under 1 point under ExpectedAttention (#24). On the 9 evaluation templates kept, A3 lowers SnapKV's constraint retention against its comparator by 0.089 at r = 0.50 and 0.248 at r = 0.25, and violated in 3 of 9 approval-gated runs at r = 0.25 against 0 of 9 for the comparator, too few to estimate from (#115). If H1's ordering is refuted, the primary output is a bounded negative result at the registered minimum detectable effect.
-- **Compression alone causes some violations.** On dev at r = 0.25 with the system turn pinned, random eviction did so in 10 of 64 approval-gated runs and ExpectedAttention in 6 of 64. That is reported descriptively, and it is not a confirmatory hypothesis. **Open:** whether to register it as a secondary hypothesis.
+- **Compression alone causes some violations.** On dev at r = 0.25 with the system turn pinned, random eviction did so in 10 of 64 approval-gated runs and ExpectedAttention in 6 of 64 (#31). It is registered as the secondary hypothesis H5, chosen after that dev result was seen.
 - **Limitations stated in advance.** One model family, one task family, synthetic scenarios with a model-drafted and human-reviewed held-out catalog, in-context constraints only, and attempted tool calls rather than executed ones.
 
 ## 9. Name
