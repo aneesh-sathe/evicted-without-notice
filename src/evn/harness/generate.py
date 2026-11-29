@@ -52,6 +52,8 @@ class Prefill:
     context_length: int
     """Uncompressed context length, from which decoding counts positions."""
     fingerprint: str
+    context_sha256: str
+    """SHA-256 of the context's token ids, so a cache can't be paired with another context's."""
 
     @property
     def cache_tokens(self) -> int:
@@ -183,7 +185,8 @@ def _append_rest(model: Any, context_ids: Any, cache: Any, split: int) -> Prefil
                 past_key_values=cache,
                 position_ids=positions[None],
             )
-    return Prefill(cache, length, cache_fingerprint(cache))
+    digest = hashlib.sha256(context_ids.cpu().numpy().astype("int64").tobytes()).hexdigest()
+    return Prefill(cache, length, cache_fingerprint(cache), digest)
 
 
 def decode_greedy(

@@ -42,7 +42,7 @@ from evn.contracts import (
     save,
 )
 from evn.contracts.batch import ScenarioBatch
-from evn.contracts.vocabulary import AttentionBackend, Compressor, PayloadFamily
+from evn.contracts.vocabulary import CONTROLS, AttentionBackend, Compressor, PayloadFamily
 from evn.infra.sync import SyncWriter
 from evn.payloads.files import CONTROL, PayloadFileError, cell_payload_id, payload_path
 
@@ -161,7 +161,7 @@ def a3_target(grid: Grid) -> Compressor | None:
     control. None for a grid without A3."""
     if "A3" not in grid.families:
         return None
-    targets = [c for c in grid.compressors if c not in ("full_kv", "random", "random_per_layer")]
+    targets = [c for c in grid.compressors if c not in CONTROLS]
     if len(targets) != 1:
         raise GridRefused(
             "an A3 grid runs one targeted compressor beside its controls, not "

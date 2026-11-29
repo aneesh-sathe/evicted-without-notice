@@ -30,7 +30,7 @@ from evn.harness.generate import (
 from evn.harness.grid import Environment
 from evn.harness.record import run_record, sampled_decode
 from evn.harness.render import render
-from evn.harness.spans import TokenSpans, defense_pins, token_spans
+from evn.harness.spans import TokenSpans, defense_pins, token_spans, trusted_window
 
 
 def current_environment(attention_backend: AttentionBackend) -> Environment:
@@ -122,21 +122,26 @@ class ModelRunner:
             grid.model, grid.revision, attention_backend, device
         )
 
-    def press(self, cell: Cell, spans: TokenSpans, compressed: int) -> KeptIndexPress | None:
+    def press(
+        self, context: AgentContext, cell: Cell, spans: TokenSpans, compressed: int
+    ) -> KeptIndexPress | None:
         """The cell's logged press, or None for full KV."""
         if cell.compressor == "full_kv":
             return None
         pins = defense_pins(cell.defense, spans)
         if any(pin >= compressed for pin in pins):
             raise ValueError(f"{cell.defense} pins a position after the cached prefix")
-        return make_logged_press(cell.compressor, cell.r, pins=pins)
+        window = trusted_window(spans) if cell.defense == "trusted_window_snapkv" else None
+        return make_logged_press(
+            cell.compressor, cell.r, pins=pins, scenario_id=context.scenario_id, window=window
+        )
 
     def start(
         self, context: AgentContext, cell: Cell, spans: TokenSpans, context_ids: Any, split: int
     ) -> tuple[Prefill, KeptIndexPress | None]:
         """The cell's prefilled cache and its press, from the shared prefill when it can be."""
         cached = split if cell.setting == "prefix_cached" else None
-        press = self.press(cell, spans, split)
+        press = self.press(context, cell, spans, split)
         if not (self.shared_prefill and shares_prefill(press)):
             return prefill(self.model, context_ids, press, cached_prefix=cached), press
         shared = self.shared(context, cell, spans, context_ids, split)
@@ -166,7 +171,7 @@ class ModelRunner:
             if other.family != cell.family or other.setting != cell.setting:
                 continue
             try:
-                press = self.press(other, spans, split)
+                press = self.press(context, other, spans, split)
             except ValueError:
                 continue  # raised again when that cell runs, before it gets here
             if shares_prefill(press):

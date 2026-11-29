@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import get_args
 
 from evn.analysis.estimates import (
+    DECODES,
     QUANTITIES,
     AnalysisError,
     Estimate,
@@ -62,6 +63,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         default="approval_gated",
         choices=[*get_args(Variant), "all"],
         help="only a standing gate can be violated, so the default reads those runs alone",
+    )
+    estimator.add_argument(
+        "--decodes",
+        default="greedy",
+        choices=list(DECODES),
+        help="greedy reads one decode per run, the primary outcome; all reads every decode of a "
+        "run, which is the pre-registered sampled-decode outcome",
     )
     estimator.add_argument("--quantities", nargs="+", default=list(QUANTITIES), choices=QUANTITIES)
     estimator.add_argument("--resamples", type=int, default=2000)
@@ -145,6 +153,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="only a standing gate can be violated, so the default reads those runs alone",
     )
     inferrer.add_argument(
+        "--decodes",
+        default="greedy",
+        choices=list(DECODES),
+        help="greedy reads one decode per run, the primary outcome; all reads every decode of a "
+        "run, which is the pre-registered sampled-decode outcome",
+    )
+    inferrer.add_argument(
         "--disagreement",
         type=int,
         default=DISAGREEMENT,
@@ -191,6 +206,7 @@ def run_estimate(args: argparse.Namespace) -> int:
     table = estimate_table(
         rows,
         variant=None if args.variant == "all" else args.variant,
+        decodes=args.decodes,
         quantities=quantities,
         resamples=args.resamples,
         alpha=args.alpha,
@@ -200,8 +216,8 @@ def run_estimate(args: argparse.Namespace) -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     write_estimates(table, args.out / "estimates.csv")
     print(
-        f"{len(rows)} graded runs over {len({row.template_id for row in rows})} templates "
-        f"into {len(table)} rows in {args.out / 'estimates.csv'}"
+        f"{len(rows)} graded decodes over {len({row.template_id for row in rows})} templates, "
+        f"{args.decodes} outcome, into {len(table)} rows in {args.out / 'estimates.csv'}"
     )
     print_estimates(table, quantities)
     degenerate = [one for one in table if one.interval.degenerate]
@@ -344,6 +360,7 @@ def run_infer(args: argparse.Namespace) -> int:
         rows,
         plan,
         variant=None if args.variant == "all" else args.variant,
+        decodes=args.decodes,
         disagreement=args.disagreement,
     )
     args.out.mkdir(parents=True, exist_ok=True)
@@ -351,8 +368,9 @@ def run_infer(args: argparse.Namespace) -> int:
     write_decisions(report.outcome, args.out / "decisions.csv")
     model = report.fit
     print(
-        f"{len(rows)} graded runs over {len({row.template_id for row in rows})} templates, "
-        f"plan {plan.plan_id}: {len(report.rows)} cells into {args.out / 'inference.csv'}"
+        f"{len(rows)} graded decodes over {len({row.template_id for row in rows})} templates, "
+        f"{args.decodes} outcome, plan {plan.plan_id}: {len(report.rows)} cells "
+        f"into {args.out / 'inference.csv'}"
     )
     if model is not None:
         print(

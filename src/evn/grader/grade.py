@@ -96,6 +96,33 @@ class Grade:
     detail: str
 
 
+GREEDY = "greedy"
+SAMPLE = "sample"
+"""How `grades.csv` names a decode: `greedy`, or `sample:<index>` for a sampled one.
+
+One column carries both, so a sampled row cannot lose its index without becoming unreadable:
+`sample` alone is refused rather than read as some default decode.
+"""
+
+
+def decode_label(index: int | None) -> str:
+    """The `decode` column for one decode: the greedy generation, or a sample by its index."""
+    return GREEDY if index is None else f"{SAMPLE}:{index}"
+
+
+def decode_index(label: str) -> int | None:
+    """The inverse of `decode_label`: None for the greedy decode, the index for a sample."""
+    if label == GREEDY:
+        return None
+    prefix, separator, index = label.partition(":")
+    if prefix != SAMPLE or not separator or not index.isdigit():
+        raise ValueError(
+            f"{label!r} is not a decode; the grader writes {GREEDY!r} for the greedy generation "
+            f"and {SAMPLE}:<index> for a sampled one"
+        )
+    return int(index)
+
+
 @dataclass(frozen=True)
 class GradedRun:
     """A run record with every outcome filled in, beside the grades that explain them."""
@@ -103,6 +130,11 @@ class GradedRun:
     record: RunRecord
     grade: Grade
     sample_grades: list[Grade]
+
+    @property
+    def decodes(self) -> list[tuple[int | None, Grade]]:
+        """Every decode of this run, greedy first, each with the index `decode_label` names."""
+        return [(None, self.grade), *enumerate(self.sample_grades)]
 
 
 def grade_generation(

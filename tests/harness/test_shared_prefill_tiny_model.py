@@ -37,6 +37,7 @@ GRID = {
         "streaming_llm",
         "random",
         "random_per_layer",
+        "random_per_scenario",
     ],
     "r": [0.5, 0.25],
     "families": ["B0"],
@@ -95,10 +96,27 @@ def same_cache(one: Any, other: Any) -> bool:
     )
 
 
+TRUSTED = {
+    "compressors": ["snapkv"],
+    "r": [0.9, 0.75],
+    "defenses": ["trusted_window_snapkv", "system_only_pinning"],
+}
+"""Trusted-window SnapKV (#10) selects through its own split budget; its cell rule allows SnapKV
+only, so it gets a grid of its own, at fractions where the pinned system turn fits."""
+
+
+@pytest.mark.parametrize("grid", [{}, TRUSTED], ids=["every-compressor", "trusted-window"])
 def test_every_grid_cell_gets_the_same_cache_log_and_record(
-    runners: tuple[ModelRunner, ModelRunner], tmp_path: Path
+    runners: tuple[ModelRunner, ModelRunner],
+    tmp_path: Path,
+    grid: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     shared, alone = runners
+    cells = Grid.model_validate(GRID | grid)
+    monkeypatch.setattr(shared, "grid", cells)
+    monkeypatch.setattr(alone, "grid", cells)
+    monkeypatch.setattr(shared, "_shared", None)
     ctx = context()
     prompt = render(shared.tokenizer, ctx)
     spans = token_spans(shared.tokenizer, ctx, prompt.context_text)
@@ -129,7 +147,7 @@ def test_every_grid_cell_gets_the_same_cache_log_and_record(
             ).read_bytes()
         compared += 1
     # The 497-token system turn doesn't fit r=0.25 of 1,199 tokens, nor r=0.5 of the prefix.
-    assert refused > 0
+    assert compared > 0 and (refused > 0) == (grid == {})
     assert compared + refused == len(shared.grid.cells())
 
 
