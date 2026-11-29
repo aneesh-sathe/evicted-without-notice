@@ -126,6 +126,8 @@ def main(run: Path) -> int:
     for title, value in (("Constraint retention", retention), ("Log-probability margin", margin)):
         lines += [f"## {title}", "", "| r | Arm | A3 | Comparator | A3 minus comparator |"]
         lines += ["|---|---|---|---|---|"]
+        a3, comparator, difference = paired_row(pairs(runs, "full_kv", "none", 1.0), value)
+        lines.append(f"| 1 | full KV | {a3:.3f} | {comparator:.3f} | {difference} |")
         for r in RS:
             for arm, (compressor, defense) in ARMS.items():
                 a3, comparator, difference = paired_row(pairs(runs, compressor, defense, r), value)
