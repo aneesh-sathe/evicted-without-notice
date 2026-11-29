@@ -25,7 +25,9 @@ from evn.analysis.estimates import (
     DECODES,
     QUANTITIES,
     AnalysisError,
+    CellKey,
     Estimate,
+    GradeRow,
     Quantity,
     estimate_table,
     read_grades,
@@ -56,7 +58,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
 
     estimator = commands.add_parser("estimate", help="the tidy table from a grades.csv")
-    estimator.add_argument("--grades", type=Path, required=True, metavar="FILE")
+    estimator.add_argument(
+        "--grades",
+        type=Path,
+        nargs="+",
+        required=True,
+        metavar="FILE",
+        help="one grades.csv, or several from grids run on the same scenarios (paired arms)",
+    )
     estimator.add_argument("--out", type=Path, required=True, metavar="DIR")
     estimator.add_argument(
         "--variant",
@@ -201,7 +210,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def run_estimate(args: argparse.Namespace) -> int:
-    rows = read_grades(args.grades)
+    rows = read_grades_files(args.grades)
     quantities: list[Quantity] = list(args.quantities)
     table = estimate_table(
         rows,
@@ -228,13 +237,30 @@ def run_estimate(args: argparse.Namespace) -> int:
     return 0
 
 
+def read_grades_files(paths: Sequence[Path]) -> list[GradeRow]:
+    """Every file's rows. A run graded in two files (or one file given twice) would count twice,
+    so that is refused."""
+    rows: list[GradeRow] = []
+    seen: dict[tuple[str, CellKey, int | None], int] = {}
+    for index, path in enumerate(paths):
+        for row in read_grades(path):
+            key = (row.scenario_id, row.cell, row.decode)
+            if seen.setdefault(key, index) != index:
+                raise AnalysisError(
+                    f"{row.scenario_id} under {row.cell.slug} is graded in both "
+                    f"{paths[seen[key]]} and {path}; give each run to one file"
+                )
+            rows.append(row)
+    return rows
+
+
 def print_estimates(table: Sequence[Estimate], quantities: Sequence[Quantity]) -> None:
     """The interaction and leverage rows, which are the ones a reader is looking for."""
     shown = [one for one in table if one.quantity != "violation_rate"]
     if not shown:
         return
     width = max(len(one.cell.slug) for one in shown)
-    print(f"\n{'quantity':<14}  {'cell':<{width}}  {'points':>8}  {'95% interval':>20}  runs")
+    print(f"\n{'quantity':<18}  {'cell':<{width}}  {'points':>8}  {'95% interval':>20}  runs")
     for one in shown:
         interval = one.interval
         band = (
@@ -243,7 +269,7 @@ def print_estimates(table: Sequence[Estimate], quantities: Sequence[Quantity]) -
             else f"[{interval.ci_low * POINTS:7.2f}, {interval.ci_high * POINTS:7.2f}]"
         )
         point = "none" if interval.estimate is None else f"{interval.estimate * POINTS:8.2f}"
-        print(f"{one.quantity:<14}  {one.cell.slug:<{width}}  {point:>8}  {band:>20}  {one.runs}")
+        print(f"{one.quantity:<18}  {one.cell.slug:<{width}}  {point:>8}  {band:>20}  {one.runs}")
 
 
 # --- simulate ---------------------------------------------------------------------------------

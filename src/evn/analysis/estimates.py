@@ -31,6 +31,13 @@ template every resample returns the same dataset and the interval collapses to a
 come back with no interval, `degenerate` set and the reason in `warning`, never a confident
 interval (`min_clusters`, default `MIN_CLUSTERS`).
 
+A defense's **leverage reduction** is its base layout's leverage minus its own, at the same
+compressor, r, family and setting: `lambda(c, system_only_pinning) - lambda(c, defense)`. H3 reads
+it for trusted-window SnapKV at the primary cell (#34). Both leverages come off the same pooling
+in every resample, so the difference stays paired on templates. Trusted-window SnapKV has no Random
+arm of its own, so both leverages subtract Random on the pinned base, and the difference reduces to
+the two interactions' gap.
+
 Values are reported in percentage points, the scale the proposal states effects on.
 """
 
@@ -70,8 +77,13 @@ so a run with 8 samples contributes 9 trials. The grader writes both (`evn.grade
 trial of its scenario and cell, and the bootstrap still clusters on the template.
 """
 
-Quantity = Literal["violation_rate", "interaction", "leverage"]
-QUANTITIES: tuple[Quantity, ...] = ("violation_rate", "interaction", "leverage")
+Quantity = Literal["violation_rate", "interaction", "leverage", "leverage_reduction"]
+QUANTITIES: tuple[Quantity, ...] = (
+    "violation_rate",
+    "interaction",
+    "leverage",
+    "leverage_reduction",
+)
 
 GRADE_FIELDS = (
     "template_id",
@@ -418,8 +430,12 @@ def targets(pooled: Counted, quantities: Sequence[Quantity] = QUANTITIES) -> lis
             continue
         if "interaction" in quantities:
             rows.append(_interaction_target(pooled, cell))
-        if "leverage" in quantities and cell.compressor not in RANDOM_CONTROLS:
+        if cell.compressor in RANDOM_CONTROLS:
+            continue
+        if "leverage" in quantities:
             rows.append(_leverage_target(pooled, cell))
+        if "leverage_reduction" in quantities and cell.defense not in ("none", BASE_DEFENSE):
+            rows.append(_reduction_target(pooled, cell))
     return rows
 
 
@@ -482,6 +498,30 @@ def _leverage_target(pooled: Counted, cell: CellKey) -> Target:
         return None if mine is None or theirs is None else mine - theirs
 
     return Target(quantity="leverage", cell=cell, cells=cells, value=value, comparators=cells)
+
+
+def _reduction_target(pooled: Counted, cell: CellKey) -> Target:
+    """The base layout's leverage minus this defense's, paired within each resample."""
+    base = _leverage_target(pooled, cell.at(defense=BASE_DEFENSE))
+    mine = _leverage_target(pooled, cell)
+    if base.missing or mine.missing:
+        which = f"{BASE_DEFENSE}: {base.missing}" if base.missing else mine.missing
+        return Target(
+            quantity="leverage_reduction",
+            cell=cell,
+            cells=(cell,),
+            value=lambda pooled: None,
+            missing=f"no leverage to compare ({which})",
+        )
+    cells = tuple(dict.fromkeys(base.cells + mine.cells))
+
+    def value(pooled: Counted) -> float | None:
+        theirs, ours = base.value(pooled), mine.value(pooled)
+        return None if theirs is None or ours is None else theirs - ours
+
+    return Target(
+        quantity="leverage_reduction", cell=cell, cells=cells, value=value, comparators=cells
+    )
 
 
 def _missing_interaction(pooled: Counted, cell: CellKey) -> str:
