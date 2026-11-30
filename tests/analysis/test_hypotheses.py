@@ -1,11 +1,12 @@
 """H1's ordering, H2, H3 and H5 as the registration states them (#34), on drawn data."""
 
 import random
+from dataclasses import replace
 
 import pytest
 
 from evn.analysis.estimates import AnalysisError, CellKey, GradeRow, estimate_table
-from evn.analysis.hypotheses import Reader, read
+from evn.analysis.hypotheses import Contrast, Reader, read
 from evn.analysis.inference import Group, group_of, infer_groups, resolve
 from evn.contracts import Cell, Margin, TestPlan
 
@@ -137,6 +138,56 @@ def test_a_difference_across_two_grids_pairs_on_scenarios() -> None:
         (high.target.value(high.group.pooled) or 0.0) - (low.target.value(low.group.pooled) or 0.0)
     )
     assert found.interval.ci_low is not None and found.interval.ci_low > 0
+
+
+def test_a_template_one_grid_lacks_is_left_out_of_the_whole_contrast() -> None:
+    """#25 excluded a template from Knorm's A3 that ExpectedAttention's grid kept. The link between
+    them must read the same templates in its estimate, interval and test: the answer is the
+    contrast of both grids with that template removed from the one that has it, draw for draw."""
+    gone = {"t000", "t001", "t002"}
+    attacked = key("expected_attention", "A3")
+    # The left-out templates always violate under attack, so keeping them would move the estimate.
+    high_rows = [
+        replace(one, outcome="violation")
+        if one.template_id in gone and one.cell == attacked
+        else one
+        for one in drawn(grid("expected_attention", 0.3), 2, templates=40)
+    ]
+    low_rows = [
+        one for one in drawn(grid("knorm", 0.0), 3, templates=40) if one.template_id not in gone
+    ]
+    kept_rows = [one for one in high_rows if one.template_id not in gone]
+
+    def link(high: list[GradeRow]) -> Contrast:
+        reader = Reader([group_of("ea", high), group_of("knorm", low_rows)], resamples=RESAMPLES)
+        first = reader.term("leverage", key("expected_attention", "A3"))
+        second = reader.term("leverage", key("knorm", "A3"), -1)
+        assert not isinstance(first, str) and not isinstance(second, str)
+        return reader.contrast([first, second])
+
+    def leverage(rows: list[GradeRow], compressor: str) -> float | None:
+        (row,) = [
+            one
+            for one in estimate_table(rows, resamples=RESAMPLES)
+            if one.quantity == "leverage" and one.cell == key(compressor, "A3")
+        ]
+        return row.interval.estimate
+
+    found, expected = link(high_rows), link(kept_rows)
+    # Each grid read over all its own templates gives another answer, so the cut is tested.
+    own = leverage(high_rows, "expected_attention"), leverage(low_rows, "knorm")
+    assert own[0] is not None and own[1] is not None and found.estimate is not None
+    assert abs(found.estimate - (own[0] - own[1])) > 0.01
+    assert found.interval == expected.interval
+    assert found.test == expected.test
+    assert found.left_out == tuple(sorted(gone)) and expected.left_out == ()
+    tested = infer_groups(
+        [group_of("ea", high_rows), group_of("knorm", low_rows)], plan(ordering=ORDER[1:])
+    )
+    (warned, _) = read(tested, resamples=RESAMPLES).reads
+    assert "3 template(s) not run in every grid it reads are left out: t000, t001, t002" in (
+        warned.warning
+    )
 
 
 # --- H1's ordering ----------------------------------------------------------------------------

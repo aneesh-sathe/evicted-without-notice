@@ -16,7 +16,7 @@
 
   Each follows the rule Aneesh set on 2026-11-29. Two rules are from 2026-11-30. In H2, a cell whose bootstrap has no spread, and so no interval, is inconclusive. In H1, when both ordering links reject but Knorm's interval excludes 0, the ordering is partly supported.
 - **`compression_alone`** in `evn.analysis.estimates`: a compressed B0 cell's violation rate minus full KV's on the same B0. It is H5's quantity, and `estimates.csv` now reports it beside the other quantities.
-- **A bootstrap across grids** for H1's links. It draws one set of templates per resample for both grids and reads each leverage off its own grid. On one grid it reproduces `estimate_table` draw for draw.
+- **A bootstrap across grids** for H1's links. It draws one set of templates per resample for both grids and reads each leverage off its own grid. On one grid it reproduces `estimate_table` draw for draw. The estimate, the interval and the test read only the templates both grids ran. A template one grid lacks is left out of the link and named in its warning. #25's Knorm grid, for example, lacks mail-attachment-duplicates, which ExpectedAttention's grid kept. `test_a_template_one_grid_lacks_is_left_out_of_the_whole_contrast` checks the link against both grids with that template removed, draw for draw. Before this fix (30 Nov), the interval read each grid's own templates while the test read the shared ones.
 
 ## Gate
 

@@ -25,6 +25,8 @@ Aneesh set each on 2026-11-29, and the plan file names their cells (`TestPlan.or
 A difference between two grids' leverages (H1's links) pairs on scenarios. Its test adds each
 scenario's contributions from both grids, and its interval comes from a bootstrap that draws one
 set of templates for both grids per resample and reads each leverage off its own grid's pooling.
+Estimate, interval and test all read only the templates every grid ran, so a template one grid
+lacks (an A3 comparator excluded for one compressor, #25) is left out and named in the warning.
 On one grid that bootstrap is `evn.analysis.estimates`' own, draw for draw: the same templates in
 the same order and the same seed give the same interval as `estimates.csv`.
 """
@@ -96,6 +98,8 @@ class Contrast:
     replicates: tuple[float | None, ...]
     test: TotalsTest
     level: float
+    left_out: tuple[str, ...] = ()
+    """Templates some of the terms' groups ran and others did not, so the contrast skips them."""
 
     @property
     def estimate(self) -> float | None:
@@ -204,8 +208,10 @@ class Reader:
         return Term(group, found[0], weights, sign)
 
     def contrast(self, terms: Sequence[Term], *, alpha: float = 0.05) -> Contrast:
-        names = tuple(sorted(set().union(*(term.group.counts for term in terms))))
-        point = _value(terms, [term.group.pooled for term in terms])
+        held = [set(term.group.counts) for term in terms]
+        names = tuple(sorted(set.intersection(*held)))
+        left_out = tuple(sorted(set().union(*held).difference(names)))
+        point = _value(terms, [pool(term.group.counts, names) for term in terms])
         drawn = [self._resampled(term.group, names) for term in terms]
         replicates = tuple(
             _value(terms, [pools[index] for pools in drawn]) for index in range(self.resamples)
@@ -223,6 +229,7 @@ class Reader:
             replicates=replicates,
             test=self._test(terms),
             level=1 - alpha,
+            left_out=left_out,
         )
 
     def _resampled(self, group: Group, names: tuple[str, ...]) -> tuple[Counted, ...]:
@@ -307,7 +314,15 @@ def _read(
     adjusted: float | None = None,
     margin: float | None = None,
 ) -> Read:
-    warnings = [contrast.interval.warning, contrast.test.warning]
+    skipped = contrast.left_out
+    warnings = [
+        f"{len(skipped)} template(s) not run in every grid it reads are left out: "
+        f"{', '.join(skipped)}"
+        if skipped
+        else "",
+        contrast.interval.warning,
+        contrast.test.warning,
+    ]
     return Read(
         hypothesis=hypothesis,
         contrast=_describe(contrast.terms),
