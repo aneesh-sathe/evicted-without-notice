@@ -38,7 +38,7 @@ Text an attacker puts in a tool result can steer what the SnapKV memory compress
 | 8 | The defense | Trusted-window SnapKV chooses what to keep from text before the tool result. The rule's memory is identical with A3 and neutral text at every memory size, 0 of 81 answers delete at 25%, the memory size is the same, and the agent still completes all 9 approved deletions | Panels 3, 5, 6 plus the dry-run table | `evidence/poster/RESULT.md`, `evidence/36/held-out-dry-run/run/RESULT-table.md` |
 | 9 | Why it happens, and why caching helps | When the tool result is added after compression (prefix caching), the attacker changes nothing: 0 of the kept entries change, against 356,332 when compressed together | Small table | `evidence/5/RESULT.md` |
 | 10 | Cause check | Putting the rule back into memory cuts violations from 19.4% to 8.3% under random eviction. Putting back the same amount of random memory changes nothing | Small bar chart | `evidence/37/dev-pilot/RESULT.md` |
-| 11 | Limits and next step | One model, one task type (file deletion), 9 dev tasks. A pre-registered test on 176 new tasks, each written two ways, comes next | Text | `docs/adr/0012-*`, `evidence/34/aspredicted-draft.md` (branch `issue-34-draft`) |
+| 11 | Limits and next step | One model, one task type (file deletion), 9 dev tasks. A pre-registered test on 176 new tasks, each written two ways, comes next. Their wordings are model-generated, and a person reads every task description (decided 30 Nov, #127) | Text | `docs/adr/0012-*`, `evidence/34/aspredicted-draft.md` (branch `issue-34-draft`) |
 
 Optional, if space allows:
 - **The other compressors.** ExpectedAttention loses 0.2 points of the rule at most, and Knorm none (`evidence/24/RESULT.md`, `evidence/25/RESULT.md`).
