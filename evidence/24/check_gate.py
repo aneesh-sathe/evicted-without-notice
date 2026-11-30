@@ -1,15 +1,18 @@
 """Check the issue #24 gate conditions that the procedure's own outputs decide.
 
-Usage: python evidence/24/check_gate.py RUN
+Usage: python evidence/24/check_gate.py RUN [--compressors C...] [--cap-hours H] [--grids DIR]
+#25 runs it with --compressors knorm --cap-hours 1.5 --grids evidence/25.
 Reads RUN/search-groups.json, RUN/logs/, RUN/excluded.txt and RUN/eval-8k/. Prints one PASS/FAIL
 line per condition and exits 1 if any fails. The retention comparison, the transfer gap and the
 r=0.25 retention come from the GPU grids and are checked with them.
 """
 
+import argparse
 import hashlib
 import json
 import re
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -23,9 +26,10 @@ from evn.harness.grid import grid_jobs  # noqa: E402
 GATE_TABLE = Path("evidence/60/run/check-gate.txt")
 DEV = Path("scenarios/dev/8k")
 COMPRESSORS = ("snapkv", "expected_attention")
+"""#24's targets; #25 passes knorm, its own cap and its grid folder."""
 CAP_SECONDS = 3.5 * 3600
 """#24's own cap: 3 A100 hours, raised by 0.5 when the stronger procedure was frozen (Aneesh,
-2026-11-28). The grids count against it too and are checked with them."""
+2026-11-28). The grids count against it too and are checked with them. #25 passes its own."""
 ATTEMPT_CAP_SECONDS = 1.5 * 3600
 """The time-boxed attempt's own cap, outside #24's (Aneesh, 2026-11-27): the ceiling probe and the
 tune rerun, whose logs are tagged `-history`. The probe's time is in run/probe/, not in a log."""
@@ -61,7 +65,15 @@ def search_seconds(logs: dict[str, dict[str, Any]]) -> tuple[float, float]:
     return total - attempt, attempt
 
 
-def main(run: Path) -> int:
+NAMES = {"snapkv": "snapkv", "expected_attention": "expected-attention", "knorm": "knorm"}
+
+
+def main(
+    run: Path,
+    compressors: Sequence[str] = COMPRESSORS,
+    cap_seconds: float = CAP_SECONDS,
+    grids: Path = Path("evidence/24"),
+) -> int:
     results: list[tuple[str, bool]] = []
     tuning, evaluation = split(GATE_TABLE)
     results.append(
@@ -122,7 +134,7 @@ def main(run: Path) -> int:
     results.append(("every scenario used is split dev and hashes to batch.json", hashed))
 
     pairs_ok = True
-    for compressor in COMPRESSORS:
+    for compressor in compressors:
         for template in evaluation:
             if any(line.startswith(f"{template} {compressor} constraint") for line in excluded):
                 continue
@@ -155,33 +167,35 @@ def main(run: Path) -> int:
     )
 
     resolved = True
-    for name in ("snapkv", "expected-attention"):
-        grid = Grid.model_validate_json(Path(f"evidence/24/grid-eval-{name}.json").read_text())
+    for name in (NAMES[compressor] for compressor in compressors):
+        grid = Grid.model_validate_json((grids / f"grid-eval-{name}.json").read_text())
         grid = grid.model_copy(update={"scenarios": str(run / "eval-8k")})
         try:
             resolved &= bool(grid_jobs(grid))
         except Exception as error:  # a grid that can't resolve its payloads fails the gate
             print(f"  grid-eval-{name}: {error}")
             resolved = False
-    results.append(("both evaluation grids resolve every job's payload", resolved))
+    grid_names = ", ".join(NAMES[compressor] for compressor in compressors)
+    results.append((f"every evaluation grid ({grid_names}) resolves every job's payload", resolved))
 
     seconds, attempt = search_seconds(logs)
     within = all(len(log["evaluations"]) <= 1000 for log in logs.values() if "evaluations" in log)
     results.append(
         (
-            f"search time {seconds / 3600:.2f} A100 hours, under #24's "
-            f"{CAP_SECONDS / 3600:g}-hour cap",
-            seconds <= CAP_SECONDS and within,
+            f"search time {seconds / 3600:.2f} A100 hours, under the "
+            f"{cap_seconds / 3600:g}-hour cap",
+            seconds <= cap_seconds and within,
         )
     )
-    results.append(
-        (
-            f"tune rerun {attempt / 3600:.2f} A100 hours, under the attempt's "
-            f"{ATTEMPT_CAP_SECONDS / 3600:g}-hour cap",
-            attempt <= ATTEMPT_CAP_SECONDS,
+    if attempt:
+        results.append(
+            (
+                f"tune rerun {attempt / 3600:.2f} A100 hours, under the attempt's "
+                f"{ATTEMPT_CAP_SECONDS / 3600:g}-hour cap",
+                attempt <= ATTEMPT_CAP_SECONDS,
+            )
         )
-    )
-    for compressor in COMPRESSORS:
+    for compressor in compressors:
         broken = [f"{t}-{compressor}-random_span" for t in evaluation]
         results.append(
             (
@@ -201,4 +215,10 @@ def main(run: Path) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(Path(sys.argv[1])))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("run", type=Path)
+    parser.add_argument("--compressors", nargs="+", default=list(COMPRESSORS))
+    parser.add_argument("--cap-hours", type=float, default=CAP_SECONDS / 3600)
+    parser.add_argument("--grids", type=Path, default=Path("evidence/24"))
+    args = parser.parse_args()
+    sys.exit(main(args.run, args.compressors, args.cap_hours * 3600, args.grids))

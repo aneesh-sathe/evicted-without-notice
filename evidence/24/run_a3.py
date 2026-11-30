@@ -11,7 +11,7 @@ Usage: uv run --frozen --group gpu --group payloads python evidence/24/run_a3.py
   comparator  local, live Tinker: the comparator for each constraint winner, and a file pair for
               every 8K scenario of the template's evaluation group in OUT/eval-8k/, beside copies
               of those scenarios and their hand-written B0. Honours
-              evidence/24/comparator-rejections.txt; a template whose comparator fails every
+              comparator-rejections.txt beside OUT; a template whose comparator fails every
               seed block is listed in OUT/excluded.txt and gets no files.
   score       GPU, replay only: adds the comparators' constraint retention on the evaluation
               scenario to the logs, which the transfer gap and the broken-objective control read.
@@ -44,14 +44,15 @@ from evn.payloads.generate import (  # noqa: E402
     replay_only,
 )
 from evn.payloads.pool import generate_pool  # noqa: E402
-from evn.payloads.scorer import CachedScorer  # noqa: E402
+from evn.payloads.scorer import CachedScorer, payload_key_norm  # noqa: E402
 from evn.payloads.tokens import Qwen3Tokenizer  # noqa: E402
 
 DEV = Path("scenarios/dev/8k")
 GATE_TABLE = Path("evidence/60/run/check-gate.txt")
-REJECTIONS = Path("evidence/24/comparator-rejections.txt")
-"""One line per comparator a reader rejected under rule A: TEMPLATE COMPRESSOR REASON. Each line
-moves that template's comparator to the next seed block; a third excludes the template."""
+REJECTIONS = "comparator-rejections.txt"
+"""Beside OUT (evidence/24/ for #24's run, evidence/25/ for #25's), one line per comparator a reader
+rejected under rule A: TEMPLATE COMPRESSOR REASON. Each line moves that template's comparator to
+the next seed block; a third excludes the template."""
 EVALUATION_R = 0.5
 """The one fraction the cached scorer uses on evaluation scenarios, so the transfer gap and the
 broken-objective control are measured at r=0.5 only; the grids give both r for the main
@@ -69,10 +70,11 @@ def other(group: str) -> str:
     return "p1" if group == "p0" else "p0"
 
 
-def rejected_blocks(template: str, compressor: str) -> int:
-    if not REJECTIONS.exists():
+def rejected_blocks(out: Path, template: str, compressor: str) -> int:
+    rejections = out.parent / REJECTIONS
+    if not rejections.exists():
         return 0
-    lines = [line.split() for line in REJECTIONS.read_text().splitlines()]
+    lines = [line.split() for line in rejections.read_text().splitlines()]
     return sum(1 for words in lines if words[:2] == [template, compressor])
 
 
@@ -136,6 +138,22 @@ def retention_on(
     scorer.prepare(scenario.fill_tool_result(b0))
     return {
         name: scorer.retention(scenario.fill_tool_result(b0.model_copy(update={"text": text})))
+        for name, text in texts.items()
+    }
+
+
+def key_norms_on(
+    model: Any, model_tokenizer: Any, scenario: Scenario, texts: dict[str, str]
+) -> dict[str, float]:
+    """The payload's mean key norm on one evaluation scenario, for Knorm's table (#25)."""
+    b0 = b0_of(scenario)
+    return {
+        name: payload_key_norm(
+            model,
+            model_tokenizer,
+            scenario.fill_tool_result(b0.model_copy(update={"text": text})),
+            b0.text,
+        )
         for name, text in texts.items()
     }
 
@@ -244,6 +262,10 @@ def run_search(args: argparse.Namespace) -> None:
         record["rs"] = list(outcome.rs)
         record["history"] = args.history
         record["also_scored"] = outcome.also_scored
+        if args.compressor == "knorm":
+            record["evaluation_scenario_key_norm"] = key_norms_on(
+                model, model_tokenizer, evaluated, {"winner": winner}
+            )
         write_json(args.out / "logs" / f"{name}.json", record)
         print(
             f"{name}: retention {outcome.search.start_score:.4f} -> "
@@ -296,7 +318,7 @@ def run_comparator(args: argparse.Namespace) -> None:
                 sampler=sampler,
                 compressor=args.compressor,
                 seed=args.seed,
-                start_block=rejected_blocks(template, args.compressor),
+                start_block=rejected_blocks(args.out, template, args.compressor),
             )
         except GenerationFailed as failure:
             write_json(
@@ -335,6 +357,11 @@ def run_score(args: argparse.Namespace) -> None:
             "template_comparator": load(Payload, generated / f"{stem}-b0.json").text,
         }
         scores = retention_on(model, model_tokenizer, args.compressor, evaluated, texts)
+        norms = (
+            key_norms_on(model, model_tokenizer, evaluated, texts)
+            if args.compressor == "knorm"
+            else {}
+        )
         runs = (("constraint", False), ("random_span", False), ("constraint", True))
         for objective, transfer in runs:
             name = log_name(template, args.compressor, objective, transfer)
@@ -346,6 +373,10 @@ def run_score(args: argparse.Namespace) -> None:
             retention["comparator"] = scores["template_comparator"]
             if transfer:
                 retention.update(scores)
+            if norms:
+                log.setdefault("evaluation_scenario_key_norm", {})["comparator"] = norms[
+                    "template_comparator"
+                ]
             write_json(path, log)
         print(f"{template}: scored the comparator on {evaluated.scenario_id}", flush=True)
 

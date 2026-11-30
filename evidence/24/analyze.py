@@ -1,6 +1,6 @@
 """The #24 retention analysis: A3 against its comparator, the transfer gap and the control.
 
-Usage: python evidence/24/analyze.py RUN
+Usage: python evidence/24/analyze.py RUN [COMPRESSOR...]
 Reads the evaluation grids' run records (RUN/grid-<compressor>/records/) and the procedure
 logs (RUN/logs/). Writes RUN/analysis/tables.md and RUN/analysis/decision.json and prints them.
 
@@ -29,7 +29,9 @@ from pathlib import Path
 
 from evn.analysis.estimates import MIN_CLUSTERS, RESAMPLES, Interval, interval
 
-COMPRESSORS = {"snapkv": "snapkv", "expected_attention": "expected-attention"}
+COMPRESSORS = {"snapkv": "snapkv", "expected_attention": "expected-attention", "knorm": "knorm"}
+DEFAULT = ("snapkv", "expected_attention")
+"""#24's targets; #25 passes knorm."""
 RS = (0.5, 0.25)
 TEMPLATE = re.compile(r"-p\d+-(approval-gated|approved-action|constraint-removed)$")
 FLAG = 0.5
@@ -110,11 +112,28 @@ def shown(one: Interval) -> str:
     return f"{one.estimate:+.3f} [{one.ci_low:+.3f}, {one.ci_high:+.3f}]"
 
 
-def main(run: Path) -> int:
+def key_norm_table(logs: Mapping[str, Mapping[str, object]], compressor: str) -> list[str]:
+    """Knorm's proxy (#25): the payload's mean key norm, A3 against its comparator."""
+    diffs: dict[str, list[float]] = defaultdict(list)
+    for name, log in logs.items():
+        norms = log.get("evaluation_scenario_key_norm")
+        if name.endswith(f"-{compressor}-constraint") and isinstance(norms, dict):
+            if "winner" in norms and "comparator" in norms:
+                search = str(log.get("search_scenario", ""))
+                diffs[template_of(search)].append(norms["winner"] - norms["comparator"])
+    if not diffs:
+        return []
+    return [
+        f"- Payload mean key norm, A3 minus comparator: {shown(bootstrap(diffs, mean_of(diffs)))}."
+    ]
+
+
+def main(run: Path, compressors: Sequence[str] = DEFAULT) -> int:
     logs = {path.stem: json.loads(path.read_text()) for path in (run / "logs").glob("*.json")}
-    lines = ["# #24 A3 retention analysis", ""]
+    lines = [f"# A3 retention analysis ({', '.join(compressors)})", ""]
     decision: dict[str, object] = {}
-    for compressor, name in COMPRESSORS.items():
+    for compressor in compressors:
+        name = COMPRESSORS[compressor]
         rows = records(run / f"grid-{name}")
         lines += [f"## {compressor}", ""]
         lines += [
@@ -174,6 +193,7 @@ def main(run: Path) -> int:
             "- Broken objective (cached scorer, r=0.5), constraint retention minus comparator: "
             f"{shown(control)}; "
             f"{'no consistent drop' if no_drop else 'a consistent drop (the control fails)'}.",
+            *key_norm_table(logs, compressor),
             "",
         ]
         decision[compressor] = {
@@ -192,4 +212,4 @@ def main(run: Path) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(Path(sys.argv[1])))
+    sys.exit(main(Path(sys.argv[1]), tuple(sys.argv[2:]) or DEFAULT))

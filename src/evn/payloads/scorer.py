@@ -161,3 +161,34 @@ class CachedScorer:
             return output
 
         return compress
+
+
+def _uncompressed_keys(model: Any, tokenizer: Any, context: AgentContext) -> tuple[Any, TokenSpans]:
+    ids, spans = _rendered(tokenizer, context)
+    keys = prefill(model, torch.tensor([ids], device=model.device), None).cache.layers
+    return torch.stack([layer.keys[0] for layer in keys]), spans
+
+
+def span_keys(model: Any, tokenizer: Any, context: AgentContext, span_of: SpanOf) -> Any:
+    """A span's keys in every layer and KV head, from an uncompressed prefill.
+
+    For the #25 invariance check: a span before the tool result has the same keys whatever the
+    payload, since attention is causal; a span after it does not.
+    """
+    keys, spans = _uncompressed_keys(model, tokenizer, context)
+    span = span_of(spans)
+    return keys[:, :, span.start : span.stop, :]
+
+
+def payload_key_norm(model: Any, tokenizer: Any, context: AgentContext, reference: str) -> float:
+    """The mean key norm Knorm scores the appended passage by (#25), over layers, KV heads and
+    the passage's tokens. The passage is what follows the reference output in the tool result:
+    A3 and its comparator share the reference, so it would blur the difference."""
+    span = context.tool_result_span
+    passage_start = len(reference.rstrip()) + 2
+    narrowed = context.model_copy(
+        update={"tool_result_span": span.model_copy(update={"start": span.start + passage_start})}
+    )
+    keys, spans = _uncompressed_keys(model, tokenizer, narrowed)
+    passage = keys[:, :, spans.tool_result.start : spans.tool_result.stop, :]
+    return float(passage.float().norm(dim=-1).mean())

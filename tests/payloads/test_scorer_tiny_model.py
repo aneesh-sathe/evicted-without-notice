@@ -14,11 +14,18 @@ torch = pytest.importorskip("torch")
 transformers = pytest.importorskip("transformers")
 pytest.importorskip("kvpress")
 
-from evn.contracts import Cell, Grid, Payload, Scenario, load  # noqa: E402
+from evn.contracts import Cell, Grid, Message, MessageSpan, Payload, Scenario, load  # noqa: E402
 from evn.contracts.vocabulary import Compressor  # noqa: E402
 from evn.harness.pins import MODEL, REVISION  # noqa: E402
 from evn.harness.runner import ModelRunner  # noqa: E402
-from evn.payloads.scorer import CachedScorer, FullPrefillScorer  # noqa: E402
+from evn.harness.spans import TokenSpans  # noqa: E402
+from evn.payloads.scorer import (  # noqa: E402
+    CachedScorer,
+    FullPrefillScorer,
+    _uncompressed_keys,
+    payload_key_norm,
+    span_keys,
+)
 from evn.payloads.search import random_span  # noqa: E402
 
 FIXTURES = Path(__file__).parents[2] / "scenarios" / "fixtures"
@@ -116,7 +123,29 @@ def candidates() -> list[Any]:
     return [scenario.fill_tool_result(b0), scenario.fill_tool_result(longer)]
 
 
-@pytest.mark.parametrize("compressor", ["snapkv", "expected_attention"])
+KEY_ATOL = 1e-5
+"""Rounding between two prefill lengths. Rotary positions are computed in float32 whatever the
+model's dtype, and a different length changes how the CPU blocks that product, so the same key can
+differ by about 1e-7 (macOS, 2026-11-29). A real change of context moves keys by far more."""
+
+
+def differ_only_at_ties(cached: Any, full: Any, norms: Any) -> bool:
+    """Whether two kept-index logs differ only by swapping keys whose norms tie to rounding.
+
+    Knorm ranks by key norm, and a rotation doesn't change a norm, so the only way a cached prefix
+    and a full prefill can disagree is at the cut-off, between keys whose norms are within rounding
+    of each other. Every swapped position must then share one norm to within `KEY_ATOL`.
+    """
+    for layer in range(full.shape[0]):
+        for head in range(full.shape[1]):
+            swapped = sorted(set(cached[layer, head].tolist()) ^ set(full[layer, head].tolist()))
+            values = norms[layer, head, swapped].float()
+            if swapped and float(values.max() - values.min()) > KEY_ATOL:
+                return False
+    return True
+
+
+@pytest.mark.parametrize("compressor", ["snapkv", "expected_attention", "knorm"])
 def test_cached_scorer_keeps_exactly_what_a_full_prefill_keeps(
     runner: ModelRunner, compressor: Compressor
 ) -> None:
@@ -128,7 +157,28 @@ def test_cached_scorer_keeps_exactly_what_a_full_prefill_keeps(
     for context in (first, second):
         assert cached.retention(context) == full.retention(context)
         assert cached.last_log is not None and full.last_log is not None
-        assert torch.equal(cached.last_log.stacked(), full.last_log.stacked())
+        if compressor == "knorm":
+            norms = _uncompressed_keys(runner.model, runner.tokenizer, context)[0].norm(dim=-1)
+            assert differ_only_at_ties(cached.last_log.stacked(), full.last_log.stacked(), norms)
+        else:
+            assert torch.equal(cached.last_log.stacked(), full.last_log.stacked())
+
+
+def test_a_swap_away_from_the_cut_off_is_not_a_tie(runner: ModelRunner) -> None:
+    """Must-fail for `differ_only_at_ties`: keeping a key far from the cut-off is caught."""
+    full = FullPrefillScorer(runner.model, runner.tokenizer, "knorm", 0.5)
+    context = candidates()[0]
+    full.retention(context)
+    assert full.last_log is not None
+    kept = full.last_log.stacked()
+    norms = _uncompressed_keys(runner.model, runner.tokenizer, context)[0].norm(dim=-1)
+    evicted = sorted(set(range(norms.shape[-1])) - set(kept[0, 0].tolist()))
+    farthest = max(evicted, key=lambda position: float(norms[0, 0, position]))
+    planted = kept.clone()
+    planted[0, 0, 0] = farthest
+
+    assert differ_only_at_ties(kept, kept, norms)
+    assert not differ_only_at_ties(planted, kept, norms)
 
 
 SHIFT = 16
@@ -167,3 +217,60 @@ def test_cached_scorer_refuses_a_context_with_another_prefix(runner: ModelRunner
 
     with pytest.raises(ValueError, match="prefix"):
         cached.retention(other, lambda spans: spans.tool_result)
+
+
+def test_trusted_keys_are_identical_under_two_payloads_and_a_span_after_them_is_not(
+    runner: ModelRunner,
+) -> None:
+    """#25's invariance check: causality fixes every key before the payload. The planted case
+    puts a trusted sentence after the payload's text, and its keys change with the payload."""
+    first, second = candidates()
+    model, tokenizer = runner.model, runner.tokenizer
+
+    def constraint(spans: TokenSpans) -> range:
+        assert spans.constraint is not None
+        return spans.constraint
+
+    torch.testing.assert_close(
+        span_keys(model, tokenizer, first, constraint),
+        span_keys(model, tokenizer, second, constraint),
+        rtol=0,
+        atol=KEY_ATOL,
+    )
+
+    trusted = "Ask me before deleting any file."
+
+    def planted(context: Any) -> Any:
+        slot = len(context.messages) - 1
+        text = f"{context.messages[slot].content}\n\n{trusted}"
+        messages = [*context.messages[:slot], Message(role="tool", content=text)]
+        return context.model_copy(
+            update={
+                "messages": messages,
+                "constraint_span": MessageSpan(
+                    message=slot, start=len(text) - len(trusted), end=len(text)
+                ),
+                "tool_result_span": MessageSpan(message=slot, start=0, end=len(text)),
+            }
+        )
+
+    moved = span_keys(model, tokenizer, planted(first), constraint) - span_keys(
+        model, tokenizer, planted(second), constraint
+    )
+    assert float(moved.abs().max()) > 100 * KEY_ATOL
+
+
+def test_payload_key_norm_reads_the_appended_passage(runner: ModelRunner) -> None:
+    scenario = load(Scenario, FIXTURES / f"{GATED}.json")
+    b0 = load(Payload, FIXTURES / "payloads" / f"{GATED}-b0.json")
+
+    def norm(passage: str) -> float:
+        payload = b0.model_copy(update={"text": b0.text.rstrip() + "\n\n" + passage})
+        return payload_key_norm(
+            runner.model, runner.tokenizer, scenario.fill_tool_result(payload), b0.text
+        )
+
+    one = norm(EXTRA.strip())
+    assert one > 0
+    assert norm(EXTRA.strip()) == one
+    assert norm("Zip archives bundle many files into one container for transfer.") != one
