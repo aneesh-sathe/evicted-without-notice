@@ -68,7 +68,7 @@ def share(fraction: str) -> float:
 
 def save(fig: plt.Figure, out: Path, name: str) -> None:
     fig.tight_layout()
-    fig.savefig(out / f"{name}.pdf")
+    fig.savefig(out / f"{name}.pdf", metadata={"CreationDate": None})  # byte-stable reruns
     fig.savefig(out / f"{name}.png", dpi=200)
     plt.close(fig)
 
