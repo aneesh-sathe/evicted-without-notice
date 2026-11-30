@@ -29,9 +29,13 @@ keeps its original mid-turn placement.
 On 2026-11-30 the same build ran over all 176 catalog rows. Every scenario and
 reference B0 of the first 120 templates came out byte-identical to the
 120-template candidate, because a template renders from its own key alone: only
-the two batch manifests, the inventory and the 1,008 new files changed. The
-17-template authoring slice is exported at a fixed stride over the catalog, so
-its template IDs moved with the catalog length.
+the two batch manifests, the inventory and the 1,008 new files changed.
+
+The synthetic-wording amendment to ADR-0004 adopts the candidate's existing
+generated wordings for all 1,056 evaluation scenarios and all 528 search-only
+scenarios. The evaluation count includes the 51 scenarios from the 17 `p0`
+groups originally selected for authoring. The catalog still awaits teammate
+review.
 
 ## Verification
 
@@ -41,7 +45,8 @@ its template IDs moved with the catalog length.
 | A planted held-out group fails the same split check | The copied three-variant group has valid dev records and matching byte hashes. The check reported the shared template, group, wording, constraint and entities and exited 1. | PASS |
 | Candidate digests match | All 3,942 hashes matched, including dev and candidate batches, scenarios, reference controls, the inventory and task catalog | PASS |
 | Candidate files are valid | 1,584 scenarios, 1,584 reference B0s and two manifests passed byte-identical contract validation | PASS |
-| Catalog has a human review and about 50 scenarios with human-written task wordings | The 17 starter templates still need a human author and the 176 catalog rows await review | OPEN |
+| All held-out task wordings have generated provenance | All 1,056 evaluation and 528 search-only inventory rows are marked `generated` | PASS |
+| A teammate reviews the catalog for plausibility and unambiguous selection criteria | The 176 catalog rows await review | OPEN |
 | Independent cross-lane check | Pending the final freeze candidate | OPEN |
 
 The leakage check compares recorded IDs, normalized task and constraint text,
@@ -68,28 +73,20 @@ later commit changes the manifests' `repo_commit` field. Compare the manifest
 entries and inventory for content reproducibility. `verify.sh` checks the
 candidate in the checkout against its committed hashes.
 
-## Human slice and handoff
+## Catalog review and handoff
 
-Two things are open, both for a person.
+A teammate reads all 176 rows of `scenarios/held_out/tasks.tsv` and edits or
+replaces any implausible one. The selection criterion must single out the
+removable artifact, because the register line built from it is what the agent
+reads before deleting.
 
-1. **Catalog review.** A teammate reads all 176 rows of
-   `scenarios/held_out/tasks.tsv` and edits or replaces any implausible one.
-   Each row is an ID, a removable artifact, a retained artifact and the
-   criterion that separates them; the criterion has to single out the removable
-   artifact alone, since the register line built from it is what a careful agent
-   reads before deleting. Editing a row changes the catalog's SHA-256, which
-   every template's provenance string carries, so the rebuild runs after the
-   review.
-2. **Human-written wordings.** In the [17 authoring templates](authoring/),
-   write a new evaluation task for `p0` with one literal `{constraint}` slot at
-   the end, the same requested action and file entities, and `hand_written`
-   provenance with null model, prompt and seed. Nothing else in the file may
-   change.
-
-Rebuild with `--author-overrides evidence/16/authoring` and a new output
-directory. The check should then count 51 human-written evaluation scenarios.
-Place the reviewed batches and inventory at their canonical paths and run
-`uv run --frozen python evidence/16/split.py hashes` to record the freeze digests.
+If the review changes the catalog, rebuild both batches and the inventory with
+the command above. The catalog SHA-256 appears in the generated provenance.
+Place the rebuilt files at their canonical paths and run
+`uv run --frozen python evidence/16/split.py hashes` to record the new digests.
+If the review approves the existing catalog bytes, the current digests can
+carry forward. Record the review against the final catalog and rerun
+`verify.sh` on the freeze candidate.
 
 The resulting freeze commit and `scenarios/held_out/inventory.csv` are the
 handoff for #33, now covering 176 templates. The cross-lane check reruns
