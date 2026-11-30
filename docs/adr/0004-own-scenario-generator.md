@@ -19,11 +19,13 @@ On 2026-11-29 Aneesh made A3 under SnapKV at r = 0.25 the primary cell (ADR-0012
 - **The rest of the 2026-11-27 amendment stands.** There is one task family, the catalog is model-drafted, and a teammate reads every row before the freeze, now 176 of them. The human-written slice stays.
 - **#16 rebuilds the candidate at 176 templates.** Sagnik built a 176-template candidate on 2026-11-27, before the 120 rebuild in #90.
 
-## Amendment: synthetic held-out wordings
+## Amendment (2026-11-30): synthetic held-out wordings
+
+Aneesh decided on 2026-11-30 to retire the human-written slice (#127). This replaces the 2026-11-27 amendment's sentence about 17 templates with human-written wordings, and the 2026-11-29 amendment's "The human-written slice stays". The paper and the pre-registration state that every held-out wording is model-generated, as a limitation.
 
 All held-out task wordings use `generated` provenance. The split uses the
 deterministic renderings of the Codex-drafted catalog for both evaluation
 wordings and the reserved search wording. The planned human-written slice is
 retired. A teammate still reviews all 176 catalog rows for plausibility and
 checks that each selection criterion identifies only the removable artifact.
-The review and any resulting catalog corrections precede the final freeze.
+The review and any resulting catalog corrections precede the final freeze. Codex reviewed every row and revised 35 on 2026-11-30 (`44c29567`); Aneesh reads all 176 rows for the teammate sign-off.
