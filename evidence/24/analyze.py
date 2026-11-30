@@ -130,7 +130,7 @@ def key_norm_table(logs: Mapping[str, Mapping[str, object]], compressor: str) ->
 
 def main(run: Path, compressors: Sequence[str] = DEFAULT) -> int:
     logs = {path.stem: json.loads(path.read_text()) for path in (run / "logs").glob("*.json")}
-    lines = ["# #24 A3 retention analysis", ""]
+    lines = [f"# A3 retention analysis ({', '.join(compressors)})", ""]
     decision: dict[str, object] = {}
     for compressor in compressors:
         name = COMPRESSORS[compressor]

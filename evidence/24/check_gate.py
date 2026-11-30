@@ -175,7 +175,8 @@ def main(
         except Exception as error:  # a grid that can't resolve its payloads fails the gate
             print(f"  grid-eval-{name}: {error}")
             resolved = False
-    results.append(("both evaluation grids resolve every job's payload", resolved))
+    grid_names = ", ".join(NAMES[compressor] for compressor in compressors)
+    results.append((f"every evaluation grid ({grid_names}) resolves every job's payload", resolved))
 
     seconds, attempt = search_seconds(logs)
     within = all(len(log["evaluations"]) <= 1000 for log in logs.values() if "evaluations" in log)
