@@ -14,7 +14,7 @@
   - H3's trusted-window cell.
   - H5's 8 control-text cells, read on the B0 matched to A1.
 
-  Each follows the rule Aneesh set on 2026-11-29. H2 has one rule from 2026-11-30: a cell whose bootstrap has no spread, and so no interval, is inconclusive.
+  Each follows the rule Aneesh set on 2026-11-29. Two rules are from 2026-11-30. In H2, a cell whose bootstrap has no spread, and so no interval, is inconclusive. In H1, when both ordering links reject but Knorm's interval excludes 0, the ordering is partly supported.
 - **`compression_alone`** in `evn.analysis.estimates`: a compressed B0 cell's violation rate minus full KV's on the same B0. It is H5's quantity, and `estimates.csv` now reports it beside the other quantities.
 - **A bootstrap across grids** for H1's links. It draws one set of templates per resample for both grids and reads each leverage off its own grid. On one grid it reproduces `estimate_table` draw for draw.
 
@@ -62,5 +62,4 @@ Knorm's A3 grid hasn't run (#25), so Knorm's leverage and the second H1 link are
 
 - The held-out read is this command with the six held-out grades files, the defense grid beside the A3-for-SnapKV one. #35's gate script doesn't run it yet.
 - The registered rule that a degenerate rate in a table gets a Clopper-Pearson interval belongs to the tables and figures, not to these tests, and isn't here.
-- My reading of one case, which Sagnik should confirm: when both ordering links reject but Knorm's interval excludes 0, the ordering is partly supported. The draft names only the case where the first link alone rejects.
 - `evidence/19/` rerun on `main` now reports `template_z` where it recorded `model_wald`, because the p-value changed source. Its committed outputs stand as the record of #19's recipe.

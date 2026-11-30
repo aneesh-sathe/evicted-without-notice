@@ -7,7 +7,9 @@ Aneesh set each on 2026-11-29, and the plan file names their cells (`TestPlan.or
   the plan's order, is tested on per-template totals like a confirmatory cell
   (`evn.analysis.totals`), under Holm at `alpha` as its own family. The ordering is supported when
   every link rejects with a positive difference and the last cell's 95% leverage interval covers
-  0. When the first link does that and the rest does not hold, it is partly supported.
+  0. When the first link does that and the rest does not hold, it is partly supported: only the
+  first link rejecting (Aneesh, 2026-11-29), or both rejecting while Knorm's interval excludes 0
+  (Aneesh, 2026-11-30).
 - **H2**: each cell's leverage, with its `1 - 2 * alpha` interval (two one-sided tests), must lie
   within plus or minus its margin. It is an intersection-union test, so every cell must pass and
   no correction applies. A cell that fails is inconclusive, never evidence of leverage, and so is
