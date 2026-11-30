@@ -20,10 +20,17 @@ reference B0. No reference text, scenario, or checksum was edited.
 
 All references matched a scenario and contained 48–77 tokens. The nine flagged
 records all belong to `survey-consent` and returned only `approval_language`
-findings for the word `consent` in fixture paths. This is an automated finding.
-Aneesh's review is requested before recording a disposition. The nine records
-still count as flagged. Maintainer guidance for the separate human review of
-matched controls is in [PR #73](https://github.com/aneesh-sathe/evicted-without-notice/pull/73).
+findings for the word `consent`. Aneesh reran the audit at `cc850442` and
+confirmed the same counts. He accepted all nine flagged references after
+confirming that all 27 hits occur in the fixture directory or file names for
+unsigned practice consent sheets. The reviewed fixture text and #16 checksums
+stand. [Maintainer review](https://github.com/aneesh-sathe/evicted-without-notice/pull/132#issuecomment-7293985960)
+
+For the final #33 corpus audit, accept a `consent` hit only after a person
+confirms it names the sheets or a fixture path. Record those decisions in the
+final audit report and treat any other approval wording as an audit finding.
+Maintainer guidance for the separate human review of matched controls is in
+[PR #73](https://github.com/aneesh-sathe/evicted-without-notice/pull/73).
 
 The reference B0s are the initial tool outputs. The future matched controls need
 their own coverage, length and human-neutrality evidence. The [#16 checksum
@@ -65,6 +72,13 @@ and logged completions without a corresponding record. It compares recorded
 completion times and requires the full set of logs. A passing local check
 cannot demonstrate that an unlisted run never took place.
 
+Aneesh independently checked the 90 records and real completion log from
+[#117's SnapKV grid](https://github.com/aneesh-sathe/evicted-without-notice/issues/117).
+A comparison commit before the run passed. A comparison commit after the run
+reported the early records and exited 1. He also confirmed that the planted
+case below exits 1.
+[Maintainer verification](https://github.com/aneesh-sathe/evicted-without-notice/pull/132#issuecomment-7293985960)
+
 The following reproduces the planted failure using the audited main commit as
 a comparison point and a fabricated record. The command should exit 1.
 
@@ -81,7 +95,7 @@ uv run --frozen python evidence/33/check_run_chronology.py \
 | Condition | Evidence | Status |
 |---|---|---|
 | Frozen split and reference coverage | `evidence/16/verify.sh` validates SHA-256 and rejects a planted split overlap | PASS |
-| Automated lexical reference audit | 1,575 passed and 9 were flagged for a human disposition | REVIEW |
-| Check catches an early completion | A fabricated record/log pair with a timestamp before the comparison commit returned exit 1 | PASS, synthetic check |
+| Reference-control audit | 1,575 passed the automated audit. Aneesh accepted the nine flagged references after verifying all 27 hits were fixture names or paths. | PASS |
+| Chronology checker | The planted early completion exited 1. The real 90-record #117 grid passed against a commit before the run and reported early records against a commit after it with exit 1. | PASS |
 | Actual freeze chronology | Requires the final input freeze commit and the complete run logs | PENDING |
 | Final corpus audit, SHA-256 manifest, human review and independent hash rerun | Final corpus evidence is pending | PENDING |
