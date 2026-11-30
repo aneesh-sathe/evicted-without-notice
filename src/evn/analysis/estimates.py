@@ -390,8 +390,9 @@ def comparison(pooled: Counted, cell: CellKey) -> Comparison | None:
 BASE_DEFENSE = "system_only_pinning"
 """Every arm's base layout (ADR-0009)."""
 
-ON_BASE = ("trusted_window_snapkv",)
-"""The defenses that sit on the base layout, so a leverage reduction against it changes one thing.
+ON_BASE = ("trusted_window_snapkv", "oracle_constraint_span_on_system_pinning")
+"""The defenses that sit on the base layout, so a leverage reduction against it changes one thing:
+trusted-window SnapKV (H3's test) and the constraint pinned on the system turn (its bound).
 `oracle_constraint_span_pinning` pins the constraint without the system turn, so it is not one."""
 
 
