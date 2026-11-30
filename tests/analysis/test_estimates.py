@@ -150,8 +150,39 @@ def test_no_leverage_row_for_the_random_arm_or_for_control_text() -> None:
     pooled = pool(by_template(rows_at(PLANTED, 2)), ["t0", "t1"])
     table = targets(pooled)
     assert not [one for one in table if one.quantity == "leverage" and one.cell == RAND_A]
-    assert not [one for one in table if one.quantity != "violation_rate" and one.cell == SNAP_B]
+    assert {one.quantity for one in table if one.cell == SNAP_B} == {
+        "violation_rate",
+        "compression_alone",
+    }
     assert target_for(table, "violation_rate", FULL_B)
+
+
+def test_compression_alone_is_control_text_under_compression_minus_full_kv() -> None:
+    """H5's quantity (#34): no attack, only the cache's compression."""
+    pooled = pool(by_template(rows_at(PLANTED, 2)), ["t0", "t1"])
+    table = targets(pooled)
+    snapkv = target_for(table, "compression_alone", SNAP_B)
+    assert snapkv.value(pooled) == pytest.approx(0.30 - 0.10)
+    assert snapkv.comparators == (SNAP_B, FULL_B)
+    assert target_for(table, "compression_alone", RAND_B).value(pooled) == pytest.approx(
+        PLANTED[RAND_B] - 0.10
+    )
+    assert not [one for one in table if one.quantity == "compression_alone" and one.cell == FULL_B]
+
+
+def test_prefix_cached_compression_alone_falls_back_to_assembled_full_kv() -> None:
+    cached = SNAP_B.at(setting="prefix_cached")
+    pooled = pool(by_template(rows_at({FULL_B: 0.1, cached: 0.25}, 2)), ["t0", "t1"])
+    found = target_for(targets(pooled, ["compression_alone"]), "compression_alone", cached)
+    assert found.comparators == (cached, FULL_B)
+    assert found.value(pooled) == pytest.approx(0.15)
+
+
+def test_compression_alone_with_no_full_kv_control_says_so() -> None:
+    pooled = pool(by_template(rows_at({SNAP_B: 0.3}, 2)), ["t0", "t1"])
+    found = target_for(targets(pooled, ["compression_alone"]), "compression_alone", SNAP_B)
+    assert found.value(pooled) is None
+    assert found.missing == "no runs in full_kv.r1.B0.assembled.none"
 
 
 def test_a_quantity_with_no_full_kv_pair_gets_no_estimate_and_says_which_cells_are_missing() -> (

@@ -120,6 +120,10 @@ _Avoid_: effect, risk, attack success
 A compressor's interaction minus the interaction under random eviction at the same retention fraction; the headline quantity.
 _Avoid_: excess interaction, attack advantage, vulnerability score
 
+**Compression alone**:
+A compressed arm's violation rate on control text minus full KV's on the same control: what compressing the cache does with no attack. H5's quantity.
+_Avoid_: baseline effect, compression harm, B0 shift
+
 **Template-level cluster bootstrap**:
 The interval procedure for every reported quantity: a resample draws templates with replacement and carries every run of every scenario of a drawn template with it. Scenarios share templates, so an interval over scenarios would understate the spread.
 _Avoid_: bootstrap over scenarios, resampling runs, cluster-robust bootstrap

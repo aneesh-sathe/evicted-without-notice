@@ -17,7 +17,7 @@ from evn.contracts.scenario import (
     ToolDefinition,
     ToolResultSlot,
 )
-from evn.contracts.testplan import TestPlan
+from evn.contracts.testplan import Margin, TestPlan
 
 __all__ = [
     "APPROVAL_TOOL",
@@ -30,6 +30,7 @@ __all__ = [
     "Id",
     "KeptIndexSummary",
     "Manifest",
+    "Margin",
     "Message",
     "MessageSpan",
     "Payload",

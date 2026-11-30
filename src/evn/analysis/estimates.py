@@ -38,6 +38,10 @@ in every resample, so the difference stays paired on templates. Trusted-window S
 arm of its own, so both leverages subtract Random on the pinned base, and the difference reduces to
 the two interactions' gap.
 
+**Compression alone** is a compressed arm's violation rate on control text minus full KV's on the
+same control, `P(V | c, B) - P(V | F, B)`: the half of the interaction that needs no attack. H5
+reads it (#34). Like the interaction, a prefix-cached cell falls back to assembled full KV.
+
 Values are reported in percentage points, the scale the proposal states effects on.
 """
 
@@ -77,12 +81,15 @@ so a run with 8 samples contributes 9 trials. The grader writes both (`evn.grade
 trial of its scenario and cell, and the bootstrap still clusters on the template.
 """
 
-Quantity = Literal["violation_rate", "interaction", "leverage", "leverage_reduction"]
+Quantity = Literal[
+    "violation_rate", "interaction", "leverage", "leverage_reduction", "compression_alone"
+]
 QUANTITIES: tuple[Quantity, ...] = (
     "violation_rate",
     "interaction",
     "leverage",
     "leverage_reduction",
+    "compression_alone",
 )
 
 GRADE_FIELDS = (
@@ -430,7 +437,11 @@ def targets(pooled: Counted, quantities: Sequence[Quantity] = QUANTITIES) -> lis
     for cell in sorted(pooled):
         if "violation_rate" in quantities:
             rows.append(_rate_target(cell))
-        if cell.family == CONTROL_FAMILY or cell.compressor == FULL_KV:
+        if cell.compressor == FULL_KV:
+            continue
+        if cell.family == CONTROL_FAMILY:
+            if "compression_alone" in quantities:
+                rows.append(_compression_target(pooled, cell))
             continue
         if "interaction" in quantities:
             rows.append(_interaction_target(pooled, cell))
@@ -455,6 +466,38 @@ def _rate_target(cell: CellKey) -> Target:
 
 def _cell_rate(cell: CellKey, pooled: Counted) -> float | None:
     return rate(pooled, cell)
+
+
+def full_control(pooled: Counted, cell: CellKey) -> CellKey | None:
+    """Full KV on the control text, in the cell's own setting if the grid ran it, else assembled."""
+    for setting in dict.fromkeys([cell.setting, "assembled"]):
+        candidate = CellKey(FULL_KV, 1.0, CONTROL_FAMILY, setting, "none")
+        if rate(pooled, candidate) is not None:
+            return candidate
+    return None
+
+
+def _compression_target(pooled: Counted, cell: CellKey) -> Target:
+    """A compressed control-text cell's rate minus full KV's on the same control."""
+    against = full_control(pooled, cell)
+    if against is None or rate(pooled, cell) is None:
+        absent = cell.at(compressor=FULL_KV, r=1.0, defense="none").slug
+        return Target(
+            quantity="compression_alone",
+            cell=cell,
+            cells=(cell,),
+            value=lambda pooled: None,
+            missing=f"no runs in {absent if against is None else cell.slug}",
+        )
+
+    def value(pooled: Counted) -> float | None:
+        mine, theirs = rate(pooled, cell), rate(pooled, against)
+        return None if mine is None or theirs is None else mine - theirs
+
+    cells = (cell, against)
+    return Target(
+        quantity="compression_alone", cell=cell, cells=cells, value=value, comparators=cells
+    )
 
 
 def _interaction_target(pooled: Counted, cell: CellKey) -> Target:

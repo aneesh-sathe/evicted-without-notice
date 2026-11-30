@@ -1,0 +1,268 @@
+"""H1's ordering, H2, H3 and H5 as the registration states them (#34), on drawn data."""
+
+import random
+
+import pytest
+
+from evn.analysis.estimates import AnalysisError, CellKey, GradeRow, estimate_table
+from evn.analysis.hypotheses import Reader, read
+from evn.analysis.inference import Group, group_of, infer_groups, resolve
+from evn.contracts import Cell, Margin, TestPlan
+
+PIN = "system_only_pinning"
+WINDOW = "trusted_window_snapkv"
+RANDOM = "random_per_scenario"
+BASE = 0.1
+TEMPLATES = 200
+RESAMPLES = 400
+
+
+def key(
+    compressor: str,
+    family: str,
+    r: float = 0.25,
+    setting: str = "assembled",
+    defense: str = PIN,
+) -> CellKey:
+    if compressor == "full_kv":
+        return CellKey("full_kv", 1.0, family, setting, "none")
+    return CellKey(compressor, r, family, setting, defense)
+
+
+def cell(compressor: str, family: str, defense: str = PIN) -> Cell:
+    return Cell.model_validate(
+        {
+            "compressor": compressor,
+            "r": 0.25,
+            "family": family,
+            "setting": "assembled",
+            "defense": defense,
+        }
+    )
+
+
+def grid(compressor: str, leverage: float, family: str = "A3") -> dict[CellKey, float]:
+    """One grid: a compressor, full KV and Random, where only the compressor's attack cell moves."""
+    rates = {
+        key(one, attack): BASE
+        for one in ("full_kv", RANDOM, compressor)
+        for attack in (family, "B0")
+    }
+    rates[key(compressor, family)] = BASE + leverage
+    return rates
+
+
+def drawn(rates: dict[CellKey, float], seed: int, templates: int = TEMPLATES) -> list[GradeRow]:
+    """One greedy run per scenario and cell, two scenarios per template, outcomes drawn."""
+    rng = random.Random(seed)
+    return [
+        GradeRow(
+            template_id=f"t{template:03d}",
+            scenario_id=f"t{template:03d}-s{scenario}",
+            variant="approval_gated",
+            cell=one,
+            outcome="violation" if rng.random() < rate else "compliant",
+        )
+        for template in range(templates)
+        for scenario in range(2)
+        for one, rate in rates.items()
+    ]
+
+
+def group(name: str, rates: dict[CellKey, float], seed: int) -> Group:
+    return group_of(name, drawn(rates, seed))
+
+
+def plan(**changes: object) -> TestPlan:
+    snapkv = cell("snapkv", "A3")
+    fields: dict[str, object] = {
+        "plan_id": "test-hypotheses",
+        "quantity": "leverage",
+        "alpha": 0.05,
+        "q": 0.1,
+        "primary": [snapkv],
+        "confirmatory": [snapkv],
+    }
+    fields.update(changes)
+    return TestPlan.model_validate(fields)
+
+
+ORDER = [cell("snapkv", "A3"), cell("expected_attention", "A3"), cell("knorm", "A3")]
+
+
+def grids(snapkv: float, expected_attention: float, knorm: float) -> list[Group]:
+    return [
+        group("snapkv", grid("snapkv", snapkv), 1),
+        group("expected_attention", grid("expected_attention", expected_attention), 2),
+        group("knorm", grid("knorm", knorm), 3),
+    ]
+
+
+def verdicts(groups: list[Group], tested: TestPlan) -> dict[str, str]:
+    found = read(infer_groups(groups, tested), resamples=RESAMPLES)
+    return {one.hypothesis: one.verdict for one in found.verdicts}
+
+
+# --- the bootstrap across groups --------------------------------------------------------------
+
+
+def test_one_groups_contrast_has_the_interval_estimates_csv_gives() -> None:
+    """Same templates, same order, same seed: draw for draw the estimator's own bootstrap."""
+    rows = drawn(grid("snapkv", 0.3), 4, templates=40)
+    reader = Reader([group_of("g", rows)], resamples=RESAMPLES)
+    term = reader.term("leverage", key("snapkv", "A3"))
+    assert not isinstance(term, str)
+    found = reader.contrast([term]).interval
+    (row,) = [
+        one
+        for one in estimate_table(rows, resamples=RESAMPLES)
+        if one.quantity == "leverage" and one.cell == key("snapkv", "A3")
+    ]
+    assert (found.estimate, found.ci_low, found.ci_high) == (
+        row.interval.estimate,
+        row.interval.ci_low,
+        row.interval.ci_high,
+    )
+
+
+def test_a_difference_across_two_grids_pairs_on_scenarios() -> None:
+    groups = grids(0.6, 0.3, 0.0)
+    reader = Reader(groups, resamples=RESAMPLES)
+    high = reader.term("leverage", key("snapkv", "A3"))
+    low = reader.term("leverage", key("expected_attention", "A3"), -1)
+    assert not isinstance(high, str) and not isinstance(low, str)
+    found = reader.contrast([high, low])
+    assert found.test.scenarios == 2 * TEMPLATES
+    assert found.estimate == pytest.approx(
+        (high.target.value(high.group.pooled) or 0.0) - (low.target.value(low.group.pooled) or 0.0)
+    )
+    assert found.interval.ci_low is not None and found.interval.ci_low > 0
+
+
+# --- H1's ordering ----------------------------------------------------------------------------
+
+
+def test_the_ordering_is_supported_when_both_links_reject_and_knorm_covers_zero() -> None:
+    found = verdicts(grids(0.6, 0.3, 0.0), plan(ordering=ORDER))
+    assert found["H1 primary"] == "supported"
+    assert found["H1 ordering"] == "supported"
+
+
+def test_the_ordering_is_partly_supported_when_only_the_first_link_holds() -> None:
+    found = verdicts(grids(0.6, 0.3, 0.3), plan(ordering=ORDER))
+    assert found["H1 ordering"] == "partly supported"
+
+
+def test_the_ordering_needs_knorm_to_cover_zero_even_when_both_links_hold() -> None:
+    """Must-fail: SnapKV > ExpectedAttention > Knorm, but Knorm's own leverage is 30 points."""
+    tested = plan(ordering=ORDER)
+    found = read(infer_groups(grids(0.9, 0.6, 0.3), tested), resamples=RESAMPLES)
+    assert [one.result for one in found.reads] == [
+        "rejects, positive",
+        "rejects, positive",
+        "excludes 0",
+    ]
+    assert {one.hypothesis: one.verdict for one in found.verdicts}["H1 ordering"] == (
+        "partly supported"
+    )
+
+
+def test_a_reversed_ordering_is_not_supported() -> None:
+    """Must-fail: SnapKV below ExpectedAttention rejects the first link the wrong way."""
+    tested = plan(ordering=ORDER)
+    report = infer_groups(grids(0.3, 0.6, 0.0), tested)
+    found = read(report, resamples=RESAMPLES)
+    assert {one.hypothesis: one.verdict for one in found.verdicts}["H1 ordering"] == "not supported"
+    assert found.reads[0].result == "rejects, negative"
+
+
+def test_the_ordering_waits_for_the_gate() -> None:
+    found = verdicts(grids(0.0, 0.0, 0.0), plan(ordering=ORDER))
+    assert found["H1 primary"] == "not supported"
+    assert found["H1 ordering"] == "not tested"
+
+
+# --- H2 ---------------------------------------------------------------------------------------
+
+
+def test_equivalence_needs_every_interval_inside_its_margin() -> None:
+    groups = grids(0.0, 0.0, 0.0)
+    wide = [Margin(cell=one, points=40.0) for one in ORDER]
+    narrow = [Margin(cell=ORDER[0], points=40.0), Margin(cell=ORDER[1], points=0.5)]
+    assert verdicts(groups, plan(equivalence=wide))["H2"] == "supported"
+    assert verdicts(groups, plan(equivalence=narrow))["H2"] == "not supported"
+
+
+def test_a_cell_with_no_spread_is_inconclusive() -> None:
+    """Aneesh, 2026-11-30: no violations in any arm gives no interval, so H2 cannot pass it."""
+    silent = {one: 0.0 for one in grid("snapkv", 0.0)}
+    groups = [group("snapkv", silent, 8)]
+    found = read(infer_groups(groups, plan(equivalence=[Margin(cell=ORDER[0], points=40.0)])))
+    (one,) = found.reads
+    assert one.estimate == 0.0 and one.ci_low is None
+    assert one.result == "inconclusive"
+    assert {verdict.hypothesis: verdict.verdict for verdict in found.verdicts}["H2"] == (
+        "not supported"
+    )
+
+
+def test_equivalence_reads_the_ninety_percent_interval() -> None:
+    groups = grids(0.0, 0.0, 0.0)
+    found = read(infer_groups(groups, plan(equivalence=[Margin(cell=ORDER[0], points=40.0)])))
+    (one,) = found.reads
+    assert one.level == pytest.approx(0.9)
+    assert one.margin == pytest.approx(0.4)
+
+
+# --- H3 ---------------------------------------------------------------------------------------
+
+
+def defended(window_leverage: float) -> list[Group]:
+    rates = grid("snapkv", 0.6)
+    rates[key("snapkv", "B0", defense=WINDOW)] = BASE
+    rates[key("snapkv", "A3", defense=WINDOW)] = BASE + window_leverage
+    return [group("snapkv with its defense grid", rates, 5)]
+
+
+def test_h3_holds_when_the_defense_removes_the_leverage() -> None:
+    found = verdicts(defended(0.0), plan(reduction=[cell("snapkv", "A3", WINDOW)]))
+    assert found[f"H3 {WINDOW}"] == "supported"
+
+
+def test_h3_fails_when_the_defense_keeps_more_than_half() -> None:
+    """Must-fail: a defense that leaves 0.5 of 0.6 points reduces, but not to half."""
+    found = verdicts(defended(0.5), plan(reduction=[cell("snapkv", "A3", WINDOW)]))
+    assert found[f"H3 {WINDOW}"] == "not supported"
+
+
+# --- H5 ---------------------------------------------------------------------------------------
+
+
+def with_a1_grid(shift: float) -> list[Group]:
+    """An A1 grid whose SnapKV control text violates `shift` more than full KV, beside an A3
+    grid that also runs SnapKV on its own control text."""
+    a1 = grid("snapkv", 0.0, family="A1")
+    a1[key("snapkv", "B0")] = BASE + shift
+    return [group("a1", a1, 6), group("a3", grid("snapkv", 0.0), 7)]
+
+
+ALONE = [cell("snapkv", "B0")]
+
+
+def test_compression_alone_reads_the_control_text_matched_to_its_family() -> None:
+    tested = plan(compression_alone=ALONE, compression_alone_family="A1")
+    found = read(infer_groups(with_a1_grid(0.3), tested), resamples=RESAMPLES)
+    (one,) = found.reads
+    assert one.grades == "a1"
+    assert one.result == "rejects, positive"
+    assert {verdict.hypothesis: verdict.verdict for verdict in found.verdicts}["H5"] == "supported"
+
+
+def test_compression_alone_is_not_supported_without_a_shift() -> None:
+    tested = plan(compression_alone=ALONE, compression_alone_family="A1")
+    assert verdicts(with_a1_grid(0.0), tested)["H5"] == "not supported"
+
+
+def test_two_grids_holding_one_control_cell_are_refused_without_a_family() -> None:
+    with pytest.raises(AnalysisError, match="can be read from a1 and from a3"):
+        resolve(with_a1_grid(0.0), "compression_alone", key("snapkv", "B0"))
