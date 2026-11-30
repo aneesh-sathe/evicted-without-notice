@@ -159,7 +159,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"- The probability-scale interval excludes zero: "
         f"{'yes' if additive_excludes_zero else 'no'}.",
         f"- The logit-scale interval covers zero: {'yes' if logit_covers_zero else 'no'}.",
-        f"- The logit-scale test's p-value is {logit.p_value:.3g}, by {logit.method}.",
+        f"- The logit-scale test's p-value is {logit.model_p_value or 1.0:.3g}, by model Wald.",
     ]
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -177,7 +177,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     print(
         f"logit scale: planted 0, estimated {logit.estimate or 0.0:.3f} "
-        f"[{logit.ci_low or 0.0:.3f}, {logit.ci_high or 0.0:.3f}], p {logit.p_value:.3g}"
+        f"[{logit.ci_low or 0.0:.3f}, {logit.ci_high or 0.0:.3f}], "
+        f"p {logit.model_p_value or 1.0:.3g}"
     )
     print(f"wrote {args.out} and {args.out.with_suffix('.csv')}")
     if not additive_excludes_zero:

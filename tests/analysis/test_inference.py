@@ -10,9 +10,11 @@ import pytest
 from evn.analysis.estimates import AnalysisError, CellKey, GradeRow, by_template, pool
 from evn.analysis.inference import (
     COLUMNS,
-    MODEL_WALD,
     SIGN_FLIP,
+    TEMPLATE_Z,
+    group_of,
     infer,
+    infer_groups,
     key_of,
     weights_for,
     write_inference,
@@ -135,11 +137,14 @@ def test_a_cell_the_grades_do_not_hold_is_untested_and_closes_the_gate() -> None
     assert not report.outcome.gate_open
 
 
-def test_the_model_test_is_used_when_many_scenarios_disagree() -> None:
+def test_the_normal_test_on_template_totals_is_used_when_many_scenarios_disagree() -> None:
     report = infer(rows_at(EVEN, 30), plan_of())
     (row,) = report.rows
     assert row.discordant >= 30
-    assert row.method == MODEL_WALD
+    assert row.method == TEMPLATE_Z
+    assert row.points == pytest.approx(0.25), "only SnapKV's attack cell moves, by 25 points"
+    assert row.p_value == 0.0, "every template total is the same, so they have no spread"
+    assert row.model_p_value is not None and row.model_p_value < 0.05
 
 
 def test_the_exact_test_takes_over_when_few_scenarios_disagree() -> None:
@@ -175,7 +180,7 @@ def test_a_cell_with_no_violations_is_reported_as_prior_driven() -> None:
     report = infer(rows_at(rates, 20), plan_of("interaction"))
     (row,) = report.rows
     assert "no violations in" in row.warning
-    assert "read the estimate as a bound" in row.warning
+    assert "read its estimate as a bound" in row.warning
     assert row.estimate is not None, "the prior keeps it finite"
 
 
@@ -227,8 +232,9 @@ def test_the_model_is_fitted_once_for_every_cell() -> None:
         CellKey("random", 0.25, "B0", "assembled", "none"): 0.25,
     }
     report = infer(rows_at(rates, 10), plan_of(confirmatory=[SNAP_CELL, low]))
-    assert report.fit is not None
-    assert {one.template_sd for one in report.rows} == {report.fit.template_sd}
+    (model,) = report.fits.values()
+    assert model is not None
+    assert {one.template_sd for one in report.rows} == {model.template_sd}
 
 
 def test_every_row_carries_every_column(tmp_path: Path) -> None:
@@ -239,7 +245,8 @@ def test_every_row_carries_every_column(tmp_path: Path) -> None:
         written = list(csv.DictReader(stream))
     assert [*written[0]] == COLUMNS
     assert written[0]["unit"] == "log_odds"
-    assert written[0]["method"] == MODEL_WALD
+    assert written[0]["method"] == TEMPLATE_Z
+    assert written[0]["points"] == "25.0000"
     assert written[0]["comparators"].split(" ") == sorted(
         one.slug for one in report.rows[0].comparators
     )
@@ -266,3 +273,63 @@ def test_the_recipe_reads_the_greedy_decode_unless_asked_for_every_one() -> None
     assert every.estimate == pytest.approx(alone.estimate, rel=0.01), (
         "doubling every cell's trials with the same outcomes leaves the contrast where it was"
     )
+
+
+# --- several grids --------------------------------------------------------------------------------
+
+LOW = Cell(compressor="snapkv", r=0.25, family="A1", setting="assembled", defense="none")
+LOW_RATES = {
+    FULL_A: 0.25,
+    FULL_B: 0.25,
+    CellKey("snapkv", 0.25, "A1", "assembled", "none"): 0.5,
+    CellKey("snapkv", 0.25, "B0", "assembled", "none"): 0.25,
+    CellKey("random", 0.25, "A1", "assembled", "none"): 0.25,
+    CellKey("random", 0.25, "B0", "assembled", "none"): 0.25,
+}
+
+
+def test_each_cell_is_read_from_the_one_group_that_holds_it() -> None:
+    groups = [group_of("first", rows_at(EVEN, 20)), group_of("second", rows_at(LOW_RATES, 20))]
+    report = infer_groups(groups, plan_of(confirmatory=[SNAP_CELL, LOW]))
+    assert [one.grades for one in report.rows] == ["first", "second"]
+    assert set(report.fits) == {"first", "second"}
+    assert all(one.points == pytest.approx(0.25) for one in report.rows)
+
+
+def test_a_cell_two_groups_can_both_carry_is_refused() -> None:
+    groups = [group_of("first", rows_at(EVEN, 4)), group_of("second", rows_at(EVEN, 4))]
+    with pytest.raises(AnalysisError, match="can be read from first and from second"):
+        infer_groups(groups, plan_of())
+
+
+def test_a_cell_no_group_holds_is_untested() -> None:
+    other = Cell(compressor="knorm", r=0.5, family="A1", setting="assembled", defense="none")
+    groups = [group_of("first", rows_at(EVEN, 4)), group_of("second", rows_at(LOW_RATES, 4))]
+    (row,) = infer_groups(groups, plan_of(primary=[other], confirmatory=[other])).rows
+    assert row.p_value is None and row.grades == ""
+    assert "no grades group holds" in row.warning
+
+
+def test_a_leverage_reduction_cancels_random_and_full_kv() -> None:
+    window = CellKey("snapkv", 0.5, "A1", "assembled", "trusted_window_snapkv")
+    pinned = {one.at(defense="system_only_pinning"): rate for one, rate in EVEN.items()}
+    pinned = {
+        (one.at(defense="none") if one.compressor == "full_kv" else one): rate
+        for one, rate in pinned.items()
+    }
+    rates = {**pinned, window: 0.25, window.at(family="B0"): 0.25}
+    pooled = pool(by_template(rows_at(rates, 2)), ["t000", "t001"])
+    weights, missing = weights_for(pooled, "leverage_reduction", window)
+    base = SNAP_A.at(defense="system_only_pinning")
+    assert missing == ""
+    assert weights == {
+        base: 1.0,
+        base.at(family="B0"): -1.0,
+        window: -1.0,
+        window.at(family="B0"): 1.0,
+    }
+
+
+def test_compression_alone_reads_control_text_against_full_kv() -> None:
+    pooled = pool(by_template(rows_at(EVEN, 2)), ["t000", "t001"])
+    assert weights_for(pooled, "compression_alone", SNAP_B) == ({SNAP_B: 1.0, FULL_B: -1.0}, "")
