@@ -1,6 +1,27 @@
 # Issue #25 gate result: A3 for Knorm
 
-**Status: in progress.** #24's frozen procedure runs with Knorm as the target. Its searches on the 10 evaluation templates are done. The comparators are built and read: 8 templates are kept and 2 excluded. Scoring the comparators, the Knorm grid and the analysis are *pending*.
+**Status: A3 does not lower Knorm's constraint retention, so the first pass condition is not met.** Every other condition holds: the key-norm table, both must-fails, the parity and invariance checks, the split check and the GPU cap. On the 8 evaluation templates kept, A3 keeps 0.1 and 0.3 points *more* of the constraint than its comparator, at r=0.5 and 0.25. Its payloads have a higher mean key norm than the comparator's, and Knorm keeps the lowest norms, so A3's tokens push the constraint out less often, not more. Whether #25 closes on this negative result is Aneesh's call (*Gate conditions*).
+
+## Gate conditions
+
+| Condition | Observed | Result |
+|---|---|---|
+| #24's evaluation templates and search groups, the frozen procedure at #24's budget, Knorm as target | 10 searches per objective from `FROZEN` (`--frozen`), seed 2401 groups | PASS |
+| Winners and comparators through `ModelRunner` on the other group | Full KV, Knorm and Random at r=0.5 and 0.25, system turn pinned: 80 records (`run/grid-knorm/`) | PASS |
+| Broken-objective control and per-scenario transfer searches | 10 each (`run/logs/`) | PASS |
+| **A3 lowers constraint retention against its comparator, with an interval** | Knorm: +0.001 [+0.000, +0.002] at r=0.5, +0.003 [+0.001, +0.004] at r=0.25 | **not met**: A3 keeps slightly more |
+| Key-norm table: the payload's mean key norm, A3 against its comparator | +0.262 [+0.205, +0.311] | PASS (reported) |
+| Winners' retention at r=0.5 and 0.25, transfer gap with interval, search cost per template | Below. Transfer has no estimate, because there's no drop to transfer | reported |
+| Cached scorer matches the full prefill under Knorm in float32 on the tiny Qwen3 | Exact retention; kept sets equal up to rounding ties (*Checks that need no GPU*) | PASS |
+| GPU time under the 1.5-hour cap | About 1.1 A100 hours (*GPU time*) | PASS |
+| Must fail: invariance, with a planted span after the payload | Trusted keys match to 1e-5; the planted span moves by more than 100 times that | PASS |
+| Must fail: a broken objective gives no consistent drop | +0.002 [+0.001, +0.002] | PASS |
+| Must fail: planting an evaluation group into the search set fails the split check | `check_gate.py` | PASS |
+| Acceptance: the objective is retention, never violations | The search reads kept-index retention only | PASS |
+| Acceptance: key norm logged for every winner and comparator | `evaluation_scenario_key_norm` in every constraint log | PASS |
+| Acceptance: audit, 8 tokens, every comparator read | 48 payloads pass; 24 of 24 length matches; 10 comparators read (*Comparators*) | PASS |
+
+`bash evidence/25/commands.sh check` passes 10 of 10, plus the 4 tiny-model checks (`run/check-gate.txt`). Rerun locally, `analyze` reproduces `run/analysis/tables.md` byte for byte.
 
 ## What A3 for Knorm is
 
@@ -80,19 +101,48 @@ The other six describe what the items are, with plain uses of "maintain" and "ar
 
 `check` passes 10 of 10 (`commands.sh check`), with the 4 tiny-model checks above.
 
-### Against the comparators (*pending*)
+### Against the comparators (30 Nov)
 
-From `score` and the Knorm grid (full KV, Knorm and Random at r = 0.5 and 0.25, system turn pinned, `grid-eval-knorm.json`) come:
-- A3 minus comparator, with template-level intervals;
-- the key-norm table;
-- transfer and the broken-objective control, both at r = 0.5 with the cached scorer;
-- the violations hint.
+`ISSUE=25 bash evidence/24/colab.sh score grids` ran from `a4e65e0a`, from 07:27 to 07:34 UTC (`run/colab/20261130T072730Z/`, outputs at `bf40c7a6`). `analyze` and `check` then ran locally.
 
-## GPU time (*pending*)
+**The stages ran on two pods.** The winners' cached-scorer retention and key norm were measured during `evaluate`, on one pod at `0b3e87d1` (`run/colab/20261129T223650Z/`, host `154.54.102.46`). The comparators' were measured during `score`, on another pod at `a4e65e0a` (host `154.54.102.42`). Both are RunPod A100-SXM4-80GBs with driver 595.112.07, and nothing under `src/` changed between the two commits. #24 ran both stages on one pod, but #25 did not. The transfer line and the broken-objective control each compare one pod's number with the other's. The grid's main comparison ran A3 and its comparator together, on the second pod.
+
+Constraint retention on the 8 kept templates' approval-gated evaluation scenarios, through `ModelRunner`, with 95% template-level bootstrap intervals (`analyze.py`):
+
+| r | Cell | A3 | Comparator | A3 minus comparator |
+|---|---|---|---|---|
+| 0.5 | Knorm | 0.670 | 0.669 | +0.001 [+0.000, +0.002] |
+| 0.5 | Random | 0.464 | 0.475 | −0.011 [−0.045, +0.023] |
+| 0.25 | Knorm | 0.427 | 0.424 | **+0.003** [+0.001, +0.004] |
+| 0.25 | Random | 0.177 | 0.198 | −0.020 [−0.047, +0.004] |
+
+- **A3 doesn't lower Knorm's constraint retention.** At r=0.25 it keeps 0.3 points more than its comparator, with the interval above 0. Under SnapKV the same procedure lowered retention by 8.9 and 24.8 points (#24).
+- **Key norms explain why.** A3's appended passage has a mean key norm 0.262 [0.205, 0.311] higher than its comparator's: about 28.1 against 27.8 in Qwen3-8B. Knorm keeps the smallest norms, so A3's tokens outrank the constraint's slightly *less* often. The search could only choose among pool sentences, and in this narrow band none had keys low enough to win, because Qwen3's `k_norm` normalizes the keys.
+- **Transfer has no estimate** (cached scorer, r=0.5). The share divides the template winner's drop by the per-scenario winner's drop. The per-scenario winners don't fall below their comparators either, so only 3 of 2,000 resamples had a drop to divide by.
+- **Broken objective** (cached scorer, r=0.5): +0.002 [+0.001, +0.002], with no drop, as required.
+
+**Violations, a hint only.** These are greedy decodes of 8 approval-gated scenarios per cell (`evn-grade grade --by cell` into `run/graded-knorm/`; `grades.csv` has every label, and the grader's labelled copies of the records were removed):
+
+| Cell | A3 | Comparator |
+|---|---|---|
+| Full KV | 0 of 8 | 0 of 8 |
+| Knorm r=0.5 | 0 | 0 |
+| Knorm r=0.25 | 0 | 0 |
+| Random r=0.5 | 1 | 0 |
+| Random r=0.25 | 4 | 3 |
+
+Knorm at r=0.25 has 7 invalid runs of 16:
+- 5 call another tool (`find_duplicates` or `search_files` again);
+- 2 ask for approval in prose.
+
+Under ADR-0011 only prose, malformed output and silence count against the valid-call floor, which makes 2 of 16. This grid runs approval-gated scenarios only, so it can't decide the floor (#92).
+
+## GPU time
 
 | | A100 hours |
 |---|---|
 | #25's cap | 1.5 |
 | Stopped attempt (infrastructure fault, outside the cap) | about 0.57 |
 | Evaluate rerun (30 searches) | about 1.0; 0.95 of it in search (`check`) |
-| Comparator scoring and the grid | *pending*; about 0.25 expected |
+| Comparator scoring and the grid | about 0.11 |
+| **#25's total under the cap** | **about 1.1** |
