@@ -21,7 +21,14 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from evn.analysis.estimates import POINTS, CellKey, Estimate, GradeRow, estimate_table
+from evn.analysis.estimates import (
+    POINTS,
+    AnalysisError,
+    CellKey,
+    Estimate,
+    GradeRow,
+    estimate_table,
+)
 from evn.contracts import RunRecord
 from evn.harness.pins import KV_BYTES_PER_TOKEN
 
@@ -189,12 +196,19 @@ def write_table(table: Sequence[dict[str, str]], path: Path) -> None:
         writer.writerows(table)
 
 
-def write_matched_grades(grades: Path, excluded: set[CellKey], path: Path) -> int:
-    """`grades.csv` without the excluded cells, for `evn-analyze estimate`. Returns rows dropped."""
-    with grades.open(encoding="utf-8") as stream:
-        reader = csv.DictReader(stream)
-        fields = list(reader.fieldnames or [])
-        rows = list(reader)
+def write_matched_grades(grades: Sequence[Path], excluded: set[CellKey], path: Path) -> int:
+    """The grades files as one `grades.csv` without the excluded cells, for `evn-analyze
+    estimate`. Returns rows dropped. The files must share their columns."""
+    fields: list[str] = []
+    rows: list[dict[str, str]] = []
+    for one in grades:
+        with one.open(encoding="utf-8") as stream:
+            reader = csv.DictReader(stream)
+            columns = list(reader.fieldnames or [])
+            if fields and columns != fields:
+                raise AnalysisError(f"{one} has other columns than {grades[0]}")
+            fields = columns
+            rows += list(reader)
     keep = [
         row
         for row in rows

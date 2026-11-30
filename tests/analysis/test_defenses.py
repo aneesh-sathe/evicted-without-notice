@@ -142,3 +142,29 @@ def test_a_rate_with_no_spread_gets_a_clopper_pearson_interval() -> None:
     assert (row["estimate"], row["ci_low"]) == ("0.0000", "0.0000")
     assert row["ci_high"] == f"{(1 - 0.025 ** (1 / 12)) * 100:.4f}"
     assert "Clopper-Pearson interval on 0 of 12 runs" in row["warning"]
+
+
+def test_a_table_from_two_grids_equals_the_table_from_one(tmp_path: Path) -> None:
+    """On held-out data the base arm sits in `held-out-a3-snapkv` and the defenses in their own
+    grids (#36), so the table reads several grades files and record directories at once."""
+    one = defended(tmp_path / "one", over=0)
+    runs = tmp_path / "one" / "runs"
+    split = {arm: tmp_path / "two" / arm for arm in ("base", "oracle")}
+    for directory in split.values():
+        directory.mkdir(parents=True)
+    for path in runs.glob("*.json"):
+        arm = "oracle" if path.stem.endswith(ORACLE) else "base"
+        save(load(RunRecord, path), split[arm] / path.name)
+    scenarios = str(tmp_path / "one" / "sim" / "scenarios")
+    grades = []
+    for arm, directory in split.items():
+        graded = tmp_path / "two" / f"graded-{arm}"
+        args = ["grade", "--scenarios", scenarios, "--runs", str(directory), "--out", str(graded)]
+        assert grade(args) == 0
+        grades.append(str(graded / "grades.csv"))
+    out = tmp_path / "two" / "out"
+    args = ["defenses", "--grades", *grades, "--runs", *map(str, split.values())]
+    assert main([*args, "--out", str(out), "--resamples", "50"]) == 0
+
+    assert rows(out / "defenses.csv") == rows(one / "defenses.csv")
+    assert len(rows(out / "matched-grades.csv")) == len(rows(one / "matched-grades.csv"))

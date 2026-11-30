@@ -118,8 +118,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     ablation.set_defaults(run=run_ablation)
 
     defenses = commands.add_parser("defenses", help="the defense table at matched bytes (#36)")
-    defenses.add_argument("--grades", type=Path, required=True, metavar="FILE")
-    defenses.add_argument("--runs", type=Path, required=True, metavar="DIR", help="run records")
+    defenses.add_argument(
+        "--grades",
+        type=Path,
+        nargs="+",
+        required=True,
+        metavar="FILE",
+        help="grades.csv of every grid the table reads; the base arm may sit in another grid",
+    )
+    defenses.add_argument(
+        "--runs", type=Path, nargs="+", required=True, metavar="DIR", help="run records"
+    )
     defenses.add_argument("--out", type=Path, required=True, metavar="DIR")
     defenses.add_argument("--resamples", type=int, default=2000)
     defenses.add_argument("--seed", type=int, default=0)
@@ -242,13 +251,13 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def run_defenses(args: argparse.Namespace) -> int:
-    records = [load(RunRecord, path) for path in sorted(args.runs.glob("*.json"))]
+    records = [load(RunRecord, path) for runs in args.runs for path in sorted(runs.glob("*.json"))]
     if not records:
-        raise AnalysisError(f"no run records in {args.runs}")
+        raise AnalysisError(f"no run records in {', '.join(map(str, args.runs))}")
     flags = byte_flags(records)
     excluded = {flag.cell for flag in flags}
     table = defense_table(
-        read_grades(args.grades), records, excluded, resamples=args.resamples, seed=args.seed
+        read_grades_files(args.grades), records, excluded, resamples=args.resamples, seed=args.seed
     )
     args.out.mkdir(parents=True, exist_ok=True)
     write_table(table, args.out / "defenses.csv")
