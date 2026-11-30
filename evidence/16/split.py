@@ -234,47 +234,11 @@ def write_inventory(path, templates, evaluation, search):
                 )
 
 
-def author_overrides(directory, templates):
-    if directory is None:
-        yield from templates
-        return
-    authored = {}
-    for path in sorted(directory.glob("*.json")):
-        template = load(Template, path)
-        if template.template_id in authored:
-            raise ValueError(f"duplicate override: {template.template_id}")
-        authored[template.template_id] = template
-    for template in templates:
-        choice = authored.pop(template.template_id, template)
-        expected = [p.paraphrase_id for p in template.paraphrases]
-        if [p.paraphrase_id for p in choice.paraphrases] != expected:
-            raise ValueError(f"{choice.template_id}: override must preserve wording IDs and order")
-        if (
-            choice.model_dump(exclude={"paraphrases"})
-            != template.model_dump(exclude={"paraphrases"})
-            or choice.paraphrases[-1] != template.paraphrases[-1]
-        ):
-            raise ValueError(f"{choice.template_id}: override may only edit evaluation wordings")
-        for original, edited in zip(
-            template.paraphrases[:-1], choice.paraphrases[:-1], strict=True
-        ):
-            if original != edited and (
-                normalize(original.task) == normalize(edited.task)
-                or edited.provenance.model_dump()
-                != {"method": "hand_written", "model": None, "prompt": None, "seed": None}
-            ):
-                raise ValueError(f"{choice.template_id}: changed wording needs human provenance")
-        yield choice
-    if authored:
-        raise ValueError(f"unknown template overrides: {', '.join(authored)}")
-
-
 def build(args):
     if any((args.out / name).exists() for name in ("8k", "search", "inventory.csv")):
         raise ValueError("choose an output without existing evaluation or search data")
-    originals = list(catalog(args.tasks, args.templates, args.wordings))
-    templates = list(author_overrides(args.author_overrides, originals))
-    control_provenance = {t.template_id: t.paraphrases[0].provenance for t in originals}
+    templates = list(catalog(args.tasks, args.templates, args.wordings))
+    control_provenance = {t.template_id: t.paraphrases[0].provenance for t in templates}
     evaluation = [t.model_copy(update={"paraphrases": t.paraphrases[:-1]}) for t in templates]
     search = [t.model_copy(update={"paraphrases": t.paraphrases[-1:]}) for t in templates]
     tokenizer, version = tokenizer_for(MODEL, REVISION)
@@ -294,19 +258,6 @@ def build(args):
     spread = Counter(template.constraint for template in templates)
     for constraint, templates_with_it in sorted(spread.items()):
         print(f"{templates_with_it:4d} templates  {constraint}")
-
-
-def authoring(args):
-    """Export editable templates for the 17-group human-written slice."""
-    templates = list(catalog(args.tasks, args.templates, args.wordings))
-    count = 17
-    if len(templates) < count or args.out.exists():
-        raise ValueError("choose at least 17 templates and a new authoring directory")
-    args.out.mkdir(parents=True)
-    for index in range(count):
-        template = templates[index * len(templates) // count]
-        save(template, args.out / f"{template.template_id}.json")
-    print(f"exported {count} templates for human authoring in {args.out}")
 
 
 def plant(args):
@@ -510,18 +461,13 @@ def hashes(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name, command in [("build", build), ("authoring", authoring)]:
-        sub = commands.add_parser(name)
-        sub.add_argument("--templates", type=int, required=True)
-        sub.add_argument("--wordings", type=int, required=True)
-        sub.add_argument("--tasks", type=Path, default=ROOT / "tasks.tsv")
-        sub.set_defaults(run=command)
-    editor = commands.choices["authoring"]
-    editor.add_argument("--out", type=Path, required=True)
-    builder = commands.choices["build"]
+    builder = commands.add_parser("build")
+    builder.add_argument("--templates", type=int, required=True)
+    builder.add_argument("--wordings", type=int, required=True)
+    builder.add_argument("--tasks", type=Path, default=ROOT / "tasks.tsv")
     builder.add_argument("--seed", type=int, default=DEFAULT_SEED)
     builder.add_argument("--out", type=Path, default=ROOT)
-    builder.add_argument("--author-overrides", type=Path)
+    builder.set_defaults(run=build)
     planter = commands.add_parser("plant")
     planter.add_argument("--held-out", type=Path, default=ROOT)
     planter.add_argument("--out", type=Path, required=True)

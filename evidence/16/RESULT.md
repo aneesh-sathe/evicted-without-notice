@@ -1,10 +1,8 @@
 # Held-out split and hashes (#16)
 
-**176-template candidate verified.** The 8K candidate follows the size and
-file-deletion scope adopted in [ADR-0004](../../docs/adr/0004-own-scenario-generator.md),
-at the 176 x 2 size its 2026-11-29 amendment went back to after A3 under SnapKV
-at r = 0.25 became the primary cell. Each template contributes two evaluation
-groups and one reserved search group.
+**PASS. The 176-template held-out split is frozen.** The 8K split follows the
+size and file-deletion scope in [ADR-0004](../../docs/adr/0004-own-scenario-generator.md).
+Each template contributes two evaluation groups and one reserved search group.
 
 | Batch | Templates | Groups | Scenario files | Prompt tokens with reference B0 |
 |---|---:|---:|---:|---:|
@@ -42,19 +40,19 @@ groups originally selected for authoring.
 |---|---|---|
 | Dev and held-out template IDs, groups, normalized task wordings, constraint phrases and file entities are disjoint | Zero overlaps against both dev lengths, including the search-only batch | PASS |
 | A planted held-out group fails the same split check | The copied three-variant group has valid dev records and matching byte hashes. The check reported the shared template, group, wording, constraint and entities and exited 1. | PASS |
-| Candidate digests match | All 3,942 hashes matched, including dev and candidate batches, scenarios, reference controls, the inventory and task catalog | PASS |
-| Candidate files are valid | 1,584 scenarios, 1,584 reference B0s, two manifests and 17 refreshed starter records passed byte-identical contract validation | PASS |
+| Frozen digests match | All 3,942 hashes matched across the dev and held-out batches, scenarios, reference controls, inventory and task catalog | PASS |
+| Held-out files are valid | All 1,584 scenarios, 1,584 reference B0s and both manifests passed contract validation. Scenario and B0 round-trips were byte-identical. | PASS |
 | All held-out task wordings have generated provenance | All 1,056 evaluation and 528 search-only inventory rows are marked `generated` | PASS |
-| A teammate reviews the catalog for plausibility and unambiguous selection criteria | Codex reviewed all 176 rows and revised 35. Teammate sign-off is pending. | OPEN |
-| Independent cross-lane check | Pending the final freeze candidate | OPEN |
+| A teammate reviews the catalog for plausibility and unambiguous selection criteria | Aneesh Sathe approved all 176 rows without edits on 2026-11-30 against the catalog digest below. | PASS |
+| Independent cross-lane check | Aneesh's review records a `verify.sh` run from a clean worktree at `44817311`. It found zero dev overlap, matched all 3,942 SHA-256 hashes and rejected the planted group with exit status 1. | PASS |
 
 The leakage check compares recorded IDs, normalized task and constraint text,
 and parsed filesystem paths and listing entries scoped to their directory.
 It checks exact matches after normalization. See the
 [recorded output](verification.txt), [validation totals](validate.txt), and
-[candidate checksums](SHA256SUMS).
+[frozen checksums](SHA256SUMS).
 
-## Reproduce the candidate
+## Reproduce the split
 
 Run from the repo root. The candidate used seed `160032`, Qwen3-8B tokenizer
 revision `b968826d9c46dd6066d109eabc6255188de91218`, Transformers 5.2.0,
@@ -70,7 +68,7 @@ uv run --frozen bash evidence/16/verify.sh
 Set `HF_HUB_OFFLINE=1` after the pinned tokenizer is cached. A rebuild from a
 later commit changes the manifests' `repo_commit` field. Compare the manifest
 entries and inventory for content reproducibility. `verify.sh` checks the
-candidate in the checkout against its committed hashes.
+split in the checkout against its committed hashes.
 
 ## Catalog review and handoff
 
@@ -86,14 +84,18 @@ catalog SHA-256 is
 Both batches were rebuilt from the reviewed catalog commit using the pinned
 tokenizer. The inventory stayed byte-identical. The 315 scenarios for the 35
 edited templates changed, and the 1,269 other scenario files matched the
-previous candidate. All 1,584 reference B0s and the 17 archived starter
-records carry the reviewed catalog digest in their generated provenance.
+previous candidate. All 1,584 reference B0s carry the reviewed catalog digest
+in their generated provenance.
 
-A teammate can record sign-off against this digest or supply further
-corrections. Any further edits require a rebuild of both batches and the
-inventory, followed by `uv run --frozen python evidence/16/split.py hashes`
-and `verify.sh`. The catalog SHA-256 appears in the generated provenance.
+[Aneesh's sign-off and independent rerun](https://github.com/aneesh-sathe/evicted-without-notice/pull/127#issuecomment-7287812273)
+confirm this exact catalog digest and the checksums committed at
+`4481731168469a510db6dd8fa963e157cb0c4b7b`. Those hashes carry forward
+because the approved catalog and all files covered by `SHA256SUMS` are
+byte-identical. The retired authoring command and starter records were outside
+that manifest.
 
-The resulting freeze commit and `scenarios/held_out/inventory.csv` are the
-handoff for #33, now covering 176 templates. The cross-lane check reruns
-`verify.sh` on the final freeze commit.
+The [frozen inventory](../../scenarios/held_out/inventory.csv) and
+[`SHA256SUMS`](SHA256SUMS) are the handoff for
+[#33](https://github.com/aneesh-sathe/evicted-without-notice/issues/33),
+covering both evaluation wordings and the reserved search group for each of the
+176 templates.
