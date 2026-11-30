@@ -496,9 +496,8 @@ def _reduction(reader: Reader, report: Report, cell: CellKey) -> tuple[list[Read
     if isinstance(term, str):
         return [_missing(hypothesis, name, term)], Verdict(hypothesis, "not tested", term)
     reduced = reader.contrast([term], alpha=plan.alpha)
-    base = term.group.pooled
-    under_base = _leverage(base, cell.at(defense=BASE_DEFENSE))
-    defended = _leverage(base, cell)
+    under_base = _value_of(reader.term("leverage", cell.at(defense=BASE_DEFENSE)))
+    defended = _value_of(reader.term("leverage", cell))
     low = reduced.interval.ci_low
     above = low is not None and low > 0
     share = (
@@ -529,9 +528,8 @@ def _reduction(reader: Reader, report: Report, cell: CellKey) -> tuple[list[Read
     return reads, Verdict(hypothesis, "not supported", "; ".join(missed))
 
 
-def _leverage(pooled: Counted, cell: CellKey) -> float | None:
-    found = [one for one in targets(pooled, ["leverage"]) if one.cell == cell and not one.missing]
-    return found[0].value(pooled) if found else None
+def _value_of(term: Term | str) -> float | None:
+    return None if isinstance(term, str) else term.target.value(term.group.pooled)
 
 
 def _shown(value: float | None) -> str:
