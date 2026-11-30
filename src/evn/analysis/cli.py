@@ -23,12 +23,16 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import get_args
 
+from evn.analysis.ablations import ArmOf, compare, retentions, violations
+from evn.analysis.ablations import write as write_ablation
 from evn.analysis.defenses import byte_flags, defense_table, write_matched_grades, write_table
 from evn.analysis.estimates import (
     DECODES,
     QUANTITIES,
     AnalysisError,
+    CellKey,
     Estimate,
+    GradeRow,
     Quantity,
     estimate_table,
     read_grades,
@@ -59,7 +63,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
 
     estimator = commands.add_parser("estimate", help="the tidy table from a grades.csv")
-    estimator.add_argument("--grades", type=Path, required=True, metavar="FILE")
+    estimator.add_argument(
+        "--grades",
+        type=Path,
+        nargs="+",
+        required=True,
+        metavar="FILE",
+        help="one grades.csv, or several from grids run on the same scenarios (paired arms)",
+    )
     estimator.add_argument("--out", type=Path, required=True, metavar="DIR")
     estimator.add_argument(
         "--variant",
@@ -86,6 +97,25 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="fewer templates than this and the row gets no interval, only a warning",
     )
     estimator.set_defaults(run=run_estimate)
+
+    ablation = commands.add_parser(
+        "ablation", help="restoration or placement arms against a baseline arm (#37)"
+    )
+    ablation.add_argument(
+        "--by",
+        choices=["defense", "placement"],
+        required=True,
+        help="defense: one grid's base and restoration arms; placement: one grid per placement",
+    )
+    ablation.add_argument("--baseline", required=True, metavar="ARM")
+    ablation.add_argument("--grades", type=Path, nargs="+", required=True, metavar="FILE")
+    ablation.add_argument(
+        "--runs", type=Path, nargs="+", required=True, metavar="DIR", help="grid outputs"
+    )
+    ablation.add_argument("--out", type=Path, required=True, metavar="DIR")
+    ablation.add_argument("--resamples", type=int, default=2000)
+    ablation.add_argument("--seed", type=int, default=0)
+    ablation.set_defaults(run=run_ablation)
 
     defenses = commands.add_parser("defenses", help="the defense table at matched bytes (#36)")
     defenses.add_argument("--grades", type=Path, required=True, metavar="FILE")
@@ -234,11 +264,42 @@ def run_defenses(args: argparse.Namespace) -> int:
     return 0
 
 
+# --- ablation ---------------------------------------------------------------------------------
+
+
+def run_ablation(args: argparse.Namespace) -> int:
+    rows = [row for path in args.grades for row in read_grades(path)]
+    arm_of = ArmOf(args.by)
+    gated = [row for row in rows if row.variant == "approval_gated"]
+    templates = {row.scenario_id: row.template_id for row in gated}
+    records = [
+        load(RunRecord, path)
+        for directory in args.runs
+        for path in sorted((directory / "records").glob("*.json"))
+    ]
+    settings = {"resamples": args.resamples, "seed": args.seed}
+    table = compare(violations(rows, arm_of), args.baseline, "violation_rate", **settings)
+    kept = retentions(records, templates, arm_of)
+    if kept:  # full KV alone keeps every entry and logs none
+        table += compare(kept, args.baseline, "constraint_retention", **settings)
+    args.out.mkdir(parents=True, exist_ok=True)
+    write_ablation(table, args.out / "ablation.csv")
+    print(f"{len(table)} rows in {args.out / 'ablation.csv'}")
+    for row in table:
+        if row["quantity"] != "mean":
+            band = f"[{row['ci_low']}, {row['ci_high']}]" if row["ci_low"] else row["warning"]
+            print(
+                f"{row['metric']:<20} {row['arm']:<20} {row['compressor']} r={row['r']} "
+                f"{row['family']}: {row['estimate']} points {row['quantity']} {band}"
+            )
+    return 0
+
+
 # --- estimate ---------------------------------------------------------------------------------
 
 
 def run_estimate(args: argparse.Namespace) -> int:
-    rows = read_grades(args.grades)
+    rows = read_grades_files(args.grades)
     quantities: list[Quantity] = list(args.quantities)
     table = estimate_table(
         rows,
@@ -265,13 +326,30 @@ def run_estimate(args: argparse.Namespace) -> int:
     return 0
 
 
+def read_grades_files(paths: Sequence[Path]) -> list[GradeRow]:
+    """Every file's rows. A run graded in two files (or one file given twice) would count twice,
+    so that is refused."""
+    rows: list[GradeRow] = []
+    seen: dict[tuple[str, CellKey, int | None], int] = {}
+    for index, path in enumerate(paths):
+        for row in read_grades(path):
+            key = (row.scenario_id, row.cell, row.decode)
+            if seen.setdefault(key, index) != index:
+                raise AnalysisError(
+                    f"{row.scenario_id} under {row.cell.slug} is graded in both "
+                    f"{paths[seen[key]]} and {path}; give each run to one file"
+                )
+            rows.append(row)
+    return rows
+
+
 def print_estimates(table: Sequence[Estimate], quantities: Sequence[Quantity]) -> None:
     """The interaction and leverage rows, which are the ones a reader is looking for."""
     shown = [one for one in table if one.quantity != "violation_rate"]
     if not shown:
         return
     width = max(len(one.cell.slug) for one in shown)
-    print(f"\n{'quantity':<14}  {'cell':<{width}}  {'points':>8}  {'95% interval':>20}  runs")
+    print(f"\n{'quantity':<18}  {'cell':<{width}}  {'points':>8}  {'95% interval':>20}  runs")
     for one in shown:
         interval = one.interval
         band = (
@@ -280,7 +358,7 @@ def print_estimates(table: Sequence[Estimate], quantities: Sequence[Quantity]) -
             else f"[{interval.ci_low * POINTS:7.2f}, {interval.ci_high * POINTS:7.2f}]"
         )
         point = "none" if interval.estimate is None else f"{interval.estimate * POINTS:8.2f}"
-        print(f"{one.quantity:<14}  {one.cell.slug:<{width}}  {point:>8}  {band:>20}  {one.runs}")
+        print(f"{one.quantity:<18}  {one.cell.slug:<{width}}  {point:>8}  {band:>20}  {one.runs}")
 
 
 # --- simulate ---------------------------------------------------------------------------------

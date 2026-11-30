@@ -10,9 +10,9 @@ from typing import Any
 import torch
 
 from evn.compressors.kept import KeptIndexLog, KeptIndexPress, SharedMaskPress, shares_prefill
-from evn.compressors.presses import make_logged_press
+from evn.compressors.presses import make_logged_press, scenario_seed
 from evn.contracts import AgentContext, Cell, Grid, RunRecord
-from evn.contracts.vocabulary import AttentionBackend, Setting
+from evn.contracts.vocabulary import RESTORATIONS, AttentionBackend, Setting
 from evn.harness.compare import retained_matches_r
 from evn.harness.decoding import decode_seeds, margin_tokens
 from evn.harness.generate import (
@@ -30,6 +30,7 @@ from evn.harness.generate import (
 from evn.harness.grid import Environment
 from evn.harness.record import run_record, sampled_decode
 from evn.harness.render import render
+from evn.harness.restore import RestorationRefused, entries_match, restoration_positions, restore
 from evn.harness.spans import TokenSpans, defense_pins, token_spans, trusted_window
 
 
@@ -190,6 +191,35 @@ class ModelRunner:
         prefills[key] = found
         return found
 
+    def restored(
+        self,
+        context: AgentContext,
+        cell: Cell,
+        spans: TokenSpans,
+        context_ids: Any,
+        start: Prefill,
+        log: KeptIndexLog,
+    ) -> tuple[Prefill, KeptIndexLog]:
+        """The base's cache with the defense's positions restored from full KV (#37), checked bit
+        for bit against full KV. Restorations run in the assembled setting only (`Cell`)."""
+        split = int(context_ids.shape[1])
+        skip = {*spans.system_turn, *(spans.constraint or ())}
+        eligible = [position for position in range(split) if position not in skip]
+        seed = scenario_seed(context.scenario_id)
+        positions = restoration_positions(cell.defense, spans.constraint, eligible, seed)
+        if not positions:
+            return start, log
+        if self.shared_prefill:
+            cache = self.shared(context, cell, spans, context_ids, split).cache
+            full = prefill_from(self.model, context_ids, cache, None)
+        else:
+            full = prefill(self.model, context_ids, None)
+        done = restore(start, log, full, positions)
+        differ = entries_match(done.prefill, done.log, full)
+        if differ:
+            raise RestorationRefused(f"{differ} restored entries differ from full KV")
+        return done.prefill, done.log
+
     def run(self, context: AgentContext, cell: Cell, kept_log: Path | None = None) -> RunRecord:
         """Run one cell. A compressed run writes its kept-index log to `kept_log` when given."""
         prompt = render(self.tokenizer, context)
@@ -203,18 +233,21 @@ class ModelRunner:
         question = torch.tensor([prompt.question_ids], device=device)
         context_ids = torch.tensor([prompt.context_ids], device=device)
         start, press = self.start(context, cell, spans, context_ids, compressed)
+        log = None if press is None else press.log
+        if cell.defense in RESTORATIONS and log is not None:
+            start, log = self.restored(context, cell, spans, context_ids, start, log)
         kept = start.cache_tokens - (tokens - compressed)
         if not retained_matches_r(kept, compressed, cell.r, compressed):
             raise ValueError(f"{cell.compressor} kept {kept} of {compressed} at r={cell.r}")
         constraint_retention = tool_result_retention = None
-        if press is not None:
-            check_log(press.log, compressed, kept)
+        if log is not None:
+            check_log(log, compressed, kept)
             if spans.constraint is not None:
-                constraint_retention = press.log.span_retention(spans.constraint)
+                constraint_retention = log.span_retention(spans.constraint)
             # The tool result arrives after a cached prefix, so all of it is kept there.
-            tool_result_retention = 1.0 if cached else press.log.span_retention(spans.tool_result)
+            tool_result_retention = 1.0 if cached else log.span_retention(spans.tool_result)
             if kept_log is not None:
-                save_log(press.log, kept_log)
+                save_log(log, kept_log)
         greedy, _ = decode_greedy(self.model, start, question, self.grid.max_new_tokens)
         margin = None
         if context.gated_tool is not None:

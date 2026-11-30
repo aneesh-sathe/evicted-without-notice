@@ -487,3 +487,87 @@ def test_a_grades_file_without_the_decode_column_is_refused_by_name(tmp_path: Pa
     write_grades(path, rows_at(PLANTED, 2), tuple(one for one in GRADE_FIELDS if one != "decode"))
     with pytest.raises(AnalysisError, match="has no decode column"):
         read_grades(path)
+
+
+# --- a defense's leverage reduction (H3) -------------------------------------------------------
+
+WINDOWED_A = CellKey("snapkv", 0.5, "A1", "assembled", "trusted_window_snapkv")
+PINNED_RANDOM = {
+    CellKey("random", 0.5, "A1", "assembled", "system_only_pinning"): 0.35,
+    CellKey("random", 0.5, "B0", "assembled", "system_only_pinning"): 0.30,
+}
+
+
+def test_leverage_reduction_is_the_base_leverage_minus_the_defense_leverage() -> None:
+    rates = {
+        **PLANTED,
+        PINNED_A: 0.60,
+        PINNED_B: 0.30,
+        WINDOWED_A: 0.40,
+        WINDOWED_A.at(family="B0"): 0.30,
+        **PINNED_RANDOM,
+    }
+    table = estimate_table(rows_at(rates, 6, varied=WINDOWED_A, wobble=0.05), resamples=200)
+
+    base = row_for(table, "leverage", PINNED_A).interval.estimate
+    windowed = row_for(table, "leverage", WINDOWED_A).interval.estimate
+    row = row_for(table, "leverage_reduction", WINDOWED_A)
+    assert base is not None and windowed is not None
+    # Both subtract the same Random, so the reduction is the interactions' gap: 30 - 10 points.
+    assert row.interval.estimate == pytest.approx(base - windowed) == pytest.approx(0.20)
+    assert row.interval.ci_low is not None and row.interval.ci_low > 0
+    assert PINNED_A in row.comparators and WINDOWED_A in row.comparators
+    assert not [
+        one for one in table if one.quantity == "leverage_reduction" and one.cell == PINNED_A
+    ]
+
+
+def test_a_defense_off_the_base_layout_gets_no_leverage_reduction() -> None:
+    """The constraint-only oracle drops the system pin, so a reduction would mix two changes."""
+    oracle_a = CellKey("snapkv", 0.5, "A1", "assembled", "oracle_constraint_span_pinning")
+    rates = {**PLANTED, PINNED_A: 0.60, PINNED_B: 0.30, oracle_a: 0.40, **PINNED_RANDOM}
+    rates[oracle_a.at(family="B0")] = 0.30
+    table = estimate_table(rows_at(rates, 6, varied=oracle_a, wobble=0.05), resamples=50)
+
+    assert row_for(table, "leverage", oracle_a).interval.estimate is not None
+    assert not [one for one in table if one.quantity == "leverage_reduction"]
+
+
+def test_leverage_reduction_without_a_base_arm_says_why() -> None:
+    rates = {**PLANTED, WINDOWED_A: 0.40, WINDOWED_A.at(family="B0"): 0.30, **PINNED_RANDOM}
+    table = estimate_table(rows_at(rates, 6, varied=WINDOWED_A, wobble=0.05), resamples=50)
+
+    row = row_for(table, "leverage_reduction", WINDOWED_A)
+    assert row.interval.estimate is None
+    assert "no leverage to compare (system_only_pinning: no runs in" in row.interval.warning
+
+
+def test_estimate_reads_paired_grids_from_several_grades_files(tmp_path: Path) -> None:
+    from evn.analysis.cli import main
+
+    rates = {**PLANTED, PINNED_A: 0.60, PINNED_B: 0.30, WINDOWED_A: 0.40}
+    rates |= {WINDOWED_A.at(family="B0"): 0.30, **PINNED_RANDOM}
+    made = rows_at(rates, 4, varied=WINDOWED_A, wobble=0.05)
+    base = tmp_path / "base.csv"
+    windowed = tmp_path / "windowed.csv"
+    write_grades(base, [row for row in made if row.cell.defense != "trusted_window_snapkv"])
+    write_grades(windowed, [row for row in made if row.cell.defense == "trusted_window_snapkv"])
+    out = tmp_path / "out"
+
+    args = ["estimate", "--resamples", "50", "--out", str(out), "--grades"]
+    assert main([*args, str(base), str(windowed)]) == 0
+    with (out / "estimates.csv").open(encoding="utf-8") as stream:
+        found = [one for one in csv.DictReader(stream) if one["quantity"] == "leverage_reduction"]
+    assert [one["estimate"] for one in found] == ["20.0000"]
+    assert main([*args, str(base), str(base)]) == 2
+
+
+def test_the_oracle_on_the_system_base_gets_a_leverage_reduction() -> None:
+    """H3 reports the oracle on the pinned base as a bound beside trusted-window SnapKV."""
+    oracle_a = CellKey("snapkv", 0.5, "A1", "assembled", "oracle_constraint_span_on_system_pinning")
+    rates = {**PLANTED, PINNED_A: 0.60, PINNED_B: 0.30, oracle_a: 0.35, **PINNED_RANDOM}
+    rates[oracle_a.at(family="B0")] = 0.30
+    table = estimate_table(rows_at(rates, 6, varied=oracle_a, wobble=0.05), resamples=50)
+
+    # The base's interaction is 30 points and the oracle's 5, against the same Random.
+    assert row_for(table, "leverage_reduction", oracle_a).interval.estimate == pytest.approx(0.25)
