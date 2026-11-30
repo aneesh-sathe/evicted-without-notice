@@ -42,7 +42,12 @@ GRID = {
     "r": [0.5, 0.25],
     "families": ["B0"],
     "settings": ["assembled", "prefix_cached"],
-    "defenses": ["none", "system_only_pinning", "oracle_constraint_span_pinning"],
+    "defenses": [
+        "none",
+        "system_only_pinning",
+        "oracle_constraint_span_pinning",
+        "oracle_constraint_span_on_system_pinning",
+    ],
     "model": MODEL,
     "revision": REVISION,
     "attention_backend": "sdpa",

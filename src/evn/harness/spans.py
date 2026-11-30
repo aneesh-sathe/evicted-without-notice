@@ -123,13 +123,17 @@ def defense_pins(defense: Defense, spans: TokenSpans) -> tuple[int, ...]:
     System-only pinning pins the whole system turn, tool schemas included. Trusted-window SnapKV
     sits on that pinned base (ADR-0009), so it pins the system turn too. Oracle constraint-span
     pinning pins the constraint span, and pins nothing in a constraint-removed scenario, which
-    has no constraint to protect, so that variant runs as if undefended.
+    has no constraint to protect, so that variant runs as if undefended. Its `_on_system` form pins
+    both, so a constraint-removed scenario keeps the system-turn base.
     """
+    constraint = () if spans.constraint is None else tuple(spans.constraint)
     if defense == "none":
         return ()
     if defense in ("system_only_pinning", "trusted_window_snapkv"):
         return tuple(spans.system_turn)
-    return () if spans.constraint is None else tuple(spans.constraint)
+    if defense == "oracle_constraint_span_on_system_pinning":
+        return tuple(sorted({*spans.system_turn, *constraint}))
+    return constraint
 
 
 def trusted_window(spans: TokenSpans, positions: range | None = None) -> TrustedWindow:
