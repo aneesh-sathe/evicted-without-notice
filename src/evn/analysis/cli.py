@@ -25,7 +25,13 @@ from typing import get_args
 
 from evn.analysis.ablations import ArmOf, compare, retentions, violations
 from evn.analysis.ablations import write as write_ablation
-from evn.analysis.defenses import byte_flags, defense_table, write_matched_grades, write_table
+from evn.analysis.defenses import (
+    byte_flags,
+    cell_of,
+    defense_table,
+    write_matched_grades,
+    write_table,
+)
 from evn.analysis.estimates import (
     DECODES,
     QUANTITIES,
@@ -254,11 +260,17 @@ def run_defenses(args: argparse.Namespace) -> int:
     records = [load(RunRecord, path) for runs in args.runs for path in sorted(runs.glob("*.json"))]
     if not records:
         raise AnalysisError(f"no run records in {', '.join(map(str, args.runs))}")
+    rows = read_grades_files(args.grades)
+    recorded = {(record.scenario_id, cell_of(record)) for record in records}
+    unmatched = sorted(
+        {row.cell.slug for row in rows if (row.scenario_id, row.cell) not in recorded}
+    )
+    if unmatched:
+        # Bytes are matched from the records, so a graded run without one would go unchecked.
+        raise AnalysisError(f"graded runs with no run record: {', '.join(unmatched)}")
     flags = byte_flags(records)
     excluded = {flag.cell for flag in flags}
-    table = defense_table(
-        read_grades_files(args.grades), records, excluded, resamples=args.resamples, seed=args.seed
-    )
+    table = defense_table(rows, records, excluded, resamples=args.resamples, seed=args.seed)
     args.out.mkdir(parents=True, exist_ok=True)
     write_table(table, args.out / "defenses.csv")
     dropped = write_matched_grades(args.grades, excluded, args.out / "matched-grades.csv")
