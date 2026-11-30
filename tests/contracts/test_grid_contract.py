@@ -96,3 +96,14 @@ def test_a_grid_runs_every_variant_unless_it_names_some() -> None:
     assert grid(variants=["approval_gated"]).variants == ["approval_gated"]
     with pytest.raises(ValidationError, match="List should have at least 1 item"):
         grid(variants=[])
+
+
+def test_a_grid_with_a_cell_no_rule_allows_is_refused_on_load() -> None:
+    """Restoration runs assembled only, so pairing it with the prefix-cached setting fails here,
+    before any model loads, rather than when the runner builds its jobs."""
+    with pytest.raises(ValidationError, match="runs in the assembled setting only"):
+        grid(
+            compressors=["snapkv"],
+            settings=["assembled", "prefix_cached"],
+            defenses=["system_only_pinning", "constraint_restoration"],
+        )

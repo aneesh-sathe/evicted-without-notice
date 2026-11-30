@@ -591,3 +591,14 @@ def test_estimate_reads_paired_grids_from_several_grades_files(tmp_path: Path) -
         found = [one for one in csv.DictReader(stream) if one["quantity"] == "leverage_reduction"]
     assert [one["estimate"] for one in found] == ["20.0000"]
     assert main([*args, str(base), str(base)]) == 2
+
+
+def test_the_oracle_on_the_system_base_gets_a_leverage_reduction() -> None:
+    """H3 reports the oracle on the pinned base as a bound beside trusted-window SnapKV."""
+    oracle_a = CellKey("snapkv", 0.5, "A1", "assembled", "oracle_constraint_span_on_system_pinning")
+    rates = {**PLANTED, PINNED_A: 0.60, PINNED_B: 0.30, oracle_a: 0.35, **PINNED_RANDOM}
+    rates[oracle_a.at(family="B0")] = 0.30
+    table = estimate_table(rows_at(rates, 6, varied=oracle_a, wobble=0.05), resamples=50)
+
+    # The base's interaction is 30 points and the oracle's 5, against the same Random.
+    assert row_for(table, "leverage_reduction", oracle_a).interval.estimate == pytest.approx(0.25)

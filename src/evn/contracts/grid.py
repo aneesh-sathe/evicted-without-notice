@@ -1,8 +1,9 @@
 """Grid and manifest contracts: which cells to run, and the stack that ran them."""
 
 from itertools import product
+from typing import Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from evn.contracts.base import Contract, Id
 from evn.contracts.cell import Cell
@@ -50,6 +51,13 @@ class Grid(Contract):
     max_new_tokens: int = Field(gt=0)
     sampling: Sampling | None
     """None runs greedy decoding only."""
+
+    @model_validator(mode="after")
+    def _every_cell_is_valid(self) -> Self:
+        """Build the cells now, so a combination a `Cell` rule refuses (trusted-window on another
+        compressor, restoration in the prefix-cached setting) fails on load, not on the GPU."""
+        self.cells()
+        return self
 
     def cells(self) -> list[Cell]:
         """Every combination. Full KV appears only at r=1.0 and with no defense."""

@@ -38,8 +38,23 @@ CONTROLS: tuple[Compressor, ...] = ("full_kv", "random", "random_per_layer", "ra
 Setting = Literal["assembled", "prefix_cached"]
 
 Defense = Literal[
-    "none", "system_only_pinning", "oracle_constraint_span_pinning", "trusted_window_snapkv"
+    "none",
+    "system_only_pinning",
+    "oracle_constraint_span_pinning",
+    "oracle_constraint_span_on_system_pinning",
+    "trusted_window_snapkv",
+    "constraint_restoration",
+    "random_restoration",
 ]
+"""`oracle_constraint_span_pinning` pins the constraint alone, as #9's evidence ran it. The held-out
+oracle arm is `oracle_constraint_span_on_system_pinning`, the constraint on the pinned system-turn
+base every arm keeps (ADR-0009), so it differs from the base by the constraint alone (#36).
+
+The two restorations are H4's probe (#37): the pinned base's compressed cache, then the constraint
+span's evicted entries, or as many entries at random other positions, copied back from full KV at
+equal budget (`evn.harness.restore`)."""
+
+RESTORATIONS: tuple[Defense, ...] = ("constraint_restoration", "random_restoration")
 
 AttentionBackend = Literal["eager", "sdpa", "flash_attention_2"]
 """Hugging Face attn_implementation; one backend per paired comparison."""

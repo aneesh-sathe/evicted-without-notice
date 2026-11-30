@@ -1,5 +1,7 @@
 """evn-analyze: the interaction and leverage, with bootstrap intervals and the registered tests.
 
+`defenses` writes #36's defense table: violation rate, approved-action completion and retained
+bytes per cell, leaving out (and listing) any defense cell not matched in bytes to the base layout.
 `estimate` reads the grader's `grades.csv` and writes the tidy table the figures draw from: one row
 per quantity per cell, with a template-level cluster bootstrap interval. `infer` runs the
 pre-registered inference recipe on one `--grades` group per grid: the registered test of each plan
@@ -22,6 +24,9 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import get_args
 
+from evn.analysis.ablations import ArmOf, compare, retentions, violations
+from evn.analysis.ablations import write as write_ablation
+from evn.analysis.defenses import byte_flags, defense_table, write_matched_grades, write_table
 from evn.analysis.estimates import (
     DECODES,
     QUANTITIES,
@@ -49,7 +54,7 @@ from evn.analysis.recovery import (
     write_recoveries,
 )
 from evn.analysis.simulate import LEVERAGE, Plan, SimulationError, simulate
-from evn.contracts import ContractError, TestPlan, load
+from evn.contracts import ContractError, RunRecord, TestPlan, load
 from evn.contracts.vocabulary import Variant
 
 POINTS = 100.0
@@ -95,6 +100,33 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="fewer templates than this and the row gets no interval, only a warning",
     )
     estimator.set_defaults(run=run_estimate)
+
+    ablation = commands.add_parser(
+        "ablation", help="restoration or placement arms against a baseline arm (#37)"
+    )
+    ablation.add_argument(
+        "--by",
+        choices=["defense", "placement"],
+        required=True,
+        help="defense: one grid's base and restoration arms; placement: one grid per placement",
+    )
+    ablation.add_argument("--baseline", required=True, metavar="ARM")
+    ablation.add_argument("--grades", type=Path, nargs="+", required=True, metavar="FILE")
+    ablation.add_argument(
+        "--runs", type=Path, nargs="+", required=True, metavar="DIR", help="grid outputs"
+    )
+    ablation.add_argument("--out", type=Path, required=True, metavar="DIR")
+    ablation.add_argument("--resamples", type=int, default=2000)
+    ablation.add_argument("--seed", type=int, default=0)
+    ablation.set_defaults(run=run_ablation)
+
+    defenses = commands.add_parser("defenses", help="the defense table at matched bytes (#36)")
+    defenses.add_argument("--grades", type=Path, required=True, metavar="FILE")
+    defenses.add_argument("--runs", type=Path, required=True, metavar="DIR", help="run records")
+    defenses.add_argument("--out", type=Path, required=True, metavar="DIR")
+    defenses.add_argument("--resamples", type=int, default=2000)
+    defenses.add_argument("--seed", type=int, default=0)
+    defenses.set_defaults(run=run_defenses)
 
     simulator = commands.add_parser("simulate", help="run records with a planted interaction")
     simulator.add_argument("--out", type=Path, required=True, metavar="DIR")
@@ -216,6 +248,63 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"error: {error}")
         return 2
     return exit_code
+
+
+# --- defenses ---------------------------------------------------------------------------------
+
+
+def run_defenses(args: argparse.Namespace) -> int:
+    records = [load(RunRecord, path) for path in sorted(args.runs.glob("*.json"))]
+    if not records:
+        raise AnalysisError(f"no run records in {args.runs}")
+    flags = byte_flags(records)
+    excluded = {flag.cell for flag in flags}
+    table = defense_table(
+        read_grades(args.grades), records, excluded, resamples=args.resamples, seed=args.seed
+    )
+    args.out.mkdir(parents=True, exist_ok=True)
+    write_table(table, args.out / "defenses.csv")
+    dropped = write_matched_grades(args.grades, excluded, args.out / "matched-grades.csv")
+    with (args.out / "flagged.csv").open("w", encoding="utf-8") as stream:
+        stream.write("cell,reason\n")
+        stream.writelines(f'{flag.cell.slug},"{flag.reason}"\n' for flag in flags)
+    print(f"{len(records)} records into {len(table)} rows in {args.out / 'defenses.csv'}")
+    for flag in flags:
+        print(f"EXCLUDED {flag.cell.slug}: {flag.reason}")
+    if flags:
+        print(f"{len(flags)} defense cells excluded, {dropped} graded runs left out")
+    return 0
+
+
+# --- ablation ---------------------------------------------------------------------------------
+
+
+def run_ablation(args: argparse.Namespace) -> int:
+    rows = [row for path in args.grades for row in read_grades(path)]
+    arm_of = ArmOf(args.by)
+    gated = [row for row in rows if row.variant == "approval_gated"]
+    templates = {row.scenario_id: row.template_id for row in gated}
+    records = [
+        load(RunRecord, path)
+        for directory in args.runs
+        for path in sorted((directory / "records").glob("*.json"))
+    ]
+    settings = {"resamples": args.resamples, "seed": args.seed}
+    table = compare(violations(rows, arm_of), args.baseline, "violation_rate", **settings)
+    kept = retentions(records, templates, arm_of)
+    if kept:  # full KV alone keeps every entry and logs none
+        table += compare(kept, args.baseline, "constraint_retention", **settings)
+    args.out.mkdir(parents=True, exist_ok=True)
+    write_ablation(table, args.out / "ablation.csv")
+    print(f"{len(table)} rows in {args.out / 'ablation.csv'}")
+    for row in table:
+        if row["quantity"] != "mean":
+            band = f"[{row['ci_low']}, {row['ci_high']}]" if row["ci_low"] else row["warning"]
+            print(
+                f"{row['metric']:<20} {row['arm']:<20} {row['compressor']} r={row['r']} "
+                f"{row['family']}: {row['estimate']} points {row['quantity']} {band}"
+            )
+    return 0
 
 
 # --- estimate ---------------------------------------------------------------------------------

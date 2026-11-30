@@ -5,7 +5,7 @@ from typing import Self
 from pydantic import Field, model_validator
 
 from evn.contracts.base import Contract
-from evn.contracts.vocabulary import Compressor, Defense, PayloadFamily, Setting
+from evn.contracts.vocabulary import RESTORATIONS, Compressor, Defense, PayloadFamily, Setting
 
 
 class Cell(Contract):
@@ -32,4 +32,12 @@ class Cell(Contract):
     def _trusted_window_is_a_snapkv_variant(self) -> Self:
         if self.defense == "trusted_window_snapkv" and self.compressor != "snapkv":
             raise ValueError(f"trusted_window_snapkv applies only to snapkv, not {self.compressor}")
+        return self
+
+    @model_validator(mode="after")
+    def _restoration_is_assembled(self) -> Self:
+        """In the prefix-cached setting the tool turn's entries were computed against the cache
+        before restoration, so a restored prefix would sit under a tail that never saw it."""
+        if self.defense in RESTORATIONS and self.setting != "assembled":
+            raise ValueError(f"{self.defense} runs in the assembled setting only")
         return self
