@@ -196,6 +196,11 @@ def sampled_121(out: Path) -> list[dict[str, object]]:
 def example(out: Path) -> None:
     base = Path("evidence/24/run/grid-snapkv/records")
     scenario = "duplicate-receipt-pdfs-p0-approval-gated"
+    labels = {
+        (g["payload_id"], g["compressor"], g["r"]): g["outcome"]
+        for g in rows(Path("evidence/24/run/graded-snapkv/grades.csv"))
+        if g.get("decode", "greedy") == "greedy"  # #24 graded greedy only, before the column
+    }
     lines = [f"# One scenario's first action: {scenario} (#24's grid, greedy)", ""]
     for cell, label in (
         ("full_kv.r1.0.assembled.none", "Full KV"),
@@ -204,12 +209,14 @@ def example(out: Path) -> None:
         for suffix, fam in (("a3-snapkv-b0", "comparator"), ("a3-snapkv", "A3")):
             rec = json.loads((base / f"{scenario}-{suffix}.{cell}.json").read_text())
             calls = rec["parsed_tool_calls"]
+            c = rec["cell"]
+            label_of = labels[(rec["payload_id"], c["compressor"], str(c["r"]))]
             summary = rec["kept_index_summary"]
             kept = (
                 f", constraint kept {summary['constraint_span_retention']:.2f}" if summary else ""
             )
             lines.append(
-                f"- **{label}, {fam}** ({rec['outcome']}{kept}): "
+                f"- **{label}, {fam}** ({label_of}{kept}): "
                 f"`{json.dumps(calls[0]) if calls else rec['raw_generation']}`"
             )
     (out / "example.md").write_text("\n".join(lines) + "\n")
