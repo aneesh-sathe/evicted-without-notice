@@ -96,8 +96,14 @@ COMPRESSORS: list[Compressor] = [
     "streaming_llm",
     "random",
     "random_per_layer",
+    "random_per_scenario",
 ]
-DEFENSES: list[Defense] = ["none", "system_only_pinning", "oracle_constraint_span_pinning"]
+DEFENSES: list[Defense] = [
+    "none",
+    "system_only_pinning",
+    "oracle_constraint_span_pinning",
+    "oracle_constraint_span_on_system_pinning",
+]
 
 
 @pytest.mark.parametrize("compressor", COMPRESSORS)
@@ -117,11 +123,14 @@ def test_every_defense_keeps_the_same_count_and_its_pins(
             "none": [],
             "system_only_pinning": list(spans.system_turn),
             "oracle_constraint_span_pinning": list(spans.constraint or []),
+            "oracle_constraint_span_on_system_pinning": sorted(
+                {*spans.system_turn, *(spans.constraint or [])}
+            ),
         }[defense]
         assert log["pins"].tolist() == expected_pins
         for row in log["kept"].reshape(-1, 599):
             assert set(expected_pins) <= set(row.tolist())
-        if defense == "oracle_constraint_span_pinning":
+        if defense.startswith("oracle_constraint_span"):
             assert record.kept_index_summary.constraint_span_retention == 1.0
     assert len(set(kept.values())) == 1
 
@@ -269,3 +278,71 @@ def test_prefix_cached_refuses_a_constraint_that_arrives_with_the_tool_result(
     with pytest.raises(ValueError, match="not inside the cached prefix"):
         runner.run(late, cell("snapkv", "none", setting="prefix_cached"), tmp_path / "x")
     assert not (tmp_path / "x").exists()
+
+
+def test_trusted_window_snapkv_keeps_the_same_trusted_entries_whatever_the_payload(
+    runner: ModelRunner, tmp_path: Path
+) -> None:
+    # The fixture's 952-token prefix keeps 476 at r=0.5, fewer than its 497-token pinned system
+    # turn, so this runs at r=0.75, as the prefix-cached test above does.
+    ctx = payload_context(PAYLOADS[0])
+    spans = token_spans(runner.tokenizer, ctx, render(runner.tokenizer, ctx).context_text)
+    split = spans.tool_turn.start
+
+    def trusted(payload_id: str, defense: Defense) -> list[list[int]]:
+        path = tmp_path / f"{payload_id}.{defense}.kept.npz"
+        context_ = payload_context(payload_id)
+        plain = runner.run(context_, cell("snapkv", "system_only_pinning", r=0.75), tmp_path / "x")
+        record = runner.run(context_, cell("snapkv", defense, r=0.75), path)
+        log = stored(path)
+        assert record.kept_index_summary.kept_entries == plain.kept_index_summary.kept_entries
+        assert log["pins"].tolist() == list(spans.system_turn)
+        if defense == "trusted_window_snapkv":
+            assert log["window"].tolist() == list(range(split - 64, split))
+        rows = log["kept"].reshape(LAYERS * KV_HEADS, -1)
+        return [sorted(p for p in row.tolist() if p < split) for row in rows]
+
+    defended = [trusted(payload_id, "trusted_window_snapkv") for payload_id in PAYLOADS]
+    assert all(other == defended[0] for other in defended[1:])
+    # Must fail: plain SnapKV on the same pinned base moves its trusted entries with the payload.
+    plain = [trusted(payload_id, "system_only_pinning") for payload_id in PAYLOADS]
+    assert not all(other == plain[0] for other in plain[1:])
+
+
+def test_trusted_window_snapkv_refuses_a_system_pin_the_trusted_budget_cannot_hold(
+    runner: ModelRunner, tmp_path: Path
+) -> None:
+    message = "cannot pin 497 positions: trusted-window SnapKV keeps 476 of the 952-token"
+    with pytest.raises(PinBudgetError, match=message):
+        runner.run(context(GATED), cell("snapkv", "trusted_window_snapkv"), tmp_path / "x")
+    assert not (tmp_path / "x").exists()
+
+
+@pytest.mark.parametrize("compressor", ["snapkv", "random"])
+def test_restorations_keep_the_base_bytes_and_restore_their_positions(
+    runner: ModelRunner, compressor: Compressor, tmp_path: Path
+) -> None:
+    from evn.compressors.presses import scenario_seed
+    from evn.harness.restore import restoration_positions
+
+    ctx = context(GATED)
+    spans = token_spans(runner.tokenizer, ctx, render(runner.tokenizer, ctx).context_text)
+    assert spans.constraint is not None
+    records = {
+        defense: runner.run(ctx, cell(compressor, defense), tmp_path / f"{defense}.kept.npz")
+        for defense in ("system_only_pinning", "constraint_restoration", "random_restoration")
+    }
+    base = records["system_only_pinning"]
+    for defense, record in records.items():
+        assert record.retained_bytes == base.retained_bytes, defense
+        log = stored(tmp_path / f"{defense}.kept.npz")
+        assert log["pins"].tolist() == list(spans.system_turn)
+    assert records["constraint_restoration"].kept_index_summary.constraint_span_retention == 1.0
+    skip = {*spans.system_turn, *spans.constraint}
+    eligible = [p for p in range(spans.context_tokens) if p not in skip]
+    drawn = restoration_positions(
+        "random_restoration", spans.constraint, eligible, scenario_seed(ctx.scenario_id)
+    )
+    kept = stored(tmp_path / "random_restoration.kept.npz")["kept"]
+    for row in kept.reshape(-1, kept.shape[-1]):
+        assert set(drawn) <= set(row.tolist())

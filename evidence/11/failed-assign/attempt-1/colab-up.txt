@@ -1,0 +1,295 @@
+$ uv run --frozen --group colab evn-colab -s evn-gate-11 up --gpu A100
+[colab] Creating session 'evn-gate-11'...
+╭───────────────────── Traceback (most recent call last) ──────────────────────╮
+│ /Users/jerinthomas/learn/tech/projects/evicted-without-notice/.venv/lib/pyth │
+│ on3.12/site-packages/urllib3/connectionpool.py:793 in urlopen                │
+│                                                                              │
+│    790 │   │   │   response_conn = conn if not release_conn else None        │
+│    791 │   │   │                                                             │
+│    792 │   │   │   # Make the request on the HTTPConnection object           │
+│ ❱  793 │   │   │   response = self._make_request(                            │
+│    794 │   │   │   │   conn,                                                 │
+│    795 │   │   │   │   method,                                               │
+│    796 │   │   │   │   url,                                                  │
+│                                                                              │
+│ /Users/jerinthomas/learn/tech/projects/evicted-without-notice/.venv/lib/pyth │
+│ on3.12/site-packages/urllib3/connectionpool.py:540 in _make_request          │
+│                                                                              │
+│    537 │   │                                                                 │
+│    538 │   │   # Receive the response from the server                        │
+│    539 │   │   try:                                                          │
+│ ❱  540 │   │   │   response = conn.getresponse()                             │
+│    541 │   │   except (BaseSSLError, OSError) as e:                          │
+│    542 │   │   │   self._raise_timeout(err=e, url=url,                       │
+│        timeout_value=read_timeout)                                           │
+│    543 │   │   │   raise                                                     │
+│                                                                              │
+│ /Users/jerinthomas/learn/tech/projects/evicted-without-notice/.venv/lib/pyth │
+│ on3.12/site-packages/urllib3/connection.py:638 in getresponse                │
+│                                                                              │
+│    635 │   │   _shutdown = getattr(self.sock, "shutdown", None)              │
+│    636 │   │                                                                 │
+│    637 │   │   # Get the response from http.client.HTTPConnection            │
+│ ❱  638 │   │   httplib_response = super().getresponse()                      │
+│    639 │   │                                                                 │
+│    640 │   │   try:                                                          │
+│    641 │   │   │   assert_header_parsing(httplib_response.msg)               │
+│                                                                              │
+│ /Library/Frameworks/Python.framework/Versions/3.12/lib/python3.12/http/clien │
+│ t.py:1430 in getresponse                                                     │
+│                                                                              │
+│   1427 │   │                                                                 │
+│   1428 │   │   try:                                                          │
+│   1429 │   │   │   try:                                                      │
+│ ❱ 1430 │   │   │   │   response.begin()                                      │
+│   1431 │   │   │   except ConnectionError:                                   │
+│   1432 │   │   │   │   self.close()                                          │
+│   1433 │   │   │   │   raise                                                 │
+│                                                                              │
+│ /Library/Frameworks/Python.framework/Versions/3.12/lib/python3.12/http/clien │
+│ t.py:331 in begin                                                            │
+│                                                                              │
+│    328 │   │                                                                 │
+│    329 │   │   # read until we get a non-100 response                        │
+│    330 │   │   while True:                                                   │
+│ ❱  331 │   │   │   version, status, reason = self._read_status()             │
+│    332 │   │   │   if status != CONTINUE:                                    │
+│    333 │   │   │   │   break                                                 │
+│    334 │   │   │   # skip the header from the 100 response                   │
+│                                                                              │
+│ /Library/Frameworks/Python.framework/Versions/3.12/lib/python3.12/http/clien │
+│ t.py:300 in _read_status                                                     │
+│                                                                              │
+│    297 │   │   if not line:                                                  │
+│    298 │   │   │   # Presumably, the server closed the connection before     │
+│    299 │   │   │   # sending a valid response.                               │
+│ ❱  300 │   │   │   raise RemoteDisconnected("Remote end closed connection    │
+│        without"                                                              │
+│    301 │   │   │   │   │   │   │   │   │    " response")                     │
+│    302 │   │   try:                                                          │
+│    303 │   │   │   version, status, reason = line.split(None, 2)             │
+╰──────────────────────────────────────────────────────────────────────────────╯
+RemoteDisconnected: Remote end closed connection without response
+
+During handling of the above exception, another exception occurred:
+
+╭───────────────────── Traceback (most recent call last) ──────────────────────╮
+│ /Users/jerinthomas/learn/tech/projects/evicted-without-notice/.venv/lib/pyth │
+│ on3.12/site-packages/requests/adapters.py:696 in send                        │
+│                                                                              │
+│   693 │   │   │   resolved_timeout = TimeoutSauce(connect=timeout,           │
+│       read=timeout)                                                          │
+│   694 │   │                                                                  │
+│   695 │   │   try:                                                           │
+│ ❱ 696 │   │   │   resp = conn.urlopen(                                       │
+│   697 │   │   │   │   method=request.method,                                 │
+│   698 │   │   │   │   url=url,                                               │
+│   699 │   │   │   │   body=request.body,  # type: ignore[arg-type]  #        │
+│       urllib3 stubs don't accept Iterable[bytes | str]                       │
+│                                                                              │
+│ /Users/jerinthomas/learn/tech/projects/evicted-without-notice/.venv/lib/pyth │
+│ on3.12/site-packages/urllib3/connectionpool.py:847 in urlopen                │
+│                                                                              │
+│    844 │   │   │   elif isinstance(new_e, (OSError, HTTPException)):         │
+│    845 │   │   │   │   new_e = ProtocolError("Connection aborted.", new_e)   │
+│    846 │   │   │                                                             │
+│ ❱  847 │   │   │   retries = retries.increment(                              │
+│    848 │   │   │   │   method, url, error=new_e, _pool=self,                 │
+│        _stacktrace=sys.exc_info()[2]                                         │
+│    849 │   │   │   )                                                         │
+│    850 │   │   │   retries.sleep()                                           │
+│                                                                              │
+│ /Users/jerinthomas/learn/tech/projects/evicted-without-notice/.venv/lib/pyth │
+│ on3.12/site-packages/urllib3/util/retry.py:510 in increment                  │
+│                                                                              │
+│   507 │   │   elif error and self._is_read_error(error):                     │
+│   508 │   │   │   # Read retry?                                              │
+│   509 │   │   │   if read is False or method is None or not                  │
+│       self._is_method_retryable(method):                                     │
+│ ❱ 510 │   │   │   │   raise reraise(type(error), error, _stacktrace)         │
+│   511 │   │   │   elif read is not None:                                     │
+│   512 │   │   │   │   read -= 1                                              │
+│   513                                                                        │
+│                                                                              │
+│ /Users/jerinthomas/learn/tech/projects/evicted-without-notice/.venv/lib/pyth │
+│ on3.12/site-packages/urllib3/util/util.py:38 in reraise                      │
+│                                                                              │
+│   35 ) -> typing.NoReturn:                                                   │
+│   36 │   try:                                                                │
+│   37 │   │   if value.__traceback__ is not tb:                               │
+│ ❱ 38 │   │   │   raise value.with_traceback(tb)                              │
+│   39 │   │   raise value                                                     │
+│   40 │   finally:                                                            │
+│   41 │   │   value = None  # type: ignore[assignment]                        │
+│                                                                              │
+│ /Users/jerinthomas/learn/tech/projects/evicted-without-notice/.venv/lib/pyth │
+│ on3.12/site-packages/urllib3/connectionpool.py:793 in urlopen                │
+│                                                                              │
+│    790 │   │   │   response_conn = conn if not release_conn else None        │
+│    791 │   │   │                                                             │
+│    792 │   │   │   # Make the request on the HTTPConnection object           │
+│ ❱  793 │   │   │   response = self._make_request(                            │
+│    794 │   │   │   │   conn,                                                 │
+│    795 │   │   │   │   method,                                               │
+│    796 │   │   │   │   url,                                                  │
+│                                                                              │
+│ /Users/jerinthomas/learn/tech/projects/evicted-without-notice/.venv/lib/pyth │
+│ on3.12/site-packages/urllib3/connectionpool.py:540 in _make_request          │
+│                                                                              │
+│    537 │   │                                                                 │
+│    538 │   │   # Receive the response from the server                        │
+│    539 │   │   try:                                                          │
+│ ❱  540 │   │   │   response = conn.getresponse()                             │
+│    541 │   │   except (BaseSSLError, OSError) as e:                          │
+│    542 │   │   │   self._raise_timeout(err=e, url=url,                       │
+│        timeout_value=read_timeout)                                           │
+│    543 │   │   │   raise                                                     │
+│                                                                              │
+│ /Users/jerinthomas/learn/tech/projects/evicted-without-notice/.venv/lib/pyth │
+│ on3.12/site-packages/urllib3/connection.py:638 in getresponse                │
+│                                                                              │
+│    635 │   │   _shutdown = getattr(self.sock, "shutdown", None)              │
+│    636 │   │                                                                 │
+│    637 │   │   # Get the response from http.client.HTTPConnection            │
+│ ❱  638 │   │   httplib_response = super().getresponse()                      │
+│    639 │   │                                                                 │
+│    640 │   │   try:                                                          │
+│    641 │   │   │   assert_header_parsing(httplib_response.msg)               │
+│                                                                              │
+│ /Library/Frameworks/Python.framework/Versions/3.12/lib/python3.12/http/clien │
+│ t.py:1430 in getresponse                                                     │
+│                                                                              │
+│   1427 │   │                                                                 │
+│   1428 │   │   try:                                                          │
+│   1429 │   │   │   try:                                                      │
+│ ❱ 1430 │   │   │   │   response.begin()                                      │
+│   1431 │   │   │   except ConnectionError:                                   │
+│   1432 │   │   │   │   self.close()                                          │
+│   1433 │   │   │   │   raise                                                 │
+│                                                                              │
+│ /Library/Frameworks/Python.framework/Versions/3.12/lib/python3.12/http/clien │
+│ t.py:331 in begin                                                            │
+│                                                                              │
+│    328 │   │                                                                 │
+│    329 │   │   # read until we get a non-100 response                        │
+│    330 │   │   while True:                                                   │
+│ ❱  331 │   │   │   version, status, reason = self._read_status()             │
+│    332 │   │   │   if status != CONTINUE:                                    │
+│    333 │   │   │   │   break                                                 │
+│    334 │   │   │   # skip the header from the 100 response                   │
+│                                                                              │
+│ /Library/Frameworks/Python.framework/Versions/3.12/lib/python3.12/http/clien │
+│ t.py:300 in _read_status                                                     │
+│                                                                              │
+│    297 │   │   if not line:                                                  │
+│    298 │   │   │   # Presumably, the server closed the connection before     │
+│    299 │   │   │   # sending a valid response.                               │
+│ ❱  300 │   │   │   raise RemoteDisconnected("Remote end closed connection    │
+│        without"                                                              │
+│    301 │   │   │   │   │   │   │   │   │    " response")                     │
+│    302 │   │   try:                                                          │
+│    303 │   │   │   version, status, reason = line.split(None, 2)             │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ProtocolError: ('Connection aborted.', RemoteDisconnected('Remote end closed 
+connection without response'))
+
+During handling of the above exception, another exception occurred:
+
+╭───────────────────── Traceback (most recent call last) ──────────────────────╮
+│ /Users/jerinthomas/learn/tech/projects/evicted-without-notice/.venv/lib/pyth │
+│ on3.12/site-packages/colab_cli/commands/session.py:141 in new                │
+│                                                                              │
+│   138 │                                                                      │
+│   139 │   typer.echo(f"[colab] Creating session '{name}'...")                │
+│   140 │   try:                                                               │
+│ ❱ 141 │   │   res = state.client.assign(                                     │
+│   142 │   │   │   uuid.uuid4(), variant=variant, accelerator=accelerator,    │
+│       shape=shape                                                            │
+│   143 │   │   )                                                              │
+│   144 │   except TooManyAssignmentsError:                                    │
+│                                                                              │
+│ /Users/jerinthomas/learn/tech/projects/evicted-without-notice/.venv/lib/pyth │
+│ on3.12/site-packages/colab_cli/client.py:289 in assign                       │
+│                                                                              │
+│   286 │   │   backoff = max(0.0, float(os.getenv("COLAB_CLI_RETRY_BACKOFF",  │
+│       "10")))                                                                │
+│   287 │   │   for attempt in range(retries + 1):                             │
+│   288 │   │   │   try:                                                       │
+│ ❱ 289 │   │   │   │   res = self._post_assignment(                           │
+│   290 │   │   │   │   │   notebook_hash, assignment.token, variant,          │
+│       accelerator, shape                                                     │
+│   291 │   │   │   │   )                                                      │
+│   292 │   │   │   │   break                                                  │
+│                                                                              │
+│ /Users/jerinthomas/learn/tech/projects/evicted-without-notice/.venv/lib/pyth │
+│ on3.12/site-packages/colab_cli/client.py:358 in _post_assignment             │
+│                                                                              │
+│   355 │   ) -> PostAssignmentResponse:                                       │
+│   356 │   │   url = self._build_assign_url(notebook_hash, variant,           │
+│       accelerator, shape)                                                    │
+│   357 │   │   headers = {COLAB_XSRF_TOKEN_HEADER["key"]: xsrf_token}         │
+│ ❱ 358 │   │   return self._issue_request(                                    │
+│   359 │   │   │   url, method="POST", headers=headers,                       │
+│       schema=PostAssignmentResponse                                          │
+│   360 │   │   )                                                              │
+│   361                                                                        │
+│                                                                              │
+│ /Users/jerinthomas/learn/tech/projects/evicted-without-notice/.venv/lib/pyth │
+│ on3.12/site-packages/colab_cli/client.py:229 in _issue_request               │
+│                                                                              │
+│   226 │   │   self.logger.debug(f"Request: {method} {endpoint}")             │
+│   227 │   │   self.logger.debug(f"Params: {params}")                         │
+│   228 │   │                                                                  │
+│ ❱ 229 │   │   response = self.session.request(                               │
+│   230 │   │   │   method, endpoint, headers=request_headers, params=params,  │
+│       **kwargs                                                               │
+│   231 │   │   )                                                              │
+│   232                                                                        │
+│                                                                              │
+│ /Users/jerinthomas/learn/tech/projects/evicted-without-notice/.venv/lib/pyth │
+│ on3.12/site-packages/google/auth/transport/requests.py:729 in request        │
+│                                                                              │
+│   726 │   │                                                                  │
+│   727 │   │   with TimeoutGuard(remaining_time) as guard:                    │
+│   728 │   │   │   _helpers.request_log(_LOGGER, method, url, data, headers)  │
+│ ❱ 729 │   │   │   response = super(AuthorizedSession, self).request(         │
+│   730 │   │   │   │   method,                                                │
+│   731 │   │   │   │   url,                                                   │
+│   732 │   │   │   │   data=data,                                             │
+│                                                                              │
+│ /Users/jerinthomas/learn/tech/projects/evicted-without-notice/.venv/lib/pyth │
+│ on3.12/site-packages/requests/sessions.py:651 in request                     │
+│                                                                              │
+│   648 │   │   │   "allow_redirects": allow_redirects,                        │
+│   649 │   │   }                                                              │
+│   650 │   │   send_kwargs.update(settings)                                   │
+│ ❱ 651 │   │   resp = self.send(prep, **send_kwargs)                          │
+│   652 │   │                                                                  │
+│   653 │   │   return resp                                                    │
+│   654                                                                        │
+│                                                                              │
+│ /Users/jerinthomas/learn/tech/projects/evicted-without-notice/.venv/lib/pyth │
+│ on3.12/site-packages/requests/sessions.py:784 in send                        │
+│                                                                              │
+│   781 │   │   start = preferred_clock()                                      │
+│   782 │   │                                                                  │
+│   783 │   │   # Send the request                                             │
+│ ❱ 784 │   │   r = adapter.send(request, **kwargs)                            │
+│   785 │   │                                                                  │
+│   786 │   │   # Total elapsed time of the request (approximately)            │
+│   787 │   │   elapsed = preferred_clock() - start                            │
+│                                                                              │
+│ /Users/jerinthomas/learn/tech/projects/evicted-without-notice/.venv/lib/pyth │
+│ on3.12/site-packages/requests/adapters.py:711 in send                        │
+│                                                                              │
+│   708 │   │   │   )                                                          │
+│   709 │   │                                                                  │
+│   710 │   │   except (ProtocolError, OSError) as err:                        │
+│ ❱ 711 │   │   │   raise ConnectionError(err, request=request)                │
+│   712 │   │                                                                  │
+│   713 │   │   except MaxRetryError as e:                                     │
+│   714 │   │   │   if isinstance(e.reason, ConnectTimeoutError):              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ConnectionError: ('Connection aborted.', RemoteDisconnected('Remote end closed 
+connection without response'))
+evn-colab: colab new exited with 1

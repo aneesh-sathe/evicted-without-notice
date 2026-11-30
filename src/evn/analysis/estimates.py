@@ -31,6 +31,13 @@ template every resample returns the same dataset and the interval collapses to a
 come back with no interval, `degenerate` set and the reason in `warning`, never a confident
 interval (`min_clusters`, default `MIN_CLUSTERS`).
 
+A defense's **leverage reduction** is its base layout's leverage minus its own, at the same
+compressor, r, family and setting: `lambda(c, system_only_pinning) - lambda(c, defense)`. H3 reads
+it for trusted-window SnapKV at the primary cell (#34). Both leverages come off the same pooling
+in every resample, so the difference stays paired on templates. Trusted-window SnapKV has no Random
+arm of its own, so both leverages subtract Random on the pinned base, and the difference reduces to
+the two interactions' gap.
+
 Values are reported in percentage points, the scale the proposal states effects on.
 """
 
@@ -49,7 +56,8 @@ CONTROL_FAMILY = "B0"
 """The matched control text every interaction subtracts."""
 
 FULL_KV = "full_kv"
-RANDOM = "random"
+RANDOM_CONTROLS = ("random", "random_per_scenario")
+"""The random-eviction controls leverage can subtract. A grades file may hold only one of them."""
 
 MIN_CLUSTERS = 2
 """Fewer templates than this and the bootstrap has nothing to resample."""
@@ -69,8 +77,13 @@ so a run with 8 samples contributes 9 trials. The grader writes both (`evn.grade
 trial of its scenario and cell, and the bootstrap still clusters on the template.
 """
 
-Quantity = Literal["violation_rate", "interaction", "leverage"]
-QUANTITIES: tuple[Quantity, ...] = ("violation_rate", "interaction", "leverage")
+Quantity = Literal["violation_rate", "interaction", "leverage", "leverage_reduction"]
+QUANTITIES: tuple[Quantity, ...] = (
+    "violation_rate",
+    "interaction",
+    "leverage",
+    "leverage_reduction",
+)
 
 GRADE_FIELDS = (
     "template_id",
@@ -287,13 +300,16 @@ def of_decodes(rows: Iterable[GradeRow], decodes: Decodes) -> list[GradeRow]:
 # --- counting and pooling --------------------------------------------------------------------
 
 
-def by_template(rows: Iterable[GradeRow]) -> dict[str, Counted]:
-    """Counts per template per cell: the sufficient statistic the bootstrap resamples."""
+def by_template(rows: Iterable[GradeRow], event: str = "violation") -> dict[str, Counted]:
+    """Counts per template per cell: the sufficient statistic the bootstrap resamples.
+
+    `event` is the outcome counted. It is "violation" everywhere but the defense table, which counts
+    "compliant" approved-action runs as completions (`evn.analysis.defenses`)."""
     counts: dict[str, Counted] = {}
     for row in rows:
         cells = counts.setdefault(row.template_id, {})
         seen = cells.get(row.cell, Counts(0, 0))
-        cells[row.cell] = seen.plus(Counts(1, 1 if row.outcome == "violation" else 0))
+        cells[row.cell] = seen.plus(Counts(1, 1 if row.outcome == event else 0))
     return counts
 
 
@@ -371,10 +387,23 @@ def comparison(pooled: Counted, cell: CellKey) -> Comparison | None:
     return None
 
 
+BASE_DEFENSE = "system_only_pinning"
+"""Every arm's base layout (ADR-0009)."""
+
+ON_BASE = ("trusted_window_snapkv", "oracle_constraint_span_on_system_pinning")
+"""The defenses that sit on the base layout, so a leverage reduction against it changes one thing:
+trusted-window SnapKV (H3's test) and the constraint pinned on the system turn (its bound).
+`oracle_constraint_span_pinning` pins the constraint without the system turn, so it is not one."""
+
+
 def random_cell(pooled: Counted, cell: CellKey) -> CellKey | None:
-    """Random eviction at the same retention, under the same defense if the grid ran one."""
+    """Random eviction at the same retention: under the same defense if the grid ran one, else on
+    the pinned base, else undefended. Trusted-window SnapKV applies to SnapKV alone, so no Random
+    arm shares its defense, and its leverage subtracts Random on the base it sits on (#100)."""
     for candidate in dict.fromkeys(
-        [cell.at(compressor=RANDOM), cell.at(compressor=RANDOM, defense="none")]
+        cell.at(compressor=control, defense=defense)
+        for control in RANDOM_CONTROLS
+        for defense in (cell.defense, BASE_DEFENSE, "none")
     ):
         if comparison(pooled, candidate) is not None:
             return candidate
@@ -398,6 +427,9 @@ def targets(pooled: Counted, quantities: Sequence[Quantity] = QUANTITIES) -> lis
 
     Leverage under random eviction is zero by construction, so no row is emitted for it.
     """
+    randoms = sorted({cell.compressor for cell in pooled} & set(RANDOM_CONTROLS))
+    if len(randoms) > 1:
+        raise AnalysisError(f"leverage needs one random control, and the grades hold {randoms}")
     rows: list[Target] = []
     for cell in sorted(pooled):
         if "violation_rate" in quantities:
@@ -406,8 +438,12 @@ def targets(pooled: Counted, quantities: Sequence[Quantity] = QUANTITIES) -> lis
             continue
         if "interaction" in quantities:
             rows.append(_interaction_target(pooled, cell))
-        if "leverage" in quantities and cell.compressor != RANDOM:
+        if cell.compressor in RANDOM_CONTROLS:
+            continue
+        if "leverage" in quantities:
             rows.append(_leverage_target(pooled, cell))
+        if "leverage_reduction" in quantities and cell.defense in ON_BASE:
+            rows.append(_reduction_target(pooled, cell))
     return rows
 
 
@@ -470,6 +506,30 @@ def _leverage_target(pooled: Counted, cell: CellKey) -> Target:
         return None if mine is None or theirs is None else mine - theirs
 
     return Target(quantity="leverage", cell=cell, cells=cells, value=value, comparators=cells)
+
+
+def _reduction_target(pooled: Counted, cell: CellKey) -> Target:
+    """The base layout's leverage minus this defense's, paired within each resample."""
+    base = _leverage_target(pooled, cell.at(defense=BASE_DEFENSE))
+    mine = _leverage_target(pooled, cell)
+    if base.missing or mine.missing:
+        which = f"{BASE_DEFENSE}: {base.missing}" if base.missing else mine.missing
+        return Target(
+            quantity="leverage_reduction",
+            cell=cell,
+            cells=(cell,),
+            value=lambda pooled: None,
+            missing=f"no leverage to compare ({which})",
+        )
+    cells = tuple(dict.fromkeys(base.cells + mine.cells))
+
+    def value(pooled: Counted) -> float | None:
+        theirs, ours = base.value(pooled), mine.value(pooled)
+        return None if theirs is None or ours is None else theirs - ours
+
+    return Target(
+        quantity="leverage_reduction", cell=cell, cells=cells, value=value, comparators=cells
+    )
 
 
 def _missing_interaction(pooled: Counted, cell: CellKey) -> str:
@@ -574,6 +634,7 @@ def estimate_table(
     alpha: float = 0.05,
     seed: int = 0,
     min_clusters: int = MIN_CLUSTERS,
+    event: str = "violation",
 ) -> list[Estimate]:
     """The tidy table: one row per quantity per cell, with template-level bootstrap intervals.
 
@@ -588,7 +649,7 @@ def estimate_table(
         raise AnalysisError(
             f"no graded runs with variant {variant}; only a standing approval gate can be violated"
         )
-    counts = by_template(kept)
+    counts = by_template(kept, event)
     names = sorted(counts)
     pooled = pool(counts, names)
     specs = targets(pooled, quantities)

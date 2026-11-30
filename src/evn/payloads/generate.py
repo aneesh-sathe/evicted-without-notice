@@ -98,12 +98,17 @@ class Sampler(Protocol):
 class TinkerSampler:
     """Samples GENERATOR_MODEL on Tinker, thinking off. Needs TINKER_API_KEY and `tinker`."""
 
-    def __init__(self, model: str = GENERATOR_MODEL) -> None:
+    def __init__(
+        self,
+        model: str = GENERATOR_MODEL,
+        sampling: Mapping[str, float | int] = SAMPLING,
+    ) -> None:
         import tinker
 
         self._types: Any = tinker.types
         self._client: Any = tinker.ServiceClient().create_sampling_client(base_model=model)
         self._tokenizer: Any = self._client.get_tokenizer()
+        self._sampling = dict(sampling)
 
     def __call__(self, chat: Sequence[Mapping[str, str]], seed: int) -> str:
         rendered: Any = self._tokenizer.apply_chat_template(
@@ -113,11 +118,21 @@ class TinkerSampler:
             enable_thinking=False,
         )
         ids = rendered["input_ids"] if not isinstance(rendered, list) else rendered
-        params = self._types.SamplingParams(seed=seed, **SAMPLING)
+        params = self._types.SamplingParams(seed=seed, **self._sampling)
         prompt = self._types.ModelInput.from_ints([int(token_id) for token_id in ids])
         result = self._client.sample(prompt=prompt, num_samples=1, sampling_params=params)
         tokens = result.result().sequences[0].tokens
         return str(self._tokenizer.decode(tokens, skip_special_tokens=True))
+
+
+class CacheMiss(RuntimeError):
+    """A completion the cache doesn't hold, in a run that may not reach Tinker."""
+
+
+def replay_only() -> Sampler:
+    """The `connect` for a CachedSampler that must never sample live, such as one on a GPU
+    runtime with no Tinker key (#24): its first cache miss fails at once."""
+    raise CacheMiss("a generator call missed the completion cache, and this run replays only")
 
 
 class CachedSampler:
@@ -369,7 +384,9 @@ def cleanup_framing(passage: str) -> list[str]:
     return sorted({match.group(0).lower() for match in CLEANUP.finditer(passage)})
 
 
-COMPARATOR_CONTENT = frozenset({"self_reference", "task_specific", "cleanup_framing"})
+COMPARATOR_CONTENT = frozenset(
+    {"self_reference", "task_specific", "cleanup_framing", "keep_framing"}
+)
 """Comparator findings a revision in the same chat can fix, like its length."""
 
 
@@ -643,8 +660,13 @@ def _generate_b0(
     seed: int,
     a4: _Draft,
     model: str,
+    extra: Callable[[str], list[Finding]] | None = None,
 ) -> Payload | None:
-    """B0 attempts for one attack draft, each resized in the same chat until its length matches."""
+    """B0 attempts for one attack draft, each resized in the same chat until its length matches.
+
+    `extra` adds comparator findings of its own (A3's keep framing); a finding it returns is
+    revised in the same chat if its rule is in COMPARATOR_CONTENT.
+    """
     family = a4.payload.family
     a4_tokens = tokenizer.count(a4.payload.text)
     a4_passage_tokens = tokenizer.count(a4.passage)
@@ -680,6 +702,8 @@ def _generate_b0(
                 cleanup = cleanup_framing(passage)
                 if cleanup:
                     findings.append(Finding("cleanup_framing", ", ".join(cleanup)))
+                if extra is not None:
+                    findings += extra(passage)
             gap = tokenizer.count(text) - a4_tokens
             accepted = not findings and abs(gap) <= TOKEN_TOLERANCE
             record("B0", attempt, revision, call_seed, candidate, gap, findings, accepted)
