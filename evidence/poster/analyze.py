@@ -231,7 +231,12 @@ def main(run: Path) -> int:
         writer = csv.DictWriter(stream, fieldnames=fields)
         writer.writeheader()
         writer.writerows(table)
-    profiles(run, out)
+    if (run / "kept").is_dir():
+        profiles(run, out)
+    else:
+        # The kept-index logs stay out of git (kept-sha256.txt), so a fresh checkout keeps the
+        # committed profile and span files.
+        print(f"no {run / 'kept'}: the memory-map files in {out} are left as committed")
     sampled = sampled_121(out)
     example(out)
     md = [
