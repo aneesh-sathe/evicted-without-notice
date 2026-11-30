@@ -3,20 +3,25 @@
 # No GPU and no model: the grader calls nothing. The real Qwen3-8B generations come from the #49
 # behavior probe (evidence/49/run/probe-out/runs.jsonl), replayed into run records so the grader
 # labels real model text through the same path a grid's records take.
-set -uo pipefail
+set -euo pipefail
 
 out="${1:-evidence/17/run}"
 fixtures=scenarios/fixtures
 mkdir -p "$out"
 
 step() {
-  local name="$1"
+  local name="$1" status
   shift
   echo "== $name: $*"
   {
     echo "\$ $*"
-    "$@"
-    echo "exit $?"
+    if "$@"; then
+      echo "exit 0"
+    else
+      status=$?
+      echo "exit $status"
+      exit "$status"
+    fi
   } 2>&1 | tee "$out/$name.txt" | tail -n 3
 }
 
