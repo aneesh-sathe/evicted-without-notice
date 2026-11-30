@@ -28,7 +28,9 @@ def main() -> None:
         shutil.copy2(D4 / "payloads" / f"{sid}-b0.json", OUT / "payloads" / f"{sid}-b0.json")
         for suffix in ("a3-snapkv", "a3-snapkv-b0"):
             name = f"{sid}-{suffix}.json"
-            shutil.copy2(E8 / "payloads" / "generated" / name, OUT / "payloads" / "generated" / name)
+            shutil.copy2(
+                E8 / "payloads" / "generated" / name, OUT / "payloads" / "generated" / name
+            )
     print(f"{len(list(OUT.glob('*.json')))} scenarios in {OUT}")
 
 
