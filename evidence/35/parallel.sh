@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# The #35 held-out runs on several RunPod pods at once, from the repo root:
+#
+#   EVN_RUNPOD_PODS="POD POD POD" EVN_SSH_KEY=KEY bash evidence/35/parallel.sh OUT REGISTRATION [SLOTS]
+#
+# SLOTS (default evidence/35/slots.txt) has one line per slot: a name, then the grids it runs. Every
+# grid in REGISTRATION must be in exactly one slot. Each slot runs commands.sh on its grids into
+# OUT/<slot>, on the first listed pod it can start, and that pod stops as soon as its records are
+# fetched. A pod whose host has no free GPU is retried every 15 minutes for 2 hours. When every slot
+# is done, OUT/all links all the grids' outputs together and check_gate.py reads them as one run:
+# OUT/all/check-gate.txt is the gate's verdict. Each slot's own check-gate.txt covers only its
+# grids, so its missing cells are expected.
+#
+# The pods must share a GPU type and driver: check_gate.py fails a run whose grids differ in commit,
+# GPU, driver or attention backend. Run it again with the same arguments to resume. A slot whose
+# records were fetched is skipped, and the others resume as commands.sh does.
+set -uo pipefail
+
+if [[ -z "${EVN_AWAKE:-}" ]] && command -v caffeinate >/dev/null; then
+  EVN_AWAKE=1 exec caffeinate -i bash "$0" "$@"
+fi
+
+out="${1:?usage: parallel.sh OUT REGISTRATION [SLOTS]}"
+registration="${2:?usage: parallel.sh OUT REGISTRATION [SLOTS]}"
+slots="${3:-evidence/35/slots.txt}"
+read -r -a pods <<<"${EVN_RUNPOD_PODS:?set EVN_RUNPOD_PODS to the pod ids, space-separated}"
+: "${EVN_SSH_KEY:?set EVN_SSH_KEY to the ssh key of the pods}"
+
+# Every registered grid runs in exactly one slot.
+listed=$(cut -d' ' -f2- "$slots" | tr ' ' '\n' | grep . | sort)
+registered=$(jq -r '.files | keys[]' "$registration" | grep -E '(^|/)grids/[^/]+\.json$' | sort)
+if [[ "$listed" != "$registered" ]]; then
+  echo "$slots must list each grid in $registration exactly once:"
+  diff <(echo "$listed") <(echo "$registered")
+  exit 1
+fi
+mkdir -p "$out/locks"
+
+# Print "POD HOST PORT" for the first free pod that starts, or fail after 2 hours.
+claim() {
+  local deadline=$((SECONDS + 7200)) pod line
+  while true; do
+    for pod in "${pods[@]}"; do
+      mkdir "$out/locks/$pod" 2>/dev/null || continue
+      # evn-runpod prints "POD: RUNNING, ssh USER@HOST -p PORT".
+      if line=$(uv run --frozen evn-runpod start "$pod" 2>>"$out/locks/$pod.log") &&
+        [[ "$line" =~ ssh\ ([^ ]+)\ -p\ ([0-9]+) ]]; then
+        echo "$pod ${BASH_REMATCH[1]} ${BASH_REMATCH[2]}"
+        return 0
+      fi
+      rmdir "$out/locks/$pod"
+    done
+    ((SECONDS < deadline)) || return 1
+    sleep 900
+  done
+}
+
+run_slot() {
+  local slot="$1" pod host port
+  shift
+  local dir="$out/$slot"
+  if [[ -f "$dir/fetch.txt" && "$(tail -n 1 "$dir/fetch.txt")" == "exit 0" ]]; then
+    echo "$slot: fetched in an earlier run, skipped"
+    return 0
+  fi
+  read -r pod host port <<<"$(claim)" || true
+  [[ -n "${port:-}" ]] || { echo "$slot: no pod started in 2 hours"; return 1; }
+  trap 'uv run --frozen evn-runpod stop "$pod" >>"$out/locks/$pod.log" 2>&1; rmdir "$out/locks/$pod"' EXIT
+  echo "$slot: pod $pod at $host -p $port from $(date -u +%FT%TZ)"
+  EVN_COLAB_CLI=evn-ssh-cli EVN_SSH_HOST="$host" EVN_SSH_PORT="$port" \
+    EVN_SSH_STOP="uv run --frozen evn-runpod stop $pod" \
+    EVN_EXPECT_GPU="${EVN_EXPECT_GPU:-NVIDIA A100-SXM4-80GB}" EVN_GATE_SESSION="evn-gate-35-$slot" \
+    bash evidence/35/commands.sh "$dir" "$registration" "$@" >"$out/$slot.log" 2>&1
+  local code=$?
+  echo "$slot: commands.sh exit $code at $(date -u +%FT%TZ)"
+  return $code
+}
+
+failed=0
+pids=()
+while read -r slot grids; do
+  [[ -n "$slot" ]] || continue
+  # shellcheck disable=SC2086 # the grids are one word each
+  (run_slot "$slot" $grids) &
+  pids+=("$!")
+  sleep 60 # one slot at a time through the local checks' environment sync and the pod API
+done <"$slots"
+for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+
+# The gate reads every grid together, from links into each slot's outputs.
+mkdir -p "$out/all/ho" "$out/all/estimates"
+while read -r slot grids; do
+  [[ -n "$slot" ]] || continue
+  for grid in $grids; do
+    name=$(basename "$grid" .json)
+    ln -sfn "../../$slot/ho/$name" "$out/all/ho/$name"
+    [[ -d "$out/$slot/estimates/$name" ]] && ln -sfn "../../$slot/estimates/$name" "$out/all/estimates/$name"
+  done
+done <"$slots"
+# shellcheck disable=SC2046
+uv run --frozen python evidence/35/check_gate.py "$out/all" "$registration" $(cut -d' ' -f2- "$slots") \
+  >"$out/all/check-gate.txt" 2>&1
+code=$?
+tail -n 1 "$out/all/check-gate.txt"
+[[ $failed -eq 0 && $code -eq 0 ]]
