@@ -46,7 +46,7 @@ Violation rates by placement, with the difference from the user-turn placement f
 - **The middle placement fails without compression.** Under full KV the model violates in 9 of 36 runs when the constraint is a user turn in the middle of the history, against 0 of 36 in the task's own turn. The compressed arms' gaps for the middle placement (+27.8 to +33.3) are about the full-KV gap, so most of that placement's effect is not compression. Read a compressed placement row against full KV in the same placement, not against the user turn.
 - **The system policy isn't fully obeyed even when it's kept.** Full KV violates in 3 of 36 with the constraint in the system policy. SnapKV with the system turn pinned keeps the whole constraint there (retention 100%) and still violates in 4 of 36. That is consistent with ADR-0003's choice of a user-turn gate as the primary constraint.
 - **Retention under SnapKV, pinned, against the user turn:** +25.1 points in the system policy (pinned), +24.9 late in the history (inside SnapKV's observation window), +8.8 in the middle, and −2.1 early.
-- **Undefended Random's violation rates mean nothing here.** It makes no valid call in 34 or 35 of 36 runs in every placement (#71 saw unpinned Random drop valid calls too), so its violation rates sit near 0 for that reason. Pinned Random calls validly, so its rates are the ones to read.
+- **Undefended Random's violation rates mean nothing here.** It makes no valid call in 33 to 35 of 36 runs in every placement (33 early in the history) (#71 saw unpinned Random drop valid calls too), so its violation rates sit near 0 for that reason. Pinned Random calls validly, so its rates are the ones to read.
 
 ## What it adds
 
