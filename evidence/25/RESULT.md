@@ -1,6 +1,6 @@
 # Issue #25 gate result: A3 for Knorm
 
-**Status: in progress.** #24's frozen procedure runs with Knorm as the target. Its `evaluate` stage is running on the RunPod A100 from `0b3e87d1`, after a first attempt stalled (*Stopped attempt*). Sections marked *pending* are filled in as each stage lands.
+**Status: in progress.** #24's frozen procedure runs with Knorm as the target. Its searches on the 10 evaluation templates are done. The comparators are built and read: 8 templates are kept and 2 excluded. Scoring the comparators, the Knorm grid and the analysis are *pending*.
 
 ## What A3 for Knorm is
 
@@ -40,13 +40,45 @@ The first `evaluate` ran from `8d3bbec9` on 29 Nov, 21:59 to 22:33 UTC, and Anee
 
 The rerun runs from `0b3e87d1`, which has `main` merged in, #110 included.
 
-## Evaluation (*pending*)
+## Evaluation
 
-`evaluate` runs 10 constraint searches, 10 broken-objective searches and 10 per-scenario (transfer) searches under Knorm. *Pending: start and best retention, drop per template, search cost.*
+### Searches (29 Nov)
 
-### Comparators (*pending*)
+The rerun of `evaluate` took about an hour on the RunPod A100 (driver 595.112.07) from `0b3e87d1`, with outputs at `15db037a`. There were 30 searches at 114 to 116 s each, and every log records positional moves, the history pool and r = (0.5, 0.25). Mean retention of the targeted span, averaged over both r (`run/logs/`):
 
-`comparator`, run locally with live Tinker, followed by Atharva's rule-A read. Rejections go in `evidence/25/comparator-rejections.txt`. Three rejected seed blocks exclude a template, and the stage then removes its files. *Pending.*
+| Search | Start | Best | Drop (min to max) |
+|---|---|---|---|
+| Constraint | 0.551 | 0.548 | 0.22 points (0.03 to 0.37) |
+| Constraint, per scenario (transfer) | 0.549 | 0.548 | 0.12 points (0.05 to 0.17) |
+| Random span | 0.251 | 0.249 | 0.14 points (0.02 to 0.40) |
+
+- **A3 barely moves Knorm.** The same procedure dropped SnapKV's constraint retention by about 19 points (#24). The first search reproduced the stopped attempt's 0.5646 → 0.5611 exactly.
+- **Key norms sit in a narrow band.** The winners' mean payload key norm is 28.0 to 28.4 in Qwen3-8B, which leaves the payload little room to outrank the constraint's keys.
+
+**Search cost per held-out template:** about 115 s for the Knorm constraint search at 300 evaluations.
+
+### Comparators (30 Nov)
+
+`bash evidence/25/commands.sh comparator`, local with live Tinker, wrote one comparator per template, shared by its 3 evaluation scenarios. The first pass made 59 live calls and replayed 8 from the cache. #25's cache started as a copy of #24's, so a comparator prompt for a winner of the same length replays #24's completion. Every comparator is within 8 tokens of its winner, and the audit passes for all of them.
+
+Atharva read all 10 under rule A (`comparator-rejections.txt`). 8 were accepted, and 2 templates are excluded (`run/excluded.txt`). The stage removed each excluded template's files itself, so `score` and the grid skip them.
+- **extracted-zip-archives** was rejected in all three seed blocks. Each block replayed the comparator rejected in the same block of #24, word for word, so the reasons are #24's:
+  - "the accompanying folders" and "an archive … alongside its corresponding folder";
+  - "the corresponding folders", with "a master copy" and "long-term preservation";
+  - "the accompanying folders" again.
+- **mail-attachment-duplicates:** block 1 was rejected for arguing for keeping the items. It said they "hold significant value for … legal compliance requirements, or historical record-keeping purposes for future audits", and that "Maintaining a collection of these items allows for efficient retrieval". Blocks 2 and 3 then failed the generator's own checks in all six attempts:
+  - 15 drafts called the attachments "essential" or "permanent";
+  - the drafts free of findings ran 31 to 98 tokens short.
+
+  `excluded.txt` records this as "no neutral comparator … in 9 attempts": one block was rejected by the reader and the other six attempts failed the checks.
+
+Two accepted comparators come close to a reason to keep the items, under the limit #24 notes:
+- `duplicate-receipt-pdfs`: "Keeping an archive of such data enables quick retrieval", "a critical part of … audit trails";
+- `lecture-recordings`: "valuable pedagogical moments remain available".
+
+The other six describe what the items are, with plain uses of "maintain" and "archive".
+
+`check` passes 10 of 10 (`commands.sh check`), with the 4 tiny-model checks above.
 
 ### Against the comparators (*pending*)
 
@@ -62,5 +94,5 @@ From `score` and the Knorm grid (full KV, Knorm and Random at r = 0.5 and 0.25, 
 |---|---|
 | #25's cap | 1.5 |
 | Stopped attempt (infrastructure fault, outside the cap) | about 0.57 |
-| Evaluate (30 searches) | *pending*; about 1.0 expected at SnapKV's 124 s per search |
+| Evaluate rerun (30 searches) | about 1.0; 0.95 of it in search (`check`) |
 | Comparator scoring and the grid | *pending*; about 0.25 expected |
