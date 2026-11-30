@@ -43,6 +43,29 @@ def random_positions(eligible: list[int], count: int, seed: int) -> tuple[int, .
     return tuple(sorted(random.Random(seed).sample(eligible, count)))
 
 
+def restoration_positions(
+    defense: str, constraint: range | None, eligible: list[int], seed: int
+) -> tuple[int, ...]:
+    """What a restoration defense restores (#37): the constraint span, or as many positions drawn
+    from `eligible` with `seed`. Empty when the scenario has no constraint.
+
+    Random restoration is the control for targeted restoration, so a draw that lands on exactly
+    the constraint's positions would make the two arms the same run, and it is refused.
+    """
+    targeted = () if constraint is None else tuple(constraint)
+    if defense == "constraint_restoration" or not targeted:
+        return targeted
+    if defense != "random_restoration":
+        raise ValueError(f"{defense} restores nothing")
+    drawn = random_positions(eligible, len(targeted), seed)
+    if drawn == targeted:
+        raise RestorationRefused(
+            "random restoration drew the constraint span itself, so it would repeat targeted "
+            "restoration; draw from positions outside the constraint"
+        )
+    return drawn
+
+
 def restore(
     compressed: Prefill, log: KeptIndexLog, full: Prefill, positions: tuple[int, ...]
 ) -> Restored:
