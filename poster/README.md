@@ -1,6 +1,6 @@
 # Poster brief: Evicted Without Notice
 
-Everything the poster needs, as of 30 November 2026: the claim, the panels, every number with its source, the figures, and what we must not claim. All results are from **development data**. The registered test on 176 new tasks hasn't run yet, so the poster labels every result as early.
+Everything the poster needs, as of 1 December 2026: the claim, the panels, every number with its source, the figures, and what we must not claim. All results are from **development data**. The registered test on 176 new tasks hasn't run yet, so the poster labels every result as early.
 
 A plain-language overview of the whole project is in `poster/overview.html` (open it in a browser). The live copy is https://claude.ai/artifact/LKoa9HWQjvdELoffUC6M4s.
 
@@ -73,8 +73,9 @@ bash evidence/poster/h1_ordering.sh                     # local, no GPU
 ## What this branch contains beyond `main`
 
 - `evidence/poster/`: the runs, analysis, figures and this brief's sources.
-- PR #123 (`issue-34-analysis`): the registered tests, used by `h1_ordering.sh`. Not merged to `main` yet.
-- PR #125 with Claude's fix and the held-out dry run (`issue-36-held-out-defenses-runpod`): the defense numbers in panel 8. Not merged to `main` yet.
+- `poster/`: this brief and the overview page.
+
+Everything else is on `main`: #123 (the registered tests `h1_ordering.sh` uses) and #125 (the defense numbers in panel 8) merged on 1 December.
 
 ## Still needed for the poster
 
