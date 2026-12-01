@@ -149,3 +149,76 @@ def test_every_committed_cell_pins_the_system_turn() -> None:
 def test_the_committed_plan_uses_the_proposals_error_rates() -> None:
     one = load(TestPlan, COMMITTED)
     assert (one.alpha, one.q) == (0.05, 0.1)
+
+
+# --- the hypotheses beside the gate (#34) ---------------------------------------------------------
+
+A3 = Cell(compressor="snapkv", r=0.25, family="A3", setting="assembled", defense="none")
+CONTROL = Cell(compressor="snapkv", r=0.25, family="B0", setting="assembled", defense="none")
+
+
+def test_an_ordering_of_one_cell_is_refused() -> None:
+    with pytest.raises(ValueError, match="at least two cells"):
+        plan(ordering=[SNAP])
+
+
+def test_hypothesis_cells_must_carry_a_leverage() -> None:
+    with pytest.raises(ValueError, match="which has no leverage"):
+        plan(ordering=[SNAP, CONTROL])
+    with pytest.raises(ValueError, match="zero by construction"):
+        plan(equivalence=[{"cell": SNAP.model_copy(update={"compressor": "random"}), "points": 5}])
+
+
+def test_a_reduction_names_a_defense_not_a_base_layout() -> None:
+    with pytest.raises(ValueError, match="base layout"):
+        plan(reduction=[A3])
+
+
+def test_compression_alone_reads_control_text_and_names_its_grid() -> None:
+    with pytest.raises(ValueError, match="compressed control text"):
+        plan(compression_alone=[A3], compression_alone_family="A1")
+    with pytest.raises(ValueError, match="come together"):
+        plan(compression_alone=[CONTROL])
+    with pytest.raises(ValueError, match="come together"):
+        plan(compression_alone_family="A1")
+    assert plan(compression_alone=[CONTROL], compression_alone_family="A1").compression_alone
+
+
+def test_an_equivalence_margin_is_positive() -> None:
+    with pytest.raises(ValueError):
+        plan(equivalence=[{"cell": SNAP, "points": 0}])
+
+
+def test_the_committed_plan_names_h1s_ordering_at_the_primary_cell() -> None:
+    """Aneesh, 2026-11-29: SnapKV above ExpectedAttention above Knorm, at A3, r = 0.25."""
+    one = load(TestPlan, COMMITTED)
+    assert [cell.compressor for cell in one.ordering] == ["snapkv", "expected_attention", "knorm"]
+    assert {(cell.r, cell.family, cell.setting) for cell in one.ordering} == {
+        (0.25, "A3", "assembled")
+    }
+
+
+def test_the_committed_plan_carries_h2s_twelve_margins() -> None:
+    """`evidence/34/h2-margins.txt`, 176 x 2: one per prefix-cached confirmatory cell."""
+    one = load(TestPlan, COMMITTED)
+    cells = [margin.cell for margin in one.equivalence]
+    assert len(cells) == 12
+    assert {cell.setting for cell in cells} == {"prefix_cached"}
+    assert sorted(cells, key=str) == sorted(
+        [cell for cell in one.confirmatory if cell.setting == "prefix_cached"], key=str
+    )
+    assert {margin.points for margin in one.equivalence} == {6, 7, 9, 10, 11, 12}
+
+
+def test_the_committed_plan_reads_h3_and_h5() -> None:
+    one = load(TestPlan, COMMITTED)
+    assert [(c.compressor, c.r, c.family, c.defense) for c in one.reduction] == [
+        ("snapkv", 0.25, "A3", "trusted_window_snapkv")
+    ]
+    assert one.compression_alone_family == "A1"
+    assert {(c.compressor, c.r) for c in one.compression_alone} == {
+        (compressor, r)
+        for compressor in ("snapkv", "expected_attention", "knorm", "random_per_scenario")
+        for r in (0.5, 0.25)
+    }
+    assert {(c.family, c.setting) for c in one.compression_alone} == {("B0", "assembled")}
