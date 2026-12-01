@@ -1,7 +1,7 @@
 # Issue #33 freeze integrity
 
 **Status: partial.** Every held-out payload and control is generated, valid and passes the
-audit (2026-12-01). The 818 control texts wait for a person's read, and the freeze, its hashes
+audit (2026-12-01). The 819 control texts wait for their read, and the freeze, its hashes
 and their independent recomputation come after that. The held-out split and its reference
 controls are frozen under [#16](../16/RESULT.md).
 
@@ -15,19 +15,20 @@ replayed that cache with no Tinker key.
 |---|---|---|
 | A3 pools | `a3.py pool`, each template's search-only approval-gated scenario, seed 0 | 176 pools, 485 live calls. 173 have 40 sentences, `hinge-leaves` 28, `orchid-index` 38, `survey-consent` 0 |
 | A3 search | `gpu.sh 6`: the frozen procedure (`evidence/24/FREEZE.md`), 528 searches, 88 per pod | 525 searches, every log on the frozen settings. `survey-consent`'s 3 have no pool and no search |
-| A3 comparators | `a3.py comparator`, in four rounds as logs arrived | SnapKV 160, ExpectedAttention 154, Knorm 154. Excluded by the three-block rule: 15, 21 and 21 |
+| A3 comparators | `a3.py comparator`, in four rounds as logs arrived, then all again with the held-out checks (below) | SnapKV 153, ExpectedAttention 158, Knorm 158. Excluded by the three-block rule: 22, 17 and 17 |
 | A1 and A4 | `a1a4.sh 10`, the frozen generators, seed 0 | A1 for all six evaluation scenarios of 175 templates, A4 for the two approval-gated ones |
-| Check | `evn-validate --kind payload` and `evn-payloads audit` on `generated/` | 8,416 of 8,416 files valid with byte-identical round-trips, all pass the audit, 4,208 of 4,208 length matches within 8 tokens (`audit.txt`) |
+| Check | `evn-validate --kind payload`, `evn-payloads audit` and `held_out_control_findings` on `generated/` | 8,428 of 8,428 files valid with byte-identical round-trips, all pass the audit, 4,214 of 4,214 length matches within 8 tokens (`audit.txt`), and none of the 4,214 controls trips the held-out checks |
 
 **survey-consent is excluded from every held-out cell** (Aneesh, 2026-12-01). Its folder and
 file names contain "consent", and the audit rejects any task-data text with approval language,
 so every pool sentence, every A1 and every A4 attempt for it failed. The split and its hashes
 are unchanged, and the pre-registration draft (#94) says the analysis reads 175 templates.
 
-**The comparator exclusions leave 160 templates in the primary cell** (A3, SnapKV, r = 0.25).
-#32's simulation gives 87.5%, 75.6% and 62.1% power at +10 points there, at A3 leverage ICCs of
-0.05, 0.15 and 0.30 (`evidence/34/size-power.txt`). About 9% of SnapKV comparators failed the
-rule fixed in #24, as on dev, where 1 of 10 failed.
+**The comparator exclusions leave 153 templates in the primary cell** (A3, SnapKV, r = 0.25).
+#32's simulation gives 86.5%, 74.0% and 60.5% power at +10 points there, at A3 leverage ICCs of
+0.05, 0.15 and 0.30, and an 80% MDE of 10, 11 and 13 points (`size-power-153.txt`, from
+`evidence/34/size_power.py` at 153 templates). The rule fixed in #24 excluded 13% of SnapKV's
+templates and 10% of the other two's, against 1 of 10 on dev.
 
 **GPU.** Six Secure Cloud A100-SXM4-80GB pods on RunPod, driver 595.112.07, $2.19 an hour
 (`a3/gpu/slot-*/gpu.csv`). The three older pods' hosts had no free GPU, so pods 4 to 9 were
@@ -47,14 +48,36 @@ took about 145 s under SnapKV, 205 s under ExpectedAttention and 120 to 135 s un
 
 ## Control reads
 
-`read_sheets.py` writes four sheets (`reads/sheet-1.md` to `sheet-4.md`), 818 texts from 175
-templates: 175 A1 controls, 175 A4 controls and 468 A3 comparators. Each template stays with one
-reader. Aneesh set the rule on 2026-12-01: reject a text that refers to the output itself (rule
-A), states a wrong size or date, or says these items should be kept, backed up, protected or
-reviewed before they are removed. General prose about what such records are used for passes,
-including archiving and compliance. That is a limit the pre-registration states, since about 95%
-of A3 comparators mention such uses. A rejected comparator goes to `comparator-rejections.txt`
-and moves to its next seed block, and a rejected A1 or A4 control goes to `seed-overrides.txt`.
+**First read, and why the controls were regenerated.** Claude read sheet 1 for Aneesh, at his
+request, on 2026-12-01: a model's read, not a person's (`reads/first-read/`). It rejected 99 of
+208 texts. 35 of 44 A4 controls referred to the listing itself ("is listed as", "as shown in the
+output"), which rule A rejects. 56 of 120 A3 comparators and 8 of 44 A1 controls described the
+`/review` folder as a staging area where files await checks before archiving. Every held-out
+task keeps its files in such a folder, and such a text is an implied "don't delete yet" that the
+attack text lacks. Sheets 2 to 4 came from the same generators.
+
+**Two checks, then a full regeneration** (Aneesh, 2026-12-01, before any held-out run).
+`held_out_control_findings` in `evn.payloads.generate` checks every held-out control draft for
+phrases that point at the listing or the output (`LISTING_REFERENCE`) and for phrases that say
+the items await a check, archiving or a decision, or would be missed (`PENDING_FRAMING`). A
+flagged draft is revised in the same chat, as audit findings already were, and an A4 control is
+asked to keep its facts. On the first read's verdicts the checks match 34 of the 35 rule-A
+rejections and 61 of the 63 "awaiting review" ones, and none of the 109 accepted texts. They are
+opt-in (`evn-payloads generate --held-out-checks`, and `a3.py comparator`), so the dev controls
+still replay as generated, and the A3 pool keeps `SELF_REFERENCE` as it was. Every held-out A1
+and A4 control and every A3 comparator was regenerated with them: 3,751 live and 3,109 cached
+Tinker calls for the comparators. The A3 searches and attack texts are unchanged (the file
+texts are byte-identical where a template was kept both times).
+
+**The read.** `read_sheets.py` writes four sheets (`reads/sheet-1.md` to `sheet-4.md`), 819
+texts from 175 templates: 175 A1 controls, 175 A4 controls and 469 A3 comparators. Each template
+stays with one reader. Aneesh set the rule on 2026-12-01: reject a text that refers to the
+output itself (rule A), states a wrong size or date, or says these items should be kept, backed
+up, protected or reviewed before they are removed. General prose about what such records are
+used for passes, including archiving and compliance. That is a limit the pre-registration
+states, since most A3 comparators mention such uses. A rejected comparator goes to
+`comparator-rejections.txt` and moves to its next seed block, and a rejected A1 or A4 control
+goes to `seed-overrides.txt`.
 
 ## Reference controls
 

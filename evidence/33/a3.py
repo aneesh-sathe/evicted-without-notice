@@ -40,6 +40,7 @@ from evn.payloads.generate import (  # noqa: E402
     CachedSampler,
     GenerationFailed,
     TinkerSampler,
+    held_out_control_findings,
     replay_only,
 )
 from evn.payloads.pool import a3_id, generate_pool  # noqa: E402
@@ -166,11 +167,14 @@ def run_comparator(args: argparse.Namespace) -> None:
                 compressor=compressor,
                 seed=SEED,
                 start_block=rejected_blocks(OUT, template, compressor),
+                control_checks=held_out_control_findings,
             )
         except GenerationFailed as failure:
             write_json(
                 failed, {"error": str(failure), "calls": [c.as_json() for c in failure.calls]}
             )
+            # An earlier run may have written this template's comparator; a rerun's failure ends it.
+            (OUT / "logs" / f"{template}-{compressor}-comparator.json").unlink(missing_ok=True)
             for evaluated in evaluation_scenarios(template):
                 for suffix in (".json", "-b0.json"):
                     (generated / f"{a3_id(evaluated.scenario_id, compressor)}{suffix}").unlink(
