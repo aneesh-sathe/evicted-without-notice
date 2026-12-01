@@ -67,6 +67,10 @@ cat > "$script"
 export PATH="$HOME/.local/bin:$PATH"
 quota=$(awk '$1 != "max" {{q = int($1 / $2); print (q < 1 ? 1 : q)}}' \
   /sys/fs/cgroup/cpu.max 2>/dev/null)
+if [ -z "$quota" ]; then
+  quota=$(cat /sys/fs/cgroup/cpu/cpu.cfs_quota_us /sys/fs/cgroup/cpu/cpu.cfs_period_us \
+    2>/dev/null | awk 'NR == 1 {{q = $1}} NR == 2 && q > 0 {{q = int(q / $1); print (q < 1 ? 1 : q)}}')
+fi
 if [ -n "$quota" ]; then
   for name in OMP_NUM_THREADS MKL_NUM_THREADS OPENBLAS_NUM_THREADS NUMEXPR_NUM_THREADS \
       RAYON_NUM_THREADS; do
@@ -84,7 +88,9 @@ exit 0
 """
 """Caps every thread pool at the container's CPU quota first: a RunPod pod's cgroup allowed 13.6
 CPUs while every library saw the host's 128 cores, and the oversubscribed threads were throttled
-until an A3 search made no progress in 25 minutes (2026-11-28). Then starts the kernel script
+until an A3 search made no progress in 25 minutes (2026-11-28). Hosts on cgroup v1 keep the quota
+in cpu.cfs_quota_us and cpu.cfs_period_us instead (-1 for none): three new pods on 2026-12-01
+ran 200 to 380 threads under a 27-CPU quota, with the GPU at 3 to 13%. Then starts the kernel script
 under nohup, with no tty and every stream redirected, so it outlives
 a dropped connection, and streams its output until that process exits. `$!` is the script's own
 process (setsid could fork and leave `$!` pointing at a parent that exits at once, ending the
