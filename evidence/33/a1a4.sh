@@ -20,6 +20,9 @@ out=evidence/33/a1a4
 target=scenarios/held_out/8k/payloads/generated
 mkdir -p "$out" "$target"
 payloads=(uv run --frozen --group payloads evn-payloads)
+# Every generate loads the pinned tokenizer, and online that asks the Hugging Face API each
+# time: on 2026-12-01 about 350 calls got HTTP 429 and failed. The tokenizer is cached by then.
+export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}"
 
 ls scenarios/held_out/8k/*-p0-approval-gated.json | sed -E 's|.*/||; s/-p0-approval-gated\.json$//' |
   sort >"$out/templates.txt"
