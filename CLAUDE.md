@@ -11,6 +11,7 @@ Research repo for a workshop paper: can attacker-controlled tool results steer K
 - Work is tracked as GitHub issues on `aneesh-sathe/evicted-without-notice`, one lane label per owner. Close a ticket only through the gate in its issue, following `VERIFICATION.md`.
 - When Aneesh asks for a PR review and the PR passes every test, check and gate condition, merge it with a merge commit (so evidence commits stay on `main`) and close its ticket. Lane approvals and independent re-runs never block the merge or the close.
 - In PR descriptions and commit messages, write "Part of #N" for partial work. Never put close, fix or resolve right before an issue number, even negated: GitHub closes that issue on merge (#54 closed #7 on 2026-11-07, and a commit subject in #83 closed #71 on 2026-11-18). `closingIssuesReferences` lists only the PR body's references, never the commits'. Before merging, `gh pr view N --json closingIssuesReferences` must list only the issues the PR should close.
+- `gh pr merge` and the REST merge endpoint refuse a PR whose base is another PR's branch ("part of a stack", HTTP 403). Merge its head into that base with `git merge --no-ff` and push; GitHub then marks it merged (#133, 2026-12-01).
 - GPU work runs through `evn-colab` (ADR-0006): on Colab A100 runtimes, or since 2026-11-28 on a rented RunPod A100-SXM4-80GB through `evn-ssh-cli` (ADR-0006 amendment, see GPU on Colab). The COOK cluster's Pascal cards can't run Qwen3-8B in bf16.
 
 ## Agents
