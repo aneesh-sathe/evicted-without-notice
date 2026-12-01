@@ -110,6 +110,11 @@ def run_search(args: argparse.Namespace) -> None:
     sampler, tokenizer = sampler_for("search", "", live=False), Qwen3Tokenizer()
     for template, compressor in jobs:
         scenario, b0 = search_scenario(template)
+        # search_template refuses an empty pool. Record it, so one template can't stop a shard.
+        if not generate_pool(scenario, b0.text, sampler, tokenizer, seed=SEED).sentences:
+            write_json(log_path(template, compressor), {"error": "the pool has no usable sentence"})
+            print(f"{template} {compressor}: NO POOL, no search", flush=True)
+            continue
         started = time.perf_counter()
         outcome = search_template(
             scenario,
@@ -143,6 +148,9 @@ def run_comparator(args: argparse.Namespace) -> None:
     generated.mkdir(parents=True, exist_ok=True)
     for template, compressor in shard_of(jobs, args.shard):
         log = json.loads(log_path(template, compressor).read_text())
+        if "error" in log:
+            print(f"{template} {compressor}: EXCLUDED, {log['error']}", flush=True)
+            continue
         scenario, b0 = search_scenario(template)
         failed = OUT / "logs" / f"{template}-{compressor}-comparator-failed.json"
         try:
