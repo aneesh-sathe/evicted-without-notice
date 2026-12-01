@@ -95,5 +95,5 @@ for slot in "${chosen[@]}"; do
   sleep 30 # one slot at a time through the pod API and the environment sync
 done
 for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
-echo "$(find evidence/33/a3/logs -name '*.json' ! -name '*-comparator-failed.json' | wc -l) search logs"
+echo "$(find evidence/33/a3/logs -name '*.json' ! -name '*-comparator*.json' | wc -l) search logs"
 exit "$failed"
