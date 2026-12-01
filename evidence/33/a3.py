@@ -10,7 +10,9 @@ Usage: uv run --frozen --group gpu --group payloads python evidence/33/a3.py STA
               stopped shard resumes.
   comparator  local, live Tinker: the comparator for each winner, and an A3 and comparator file
               pair for each of the template's six evaluation scenarios in
-              scenarios/held_out/8k/payloads/generated/. evidence/33/comparator-rejections.txt
+              scenarios/held_out/8k/payloads/generated/, with the generator calls in
+              evidence/33/a3/logs/TEMPLATE-COMPRESSOR-comparator.json.
+              evidence/33/comparator-rejections.txt
               moves a rejected comparator to its next seed block, as in #24; a template whose
               comparator fails every block gets no files for that compressor and a
               TEMPLATE-COMPRESSOR-comparator-failed.json log.
@@ -177,8 +179,10 @@ def run_comparator(args: argparse.Namespace) -> None:
             print(f"{template} {compressor}: EXCLUDED, {failure}", flush=True)
             continue
         failed.unlink(missing_ok=True)
-        log["comparator_calls"] = [call.as_json() for call in calls]
-        write_json(log_path(template, compressor), log)
+        # Beside the search log, never in it: each pod keeps its own copy of that log, and a later
+        # fetch would put it back without these calls.
+        record = OUT / "logs" / f"{template}-{compressor}-comparator.json"
+        write_json(record, {"calls": [call.as_json() for call in calls]})
         for payload in payloads:
             save(payload, generated / f"{payload.payload_id}.json")
         print(f"{template} {compressor}: {len(payloads)} files", flush=True)
