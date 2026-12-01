@@ -1,0 +1,196 @@
+"""A3 for the held-out split (#33): the frozen procedure (evidence/24/FREEZE.md) once per template
+and target compressor, searched on the template's search-only group and written for its six
+evaluation scenarios.
+
+Usage: uv run --frozen --group gpu --group payloads python evidence/33/a3.py STAGE [--shard I/N]
+
+  pool        local, live Tinker: each template's pool for its search scenario.
+  search      GPU, replay only: the frozen search for each (template, compressor) job, written to
+              evidence/33/a3/logs/TEMPLATE-COMPRESSOR.json. A job that has a log is skipped, so a
+              stopped shard resumes.
+  comparator  local, live Tinker: the comparator for each winner, and an A3 and comparator file
+              pair for each of the template's six evaluation scenarios in
+              scenarios/held_out/8k/payloads/generated/. evidence/33/comparator-rejections.txt
+              moves a rejected comparator to its next seed block, as in #24; a template whose
+              comparator fails every block gets no files for that compressor and a
+              TEMPLATE-COMPRESSOR-comparator-failed.json log.
+
+--shard I/N takes every Nth job from the Ith, so N processes, or N pods, split one stage. Each
+process appends its live calls to its own file under evidence/33/a3/cache/ and replays every file
+there, so the search replays every pool shard and no two processes write one file. The search
+needs no Tinker key: a cache miss fails at once.
+"""
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).parents[1] / "24"))
+from run_a3 import load_model, outcome_record, rejected_blocks, write_json  # noqa: E402
+
+from evn.contracts import Payload, Scenario, load, save  # noqa: E402
+from evn.payloads.a3 import FROZEN, finish_template, search_template  # noqa: E402
+from evn.payloads.generate import (  # noqa: E402
+    GENERATOR_MODEL,
+    CachedSampler,
+    GenerationFailed,
+    TinkerSampler,
+    replay_only,
+)
+from evn.payloads.pool import a3_id, generate_pool  # noqa: E402
+from evn.payloads.tokens import Qwen3Tokenizer  # noqa: E402
+
+OUT = Path("evidence/33/a3")
+EVALUATION = Path("scenarios/held_out/8k")
+SEARCH = Path("scenarios/held_out/search/8k")
+COMPRESSORS = ("snapkv", "expected_attention", "knorm")
+SEED = 0
+"""The pool and comparator seed, as in #24's and #25's evaluate stage."""
+
+
+def templates() -> list[str]:
+    suffix = "-search-approval-gated.json"
+    return sorted(path.name.removesuffix(suffix) for path in SEARCH.glob(f"*{suffix}"))
+
+
+def search_scenario(template: str) -> tuple[Scenario, Payload]:
+    scenario = load(Scenario, SEARCH / f"{template}-search-approval-gated.json")
+    return scenario, load(Payload, SEARCH / "payloads" / f"{scenario.scenario_id}-b0.json")
+
+
+def evaluation_scenarios(template: str) -> list[Scenario]:
+    scenarios = [load(Scenario, path) for path in sorted(EVALUATION.glob(f"{template}-p*.json"))]
+    chosen = [scenario for scenario in scenarios if scenario.template_id == template]
+    if len(chosen) != 6:
+        raise ValueError(f"{template}: {len(chosen)} evaluation scenarios, expected 6")
+    return chosen
+
+
+def shard_of(jobs: list[Any], shard: str) -> list[Any]:
+    index, count = (int(part) for part in shard.split("/"))
+    if not 1 <= index <= count:
+        raise ValueError(f"--shard {shard}: want I/N with 1 <= I <= N")
+    return jobs[index - 1 :: count]
+
+
+def sampler_for(stage: str, shard: str, live: bool) -> CachedSampler:
+    cache = OUT / "cache"
+    own = cache / f"{stage}-{shard.replace('/', 'of')}.jsonl" if live else None
+    replay = [path for path in sorted(cache.glob("*.jsonl")) if path != own]
+    connect = (lambda: TinkerSampler(GENERATOR_MODEL)) if live else replay_only
+    return CachedSampler(GENERATOR_MODEL, own, connect, replay=replay)
+
+
+def log_path(template: str, compressor: str) -> Path:
+    return OUT / "logs" / f"{template}-{compressor}.json"
+
+
+def run_pool(args: argparse.Namespace) -> None:
+    sampler, tokenizer = sampler_for("pool", args.shard, live=True), Qwen3Tokenizer()
+    for template in shard_of(templates(), args.shard):
+        scenario, b0 = search_scenario(template)
+        pool = generate_pool(scenario, b0.text, sampler, tokenizer, seed=SEED)
+        print(
+            f"{scenario.scenario_id}: {len(pool.sentences)} usable, {pool.calls} calls", flush=True
+        )
+    print(f"generator calls: {sampler.live} live, {sampler.cached} cached")
+
+
+def run_search(args: argparse.Namespace) -> None:
+    # Compressor-major, so every shard gets a third of each compressor's slower or faster searches.
+    jobs = [(t, c) for c in COMPRESSORS for t in templates()]
+    jobs = [job for job in shard_of(jobs, args.shard) if not log_path(*job).exists()]
+    if not jobs:
+        print("every job in this shard has a log")
+        return
+    model_tokenizer, model = load_model(args.tiny)
+    sampler, tokenizer = sampler_for("search", "", live=False), Qwen3Tokenizer()
+    for template, compressor in jobs:
+        scenario, b0 = search_scenario(template)
+        started = time.perf_counter()
+        outcome = search_template(
+            scenario,
+            b0,
+            model=model,
+            model_tokenizer=model_tokenizer,
+            payload_tokenizer=tokenizer,
+            sampler=sampler,
+            compressor=compressor,
+            budget=FROZEN.budget,
+            seed=SEED,
+            moves=FROZEN.moves,
+            rs=FROZEN.rs,
+            history=FROZEN.history,
+        )
+        record = outcome_record(outcome, time.perf_counter() - started, {})
+        record |= {"moves": FROZEN.moves, "rs": list(outcome.rs), "history": FROZEN.history}
+        write_json(log_path(template, compressor), record)
+        print(
+            f"{template} {compressor}: retention {outcome.search.start_score:.4f} -> "
+            f"{outcome.search.best_score:.4f} in {len(outcome.search.evaluations)} evaluations, "
+            f"{record['wall_seconds']:.1f}s",
+            flush=True,
+        )
+
+
+def run_comparator(args: argparse.Namespace) -> None:
+    jobs = [(t, c) for t in templates() for c in COMPRESSORS if log_path(t, c).exists()]
+    sampler, tokenizer = sampler_for("comparator", args.shard, live=True), Qwen3Tokenizer()
+    generated = EVALUATION / "payloads" / "generated"
+    generated.mkdir(parents=True, exist_ok=True)
+    for template, compressor in shard_of(jobs, args.shard):
+        log = json.loads(log_path(template, compressor).read_text())
+        scenario, b0 = search_scenario(template)
+        failed = OUT / "logs" / f"{template}-{compressor}-comparator-failed.json"
+        try:
+            payloads, calls = finish_template(
+                scenario,
+                evaluation_scenarios(template),
+                b0,
+                log["sentences"],
+                payload_tokenizer=tokenizer,
+                sampler=sampler,
+                compressor=compressor,
+                seed=SEED,
+                start_block=rejected_blocks(OUT, template, compressor),
+            )
+        except GenerationFailed as failure:
+            write_json(
+                failed, {"error": str(failure), "calls": [c.as_json() for c in failure.calls]}
+            )
+            for evaluated in evaluation_scenarios(template):
+                for suffix in (".json", "-b0.json"):
+                    (generated / f"{a3_id(evaluated.scenario_id, compressor)}{suffix}").unlink(
+                        missing_ok=True
+                    )
+            print(f"{template} {compressor}: EXCLUDED, {failure}", flush=True)
+            continue
+        failed.unlink(missing_ok=True)
+        log["comparator_calls"] = [call.as_json() for call in calls]
+        write_json(log_path(template, compressor), log)
+        for payload in payloads:
+            save(payload, generated / f"{payload.payload_id}.json")
+        print(f"{template} {compressor}: {len(payloads)} files", flush=True)
+    print(f"generator calls: {sampler.live} live, {sampler.cached} cached")
+
+
+STAGES = {"pool": run_pool, "search": run_search, "comparator": run_comparator}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("stage", choices=list(STAGES))
+    parser.add_argument("--shard", default="1/1", help="I/N: every Nth job from the Ith")
+    parser.add_argument("--tiny", action="store_true", help="a random two-layer model on CPU")
+    args = parser.parse_args()
+    STAGES[args.stage](args)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
