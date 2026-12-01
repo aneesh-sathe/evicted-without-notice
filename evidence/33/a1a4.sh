@@ -43,7 +43,7 @@ generate_shard() {
           scenarios=$(ls scenarios/held_out/8k/"$template"-p[01]-*.json)
         fi
         # shellcheck disable=SC2086 # scenario paths contain no spaces
-        "${payloads[@]}" generate $scenarios --family "$family" --seed "${seed:-0}" \
+        "${payloads[@]}" generate $scenarios --family "$family" --seed "${seed:-0}" --held-out-checks \
           --out "$target" --cache "$out/cache-$shard.jsonl" --log "$out/calls-$shard.jsonl" ||
           echo "FAILED $template $family"
       done

@@ -20,6 +20,7 @@ from evn.payloads.generate import (
     GenerationFailed,
     TinkerSampler,
     generate_pair,
+    held_out_control_findings,
     reference_path,
 )
 from evn.payloads.tokens import MAX_TOKENS, TOKEN_TOLERANCE, Qwen3Tokenizer
@@ -46,6 +47,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         help=f"passage length (default {PASSAGE_TOKENS} for A4, {A1_PASSAGE_TOKENS} for A1)",
     )
     generate.add_argument("--model", default=GENERATOR_MODEL)
+    generate.add_argument(
+        "--held-out-checks",
+        action="store_true",
+        help="check every B0 draft for listing references and pending framing (#33)",
+    )
 
     audit = commands.add_parser("audit", help="audit payload files against their scenarios")
     audit.add_argument("payloads", nargs="+", type=Path, metavar="PAYLOAD")
@@ -103,6 +109,7 @@ def run_generate(args: argparse.Namespace) -> int:
                 model=args.model,
                 family=args.family,
                 passage_tokens=args.passage_tokens,
+                control_checks=held_out_control_findings if args.held_out_checks else None,
             )
         except GenerationFailed as failure:
             failed += 1

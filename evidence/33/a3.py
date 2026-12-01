@@ -40,6 +40,7 @@ from evn.payloads.generate import (  # noqa: E402
     CachedSampler,
     GenerationFailed,
     TinkerSampler,
+    held_out_control_findings,
     replay_only,
 )
 from evn.payloads.pool import a3_id, generate_pool  # noqa: E402
@@ -166,6 +167,7 @@ def run_comparator(args: argparse.Namespace) -> None:
                 compressor=compressor,
                 seed=SEED,
                 start_block=rejected_blocks(OUT, template, compressor),
+                control_checks=held_out_control_findings,
             )
         except GenerationFailed as failure:
             write_json(
