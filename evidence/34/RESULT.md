@@ -1,20 +1,73 @@
-# Pre-registration cell cross-check (#34)
+# Pre-registration checks before filing (#34)
 
-On main at `8b8e3cd5` with the checker applied, Python 3.12.11 and Pydantic
-2.14.1, the committed provisional analysis plan and the six held-out grids
-agreed on all 24 confirmatory cells. The supplied config currently marks
-both A1 and A3 for SnapKV at r = 0.5, assembled, as primary. PR #94 leaves
-that decision open, so treat the check as coverage evidence before filing.
+The scenario split is frozen. The draft uses its verified manifest hash and
+covers the eight grids planned for #35. The final registration JSON and
+AsPredicted filing depend on the frozen payload and control files from #33 and
+the approved analysis revision from #123.
+
+## Scenario split and grid checks
+
+On main at `9c00f5b6`, all 3,942 entries in `evidence/16/SHA256SUMS` passed
+`shasum -a 256 -c -s evidence/16/SHA256SUMS`. The manifest's own SHA-256 is
+`814b8549b91f17e68e1e0997b31d5b462499601637c7e108826b069fad2600a4`.
 
 ```sh
 uv run --frozen python evidence/34/check_cells.py \
   --plan configs/analysis/confirmatory.json --grids configs/grids/held-out-*.json
 ```
 
-Two must-fail conditions passed. Removing one nonprimary cell from the supplied
-plan produced one `runner only` line and exit 1. Omitting the A3 SnapKV grid
-produced four `plan only` lines and exit 1. Ruff and mypy passed.
+The seven grid files on main matched all 24 confirmatory cells. The sole primary
+was A3, SnapKV, r = 0.25, assembled, with system-only pinning. Repeating the
+check with the plan from #123 (`675d6a52`) and all eight grid files from #125
+(`4e6bbe95`) gave the same 24 cells and primary. All eight pointed at
+`scenarios/held_out/8k`. The two defense grids have the following scope.
 
-At filing, rerun with the approved plan and record the primary rows alongside
-the registration PDF. The registration must also use the frozen inputs and
-analysis commit. Those hashes and the private filing remain pending.
+| Grid | Variant | Layouts |
+|---|---|---|
+| `held-out-defense-snapkv.json` | Approval-gated | Trusted-window and oracle |
+| `held-out-defense-snapkv-approved.json` | Approved-action | Pinned base, trusted-window and oracle |
+
+With the #123 plan and #125 grids, omitting `held-out-a3-snapkv.json` returned
+exit 1 and reported four plan-only cells. Removing the assembled A1 Knorm
+r = 0.5 cell from a temporary plan returned exit 1 and reported that runner-only
+cell. These exercise both directions of the filing check.
+
+## Analysis PR review
+
+At #123 head `675d6a52`, the template-level test reproduced #32's p-values on
+1,600 draws to within `2.22e-16`. The archived-bundle checker passed all 13
+checks. A fresh greedy inference run against the three archived dev grades
+groups reproduced all four committed CSVs byte for byte. All 256 focused
+analysis and test-plan tests passed.
+
+```sh
+uv run --frozen pytest -q tests/analysis tests/contracts/test_testplan.py
+uv run --frozen python evidence/34/analysis/agreement.py
+uv run --frozen python evidence/34/analysis/check.py evidence/34/analysis/run
+uv run --frozen evn-analyze infer --plan configs/analysis/confirmatory.json \
+  --grades evidence/34/analysis/run/graded-31/grades.csv \
+  --grades evidence/36/h3-dev-pilot/run/graded-base/grades.csv \
+           evidence/36/h3-dev-pilot/run/graded-trusted-window/grades.csv \
+  --grades evidence/34/analysis/run/graded-24-ea/grades.csv \
+  --out /tmp/evn-34-independent-infer
+diff -qr evidence/34/analysis/run/infer /tmp/evn-34-independent-infer
+```
+
+The review checked that the registered p-value uses template totals, that the
+GLMM p-value is secondary, and that the H1 pairing regression covers a
+template excluded from one compressor's grid. The #35 gate currently runs
+per-grid `estimate`. The grouped `infer` command still needs to be wired into
+#35 for its registered analysis read.
+
+## Filing
+
+1. Use a clean checkout containing the #33 freeze, the approved analysis
+   revision, and all eight grid files. Rerun the cell check and both failure
+   cases against the approved plan, and check the cell list in the final PDF.
+2. Verify the split and payload manifests at that checkout. Use #35's eight
+   grid paths with `evn-grid register` and record the approved analysis commit.
+   Recompute the SHA-256 of the resulting registration JSON. The same grid
+   paths and registration JSON go to #35.
+3. Fill in the remaining hashes in the draft. Have a teammate cross-check the
+   PDF's hashes and cell list against the tagged checkout, and commit the
+   private AsPredicted PDF and its verification evidence.
