@@ -96,8 +96,12 @@ class Outcome:
         return None
 
 
-def holm(p_values: Mapping[CellKey, float], alpha: float) -> dict[CellKey, tuple[float, bool]]:
+def holm[K: (CellKey, str)](
+    p_values: Mapping[K, float], alpha: float
+) -> dict[K, tuple[float, bool]]:
     """Holm's step-down procedure: adjusted p-values and which cells it rejects.
+
+    Keys are cells, or named contrasts for a family of differences (H1's ordering, #34).
 
     Sorted ascending, the i-th of m p-values is compared with `alpha / (m - i)`, and the first
     failure stops the procedure. The adjusted p-value is the running maximum of `(m - i) * p`,
@@ -105,7 +109,7 @@ def holm(p_values: Mapping[CellKey, float], alpha: float) -> dict[CellKey, tuple
     """
     ordered = sorted(p_values.items(), key=lambda pair: (pair[1], pair[0]))
     count = len(ordered)
-    found: dict[CellKey, tuple[float, bool]] = {}
+    found: dict[K, tuple[float, bool]] = {}
     running = 0.0
     rejecting = True
     for index, (cell, value) in enumerate(ordered):

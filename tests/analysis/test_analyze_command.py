@@ -3,6 +3,8 @@
 import csv
 from pathlib import Path
 
+import pytest
+
 from evn.analysis.cli import main
 from evn.contracts import TestPlan, save
 from evn.grader.cli import main as grade
@@ -405,6 +407,41 @@ def test_infer_writes_the_inference_table_and_the_decisions(tmp_path: Path) -> N
     assert decisions[0]["threshold"] == "0.05", "one primary cell is tested at the full alpha"
 
 
+def test_infer_reads_one_group_per_grid_and_writes_the_hypotheses(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Two grids that each ran their own full KV and Random arms, as the held-out grids do."""
+    grades = graded_batch(tmp_path)
+    lines = grades.read_text(encoding="utf-8").splitlines()
+    header, body = lines[0], lines[1:]
+    column = header.split(",").index("compressor")
+    split = {}
+    for name in ("snapkv", "knorm"):
+        kept = [line for line in body if line.split(",")[column] in (name, "full_kv", "random")]
+        split[name] = tmp_path / f"{name}.csv"
+        split[name].write_text("\n".join([header, *kept]) + "\n", encoding="utf-8")
+    cells = INFER_PLAN["confirmatory"]
+    plan = plan_file(tmp_path, ordering=cells)
+    out = tmp_path / "inf"
+    args = ["infer", "--plan", str(plan), "--out", str(out)]
+    assert main([*args, "--grades", str(split["snapkv"]), "--grades", str(split["knorm"])]) == 0
+
+    assert [one["grades"] for one in rows(out / "inference.csv")] == [
+        str(split["snapkv"]),
+        str(split["knorm"]),
+    ]
+    reads = rows(out / "hypotheses.csv")
+    assert [one["hypothesis"] for one in reads] == ["H1 ordering", "H1 ordering"]
+    assert reads[0]["grades"] == f"{split['snapkv']} {split['knorm']}"
+    assert [one["hypothesis"] for one in rows(out / "verdicts.csv")] == [
+        "H1 primary",
+        "H1 ordering",
+    ]
+    capsys.readouterr()
+    assert main([*args, "--grades", str(grades), "--grades", str(split["snapkv"])]) == 2
+    assert "can be read from" in capsys.readouterr().out
+
+
 def test_infer_reads_the_committed_plan_against_a_grid_it_does_not_match(tmp_path: Path) -> None:
     """The committed plan names held-out cells, so simulated dev grades carry none of them."""
     grades = graded_batch(tmp_path)
@@ -436,7 +473,7 @@ def test_infer_can_move_the_switch_threshold(tmp_path: Path) -> None:
     out = tmp_path / "inf"
     args = ["infer", "--grades", str(grades), "--plan", str(plan_file(tmp_path)), "--out", str(out)]
     assert main([*args, "--disagreement", "0"]) == 0
-    assert {one["method"] for one in rows(out / "inference.csv")} == {"model_wald"}
+    assert {one["method"] for one in rows(out / "inference.csv")} == {"template_z"}
     assert main([*args, "--disagreement", "100000"]) == 0
     assert {one["method"] for one in rows(out / "inference.csv")} == {"sign_flip"}
 
