@@ -139,9 +139,17 @@ class CachedSampler:
     """Replays completions from a JSONL cache and samples (then appends) only on a miss.
 
     The live sampler is created on the first miss, so a fully cached replay needs no API key.
+    `replay` names more cache files that are read but never written, so parallel processes can
+    each append to their own file and still replay one another's completions (#33).
     """
 
-    def __init__(self, model: str, path: Path | None, connect: Callable[[], Sampler]) -> None:
+    def __init__(
+        self,
+        model: str,
+        path: Path | None,
+        connect: Callable[[], Sampler],
+        replay: Sequence[Path] = (),
+    ) -> None:
         self.model = model
         self.path = path
         self.live = 0
@@ -150,8 +158,10 @@ class CachedSampler:
         self._connect = connect
         self._sampler: Sampler | None = None
         self._entries: dict[str, str] = {}
-        if path is not None and path.exists():
-            for line in path.read_text(encoding="utf-8").splitlines():
+        for source in [*replay, *([path] if path is not None else [])]:
+            if not source.exists():
+                continue
+            for line in source.read_text(encoding="utf-8").splitlines():
                 entry = json.loads(line)
                 self._entries[entry["key"]] = entry["text"]
 

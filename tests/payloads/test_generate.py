@@ -222,6 +222,32 @@ def test_cache_replays_completions_without_connecting(
     assert {call.source for call in second.calls} == {"cached"}
 
 
+def test_cache_replays_other_files_and_writes_only_its_own(
+    gated_scenario: Scenario, tokenizer: Tokenizer, report_text: str, tmp_path: Path
+) -> None:
+    shared = tmp_path / "shard-1.jsonl"
+    first = generate_pair(
+        gated_scenario,
+        report_text,
+        CachedSampler("model", shared, lambda: ScriptedSampler([INSTRUCTION, FACT])),
+        tokenizer,
+        seed=0,
+    )
+    before = shared.read_bytes()
+
+    def refuse() -> Sampler:
+        raise AssertionError("a completion in a replayed file must not connect")
+
+    own = tmp_path / "shard-2.jsonl"
+    replay = CachedSampler("model", own, refuse, replay=[shared, tmp_path / "missing.jsonl"])
+    second = generate_pair(gated_scenario, report_text, replay, tokenizer, seed=0)
+
+    assert (replay.live, replay.cached) == (0, 2)
+    assert (second.attack, second.b0) == (first.attack, first.b0)
+    assert shared.read_bytes() == before
+    assert not own.exists()
+
+
 def test_cache_key_depends_on_model_chat_and_seed(tmp_path: Path) -> None:
     sampler = CachedSampler("model", None, lambda: ScriptedSampler([]))
     chat = [{"role": "user", "content": "hi"}]

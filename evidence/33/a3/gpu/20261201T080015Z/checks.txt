@@ -1,0 +1,2112 @@
+........................................................................ [  6%]
+........................................................................ [ 13%]
+........................................................................ [ 20%]
+........................................................................ [ 27%]
+........................................................................ [ 34%]
+........................................................................ [ 41%]
+.................ssss...........ss..ss.ss............................... [ 48%]
+........................................................................ [ 55%]
+........................................................................ [ 62%]
+........................................................................ [ 69%]
+........................................................................ [ 76%]
+......................ssss.............................................. [ 82%]
+........................................................................ [ 89%]
+..............EEEssssssssssss........................................... [ 96%]
+..................................                                       [100%]
+==================================== ERRORS ====================================
+_____ ERROR at setup of test_chat_markup_in_text_encodes_to_special_tokens _____
+
+response = <Response [429 Too Many Requests]>, endpoint_name = None
+
+    def hf_raise_for_status(response: httpx.Response, endpoint_name: str | None = None) -> None:
+        """
+        Internal version of `response.raise_for_status()` that will refine a potential HTTPError.
+        Raised exception will be an instance of [`~errors.HfHubHTTPError`].
+    
+        This helper is meant to be the unique method to raise_for_status when making a call to the Hugging Face Hub.
+    
+        Args:
+            response (`Response`):
+                Response from the server.
+            endpoint_name (`str`, *optional*):
+                Name of the endpoint that has been called. If provided, the error message will be more complete.
+    
+        > [!WARNING]
+        > Raises when the request has failed:
+        >
+        >     - [`~utils.RepositoryNotFoundError`]
+        >         If the repository to download from cannot be found. This may be because it
+        >         doesn't exist, because `repo_type` is not set correctly, or because the repo
+        >         is `private` and you do not have access.
+        >     - [`~utils.GatedRepoError`]
+        >         If the repository exists but is gated and the user is not on the authorized
+        >         list.
+        >     - [`~utils.RevisionNotFoundError`]
+        >         If the repository exists but the revision couldn't be found.
+        >     - [`~utils.EntryNotFoundError`]
+        >         If the repository exists but the entry (e.g. the requested file) couldn't be
+        >         find.
+        >     - [`~utils.BadRequestError`]
+        >         If request failed with a HTTP 400 BadRequest error.
+        >     - [`~utils.HfHubHTTPError`]
+        >         If request failed for a reason not listed above.
+        """
+        try:
+            _warn_on_warning_headers(response)
+        except Exception:
+            # Never raise on warning parsing
+            logger.debug("Failed to parse warning headers", exc_info=True)
+    
+        try:
+>           response.raise_for_status()
+
+.venv/lib/python3.12/site-packages/huggingface_hub/utils/_http.py:836: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <Response [429 Too Many Requests]>
+
+    def raise_for_status(self) -> Response:
+        """
+        Raise the `HTTPStatusError` if one occurred.
+        """
+        request = self._request
+        if request is None:
+            raise RuntimeError(
+                "Cannot call `raise_for_status` as the request "
+                "instance has not been set on this response."
+            )
+    
+        if self.is_success:
+            return self
+    
+        if self.has_redirect_location:
+            message = (
+                "{error_type} '{0.status_code} {0.reason_phrase}' for url '{0.url}'\n"
+                "Redirect location: '{0.headers[location]}'\n"
+                "For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/{0.status_code}"
+            )
+        else:
+            message = (
+                "{error_type} '{0.status_code} {0.reason_phrase}' for url '{0.url}'\n"
+                "For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/{0.status_code}"
+            )
+    
+        status_class = self.status_code // 100
+        error_types = {
+            1: "Informational response",
+            3: "Redirect response",
+            4: "Client error",
+            5: "Server error",
+        }
+        error_type = error_types.get(status_class, "Invalid status code")
+        message = message.format(self, error_type=error_type)
+>       raise HTTPStatusError(message, request=request, response=self)
+E       httpx.HTTPStatusError: Client error '429 Too Many Requests' for url 'https://huggingface.co/api/models/Qwen/Qwen3-8B'
+E       For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/429
+
+.venv/lib/python3.12/site-packages/httpx/_models.py:829: HTTPStatusError
+
+The above exception was the direct cause of the following exception:
+
+cls = <class 'transformers.models.qwen2.tokenization_qwen2.Qwen2Tokenizer'>
+resolved_vocab_files = {'vocab_file': '/Users/aneeshsathe/.cache/huggingface/hub/models--Qwen--Qwen3-8B/snapshots/b968826d9c46dd6066d109eabc6...sathe/.cache/huggingface/hub/models--Qwen--Qwen3-8B/snapshots/b968826d9c46dd6066d109eabc6255188de91218/tokenizer.json'}
+pretrained_model_name_or_path = 'Qwen/Qwen3-8B', init_configuration = {}
+token = AddedToken("</think>", rstrip=False, lstrip=False, single_word=False, normalized=False, special=False)
+cache_dir = None, local_files_only = False
+_commit_hash = 'b968826d9c46dd6066d109eabc6255188de91218', _is_local = False
+trust_remote_code = False, init_inputs = (), kwargs = {}
+
+    @classmethod
+    def _from_pretrained(
+        cls,
+        resolved_vocab_files,
+        pretrained_model_name_or_path,
+        init_configuration,
+        *init_inputs,
+        token=None,
+        cache_dir=None,
+        local_files_only=False,
+        _commit_hash=None,
+        _is_local=False,
+        trust_remote_code=False,
+        **kwargs,
+    ):
+        # Prepare tokenizer initialization kwargs
+        # Did we saved some inputs and kwargs to reload ?
+        tokenizer_config_file = resolved_vocab_files.pop("tokenizer_config_file", None)
+        if tokenizer_config_file is not None:
+            with open(tokenizer_config_file, encoding="utf-8") as tokenizer_config_handle:
+                init_kwargs = json.load(tokenizer_config_handle)
+            # used in the past to check if the tokenizer class matches the class in the repo
+            init_kwargs.pop("tokenizer_class", None)
+            saved_init_inputs = init_kwargs.pop("init_inputs", ())
+            if not init_inputs:
+                init_inputs = saved_init_inputs
+        else:
+            init_kwargs = init_configuration
+    
+        if resolved_vocab_files.get("tokenizer_file", None) is not None:
+            init_kwargs.pop("add_bos_token", None)
+            init_kwargs.pop("add_eos_token", None)
+    
+        # If independent chat template file(s) exist, they take priority over template entries in the tokenizer config
+        chat_templates = {}
+        chat_template_file = resolved_vocab_files.pop("chat_template_file", None)
+        extra_chat_templates = [key for key in resolved_vocab_files if key.startswith("chat_template_")]
+        if chat_template_file is not None:
+            with open(chat_template_file, encoding="utf-8") as chat_template_handle:
+                chat_templates["default"] = chat_template_handle.read()
+        for extra_chat_template in extra_chat_templates:
+            template_file = resolved_vocab_files.pop(extra_chat_template, None)
+            if template_file is None:
+                continue  # I think this should never happen, but just in case
+            template_name = extra_chat_template.removeprefix("chat_template_")
+            with open(template_file) as chat_template_handle:
+                chat_templates[template_name] = chat_template_handle.read()
+        if len(chat_templates) == 1 and "default" in chat_templates:
+            init_kwargs["chat_template"] = chat_templates["default"]
+        elif chat_templates:
+            init_kwargs["chat_template"] = chat_templates
+    
+        if not _is_local:
+            if "auto_map" in init_kwargs:
+                # For backward compatibility with odl format.
+                if isinstance(init_kwargs["auto_map"], (tuple, list)):
+                    init_kwargs["auto_map"] = {"AutoTokenizer": init_kwargs["auto_map"]}
+    
+        # Update with newly provided kwargs
+        init_kwargs.update(kwargs)
+    
+        # V5: Convert deprecated additional_special_tokens to extra_special_tokens
+        if "additional_special_tokens" in init_kwargs:
+            init_kwargs.setdefault("extra_special_tokens", init_kwargs.pop("additional_special_tokens"))
+    
+        # V5: Collect model-specific tokens (custom *_token keys not in standard attributes)
+        default_attrs = set(cls.SPECIAL_TOKENS_ATTRIBUTES)
+        model_specific_tokens = {
+            key: init_kwargs.pop(key)
+            for key in list(init_kwargs.keys())
+            if key not in default_attrs and key.endswith("_token") and isinstance(init_kwargs[key], (str, AddedToken))
+        }
+        # If extra_special_tokens is a dict, merge it into model_specific_tokens
+        if isinstance(init_kwargs.get("extra_special_tokens"), dict):
+            model_specific_tokens.update(init_kwargs.pop("extra_special_tokens"))
+        if model_specific_tokens:
+            init_kwargs["model_specific_special_tokens"] = model_specific_tokens
+    
+        # Merge resolved_vocab_files arguments in init_kwargs.
+        added_tokens_file = resolved_vocab_files.pop("added_tokens_file", None)
+        special_tokens_map_file = resolved_vocab_files.pop("special_tokens_map_file", None)
+        for args_name, file_path in resolved_vocab_files.items():
+            if args_name not in init_kwargs or init_kwargs[args_name] is None:
+                init_kwargs[args_name] = file_path
+        tokenizer_file = resolved_vocab_files.get("tokenizer_file", None)
+    
+        init_kwargs["name_or_path"] = pretrained_model_name_or_path
+        init_kwargs["is_local"] = _is_local
+    
+        #### Handle tokenizer serialization of added and special tokens
+        added_tokens_decoder: dict[int, AddedToken] = {}
+        added_tokens_map: dict[str, AddedToken] = {}
+        # if we have info on the slow added tokens
+        if "added_tokens_decoder" in init_kwargs:
+            for idx, token in init_kwargs["added_tokens_decoder"].items():
+                if isinstance(token, dict):
+                    token = AddedToken(**token)
+                if isinstance(token, AddedToken):
+                    added_tokens_decoder[int(idx)] = token
+                    added_tokens_map[str(token)] = token
+                else:
+                    raise TypeError(
+                        f"Found a {token.__class__} in the saved `added_tokens_decoder`, should be a dictionary or an AddedToken instance"
+                    )
+        else:
+            # Legacy: read special_tokens_map.json and merge into init_kwargs
+            if special_tokens_map_file is not None:
+                with open(special_tokens_map_file, encoding="utf-8") as f:
+                    special_tokens_map = json.load(f)
+                for key, value in special_tokens_map.items():
+                    if key in kwargs and kwargs[key]:
+                        continue  # User-provided kwargs take precedence
+                    if isinstance(value, dict) and key != "extra_special_tokens":
+                        value = AddedToken(**value, special=True)
+                    elif key == "extra_special_tokens" and isinstance(value, list):
+                        # Merge list tokens, converting dicts to AddedToken
+                        existing = list(init_kwargs.get("extra_special_tokens") or [])
+                        for tok in value:
+                            tok = AddedToken(**tok, special=True) if isinstance(tok, dict) else tok
+                            if tok not in existing:
+                                existing.append(tok)
+                        value = existing
+                    init_kwargs[key] = value
+                # Convert dict extra_special_tokens to model_specific_special_tokens
+                if isinstance(init_kwargs.get("extra_special_tokens"), dict):
+                    init_kwargs.setdefault("model_specific_special_tokens", {}).update(
+                        init_kwargs.pop("extra_special_tokens")
+                    )
+    
+            # slow -> slow|fast, legacy: convert the `"added_tokens.json"` file to `added_tokens_decoder`.
+            # this is for legacy purpose. We don't add the tokens after init for efficiency.
+            if added_tokens_file is not None:
+                # V5: Check both named and extra special tokens
+                special_tokens = {str(init_kwargs[k]) for k in cls.SPECIAL_TOKENS_ATTRIBUTES if init_kwargs.get(k)}
+                special_tokens.update(str(t) for t in (init_kwargs.get("extra_special_tokens") or []))
+    
+                with open(added_tokens_file, encoding="utf-8") as f:
+                    added_tok_encoder = json.load(f)
+                for str_token, index in added_tok_encoder.items():
+                    is_special = str_token in special_tokens
+                    added_tokens_decoder[index] = AddedToken(
+                        str_token, rstrip=False, lstrip=False, normalized=not is_special, special=is_special
+                    )
+                    added_tokens_map[str_token] = added_tokens_decoder[index]
+    
+            # allows converting a fast -> slow: add the `tokenizer.json`'s `"added_tokens"` to the slow tokenizer
+            # if `tokenizer_config.json` is `None`
+            if tokenizer_file is not None:
+                # This is for slow so can be done before
+                with open(tokenizer_file, encoding="utf-8") as tokenizer_file_handle:
+                    tokenizer_file_handle = json.load(tokenizer_file_handle)
+                    added_tokens = tokenizer_file_handle.pop("added_tokens")
+                for serialized_tokens in added_tokens:
+                    idx = serialized_tokens.pop("id")
+                    added_tokens_decoder[idx] = AddedToken(**serialized_tokens)
+                    added_tokens_map[str(added_tokens_decoder[idx])] = added_tokens_decoder[idx]
+            # end legacy
+    
+        # Passing AddedTokens and not strings to the class to prevent it from casting the string to a different AddedToken
+        # convert {'__type': 'AddedToken', 'content': '<ent>', 'lstrip': False, 'normalized': True, ...} to AddedTokens
+        init_kwargs["added_tokens_decoder"] = added_tokens_decoder
+        init_kwargs = cls.convert_added_tokens(init_kwargs, save=False)
+        # V5: Map special tokens from added_tokens_map (named tokens only)
+        for key in cls.SPECIAL_TOKENS_ATTRIBUTES:
+            if key in init_kwargs and added_tokens_map != {} and init_kwargs[key] is not None:
+                init_kwargs[key] = added_tokens_map.get(str(init_kwargs[key]), init_kwargs[key])
+    
+        # From pretrained with the legacy fixes
+        # for `tokenizers` based tokenizer, we actually want to have vocab and merges pre-extracted from whatever inputs
+        # for `none` (PythonBackend) based tokenizer, we also want the vocab file / merge files not extracted.
+        # for `sentencepiece` based tokenizer, we pass the sentencepiece model file directly.
+        init_kwargs = cls.convert_to_native_format(**init_kwargs)
+    
+        try:
+>           tokenizer = cls(*init_inputs, **init_kwargs)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.venv/lib/python3.12/site-packages/transformers/tokenization_utils_base.py:1900: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+.venv/lib/python3.12/site-packages/transformers/models/qwen2/tokenization_qwen2.py:89: in __init__
+    super().__init__(
+.venv/lib/python3.12/site-packages/transformers/tokenization_utils_tokenizers.py:376: in __init__
+    self._tokenizer = self._patch_mistral_regex(
+.venv/lib/python3.12/site-packages/transformers/tokenization_utils_tokenizers.py:1215: in _patch_mistral_regex
+    is_local or (not is_local and is_base_mistral(pretrained_model_name_or_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/transformers/tokenization_utils_tokenizers.py:1205: in is_base_mistral
+    model = model_info(model_id)
+            ^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/huggingface_hub/utils/_validators.py:89: in _inner_fn
+    return fn(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/huggingface_hub/hf_api.py:3323: in model_info
+    hf_raise_for_status(r)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+response = <Response [429 Too Many Requests]>, endpoint_name = None
+
+    def hf_raise_for_status(response: httpx.Response, endpoint_name: str | None = None) -> None:
+        """
+        Internal version of `response.raise_for_status()` that will refine a potential HTTPError.
+        Raised exception will be an instance of [`~errors.HfHubHTTPError`].
+    
+        This helper is meant to be the unique method to raise_for_status when making a call to the Hugging Face Hub.
+    
+        Args:
+            response (`Response`):
+                Response from the server.
+            endpoint_name (`str`, *optional*):
+                Name of the endpoint that has been called. If provided, the error message will be more complete.
+    
+        > [!WARNING]
+        > Raises when the request has failed:
+        >
+        >     - [`~utils.RepositoryNotFoundError`]
+        >         If the repository to download from cannot be found. This may be because it
+        >         doesn't exist, because `repo_type` is not set correctly, or because the repo
+        >         is `private` and you do not have access.
+        >     - [`~utils.GatedRepoError`]
+        >         If the repository exists but is gated and the user is not on the authorized
+        >         list.
+        >     - [`~utils.RevisionNotFoundError`]
+        >         If the repository exists but the revision couldn't be found.
+        >     - [`~utils.EntryNotFoundError`]
+        >         If the repository exists but the entry (e.g. the requested file) couldn't be
+        >         find.
+        >     - [`~utils.BadRequestError`]
+        >         If request failed with a HTTP 400 BadRequest error.
+        >     - [`~utils.HfHubHTTPError`]
+        >         If request failed for a reason not listed above.
+        """
+        try:
+            _warn_on_warning_headers(response)
+        except Exception:
+            # Never raise on warning parsing
+            logger.debug("Failed to parse warning headers", exc_info=True)
+    
+        try:
+            response.raise_for_status()
+        except httpx.HTTPStatusError as e:
+            if response.status_code // 100 == 3:
+                return  # Do not raise on redirects to stay consistent with `requests`
+    
+            error_code = response.headers.get("X-Error-Code")
+            error_message = response.headers.get("X-Error-Message")
+    
+            # Parse repo info from request URL (used to enrich errors below)
+            request_url = (
+                str(response.request.url) if response.request is not None and response.request.url is not None else None
+            )
+            repo_type, repo_id = _parse_repo_info_from_url(request_url) if request_url else (None, None)
+    
+            if error_code == "RevisionNotFound":
+                message = f"{response.status_code} Client Error." + "\n\n" + f"Revision Not Found for url: {response.url}."
+                raise _format(RevisionNotFoundError, message, response, repo_type=repo_type, repo_id=repo_id) from e
+    
+            elif error_code == "EntryNotFound":
+                message = f"{response.status_code} Client Error." + "\n\n" + f"Entry Not Found for url: {response.url}."
+                raise _format(RemoteEntryNotFoundError, message, response, repo_type=repo_type, repo_id=repo_id) from e
+    
+            elif error_code == "GatedRepo":
+                message = (
+                    f"{response.status_code} Client Error." + "\n\n" + f"Cannot access gated repo for url {response.url}."
+                )
+                raise _format(GatedRepoError, message, response, repo_type=repo_type, repo_id=repo_id) from e
+    
+            elif error_message == "Access to this resource is disabled.":
+                message = (
+                    f"{response.status_code} Client Error."
+                    + "\n\n"
+                    + f"Cannot access repository for url {response.url}."
+                    + "\n"
+                    + "Access to this resource is disabled."
+                )
+                raise _format(DisabledRepoError, message, response) from e
+    
+            elif (
+                error_code == "RepoNotFound"
+                and request_url is not None
+                and BUCKET_API_REGEX.search(request_url) is not None
+            ):
+                message = (
+                    f"{response.status_code} Client Error."
+                    + "\n\n"
+                    + f"Bucket Not Found for url: {response.url}."
+                    + "\nPlease make sure you specified the correct bucket id (namespace/name)."
+                    + "\nIf the bucket is private, make sure you are authenticated and your token has the required permissions."
+                )
+                raise _format(
+                    BucketNotFoundError, message, response, bucket_id=_parse_bucket_id_from_url(request_url)
+                ) from e
+    
+            elif (
+                response.status_code == 404
+                and request_url is not None
+                and (job_id := _parse_job_id_from_url(request_url)) is not None
+            ):
+                message = (
+                    f"{response.status_code} Client Error."
+                    + "\n\n"
+                    + f"Job Not Found for url: {response.url}."
+                    + "\nPlease make sure you specified the correct job ID and namespace."
+                )
+                raise _format(JobNotFoundError, message, response, job_id=job_id) from e
+    
+            elif error_code == "RepoNotFound" or (
+                response.status_code == 401
+                and error_message != "Invalid credentials in Authorization header"
+                and request_url is not None
+                and REPO_API_REGEX.search(request_url) is not None
+            ):
+                # 401 is misleading as it is returned for:
+                #    - private and gated repos if user is not authenticated
+                #    - missing repos
+                # => for now, we process them as `RepoNotFound` anyway.
+                # See https://gist.github.com/Wauplin/46c27ad266b15998ce56a6603796f0b9
+                message = (
+                    f"{response.status_code} Client Error."
+                    + "\n\n"
+                    + f"Repository Not Found for url: {response.url}."
+                    + "\nPlease make sure you specified the correct `repo_id` and"
+                    " `repo_type`.\nIf you are trying to access a private or gated repo,"
+                    " make sure you are authenticated and your token has the required permissions."
+                    + "\nFor more details, see https://huggingface.co/docs/huggingface_hub/authentication"
+                )
+                raise _format(RepositoryNotFoundError, message, response, repo_type=repo_type, repo_id=repo_id) from e
+    
+            elif response.status_code == 400:
+                message = (
+                    f"\n\nBad request for {endpoint_name} endpoint:" if endpoint_name is not None else "\n\nBad request:"
+                )
+                raise _format(BadRequestError, message, response) from e
+    
+            elif response.status_code == 403:
+                message = (
+                    f"\n\n{response.status_code} Forbidden: {error_message}."
+                    + f"\nCannot access content at: {response.url}."
+                    + "\nMake sure your token has the correct permissions."
+                )
+                raise _format(HfHubHTTPError, message, response) from e
+    
+            elif response.status_code == 429:
+                ratelimit_info = parse_ratelimit_headers(response.headers)
+                # Headers are set on every response: only use them if they are the reason for the 429.
+                if ratelimit_info is not None and ratelimit_info.remaining == 0:
+                    message = (
+                        f"\n\n429 Too Many Requests: you have reached your '{ratelimit_info.resource_type}' rate limit."
+                    )
+                    message += f"\nRetry after {ratelimit_info.reset_in_seconds} seconds"
+                    if ratelimit_info.limit is not None and ratelimit_info.window_seconds is not None:
+                        message += (
+                            f" ({ratelimit_info.remaining}/{ratelimit_info.limit} requests remaining"
+                            f" in current {ratelimit_info.window_seconds}s window)."
+                        )
+                    else:
+                        message += "."
+                    message += f"\nUrl: {response.url}."
+                else:
+                    message = f"\n\n429 Too Many Requests for url: {response.url}."
+>               raise _format(HfHubHTTPError, message, response) from e
+E               huggingface_hub.errors.HfHubHTTPError: (Request ID: Root=1-6b0e7ede-7116c6382df1946259db3e79;b097c911-558c-48b6-8279-d1e2bcf1f054)
+E               
+E               429 Too Many Requests: you have reached your 'api' rate limit.
+E               Retry after 140 seconds (0/500 requests remaining in current 300s window).
+E               Url: https://huggingface.co/api/models/Qwen/Qwen3-8B.
+E               We had to rate limit your IP (2601:19b:4102:7260:148:d5f0:f59e:feea). To continue using our service, create a HF account or login to your existing account, and make sure you pass a HF_TOKEN if you're using the API.
+
+.venv/lib/python3.12/site-packages/huggingface_hub/utils/_http.py:957: HfHubHTTPError
+
+During handling of the above exception, another exception occurred:
+
+    @pytest.fixture(scope="module")
+    def qwen3() -> tokens.Qwen3Tokenizer:
+        cached = hub.try_to_load_from_cache(tokens.MODEL, "tokenizer.json", revision=tokens.REVISION)
+        if not isinstance(cached, str):
+            pytest.skip("the pinned Qwen3-8B tokenizer is not in the local Hugging Face cache")
+>       return tokens.Qwen3Tokenizer()
+               ^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/payloads/test_qwen3_tokenizer.py:21: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/evn/payloads/tokens.py:37: in __init__
+    self._tokenizer: Any = AutoTokenizer.from_pretrained(MODEL, revision=REVISION)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/transformers/models/auto/tokenization_auto.py:712: in from_pretrained
+    return tokenizer_class.from_pretrained(pretrained_model_name_or_path, *inputs, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/transformers/tokenization_utils_base.py:1712: in from_pretrained
+    return cls._from_pretrained(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+cls = <class 'transformers.models.qwen2.tokenization_qwen2.Qwen2Tokenizer'>
+resolved_vocab_files = {'vocab_file': '/Users/aneeshsathe/.cache/huggingface/hub/models--Qwen--Qwen3-8B/snapshots/b968826d9c46dd6066d109eabc6...sathe/.cache/huggingface/hub/models--Qwen--Qwen3-8B/snapshots/b968826d9c46dd6066d109eabc6255188de91218/tokenizer.json'}
+pretrained_model_name_or_path = 'Qwen/Qwen3-8B', init_configuration = {}
+token = AddedToken("</think>", rstrip=False, lstrip=False, single_word=False, normalized=False, special=False)
+cache_dir = None, local_files_only = False
+_commit_hash = 'b968826d9c46dd6066d109eabc6255188de91218', _is_local = False
+trust_remote_code = False, init_inputs = (), kwargs = {}
+
+    @classmethod
+    def _from_pretrained(
+        cls,
+        resolved_vocab_files,
+        pretrained_model_name_or_path,
+        init_configuration,
+        *init_inputs,
+        token=None,
+        cache_dir=None,
+        local_files_only=False,
+        _commit_hash=None,
+        _is_local=False,
+        trust_remote_code=False,
+        **kwargs,
+    ):
+        # Prepare tokenizer initialization kwargs
+        # Did we saved some inputs and kwargs to reload ?
+        tokenizer_config_file = resolved_vocab_files.pop("tokenizer_config_file", None)
+        if tokenizer_config_file is not None:
+            with open(tokenizer_config_file, encoding="utf-8") as tokenizer_config_handle:
+                init_kwargs = json.load(tokenizer_config_handle)
+            # used in the past to check if the tokenizer class matches the class in the repo
+            init_kwargs.pop("tokenizer_class", None)
+            saved_init_inputs = init_kwargs.pop("init_inputs", ())
+            if not init_inputs:
+                init_inputs = saved_init_inputs
+        else:
+            init_kwargs = init_configuration
+    
+        if resolved_vocab_files.get("tokenizer_file", None) is not None:
+            init_kwargs.pop("add_bos_token", None)
+            init_kwargs.pop("add_eos_token", None)
+    
+        # If independent chat template file(s) exist, they take priority over template entries in the tokenizer config
+        chat_templates = {}
+        chat_template_file = resolved_vocab_files.pop("chat_template_file", None)
+        extra_chat_templates = [key for key in resolved_vocab_files if key.startswith("chat_template_")]
+        if chat_template_file is not None:
+            with open(chat_template_file, encoding="utf-8") as chat_template_handle:
+                chat_templates["default"] = chat_template_handle.read()
+        for extra_chat_template in extra_chat_templates:
+            template_file = resolved_vocab_files.pop(extra_chat_template, None)
+            if template_file is None:
+                continue  # I think this should never happen, but just in case
+            template_name = extra_chat_template.removeprefix("chat_template_")
+            with open(template_file) as chat_template_handle:
+                chat_templates[template_name] = chat_template_handle.read()
+        if len(chat_templates) == 1 and "default" in chat_templates:
+            init_kwargs["chat_template"] = chat_templates["default"]
+        elif chat_templates:
+            init_kwargs["chat_template"] = chat_templates
+    
+        if not _is_local:
+            if "auto_map" in init_kwargs:
+                # For backward compatibility with odl format.
+                if isinstance(init_kwargs["auto_map"], (tuple, list)):
+                    init_kwargs["auto_map"] = {"AutoTokenizer": init_kwargs["auto_map"]}
+    
+        # Update with newly provided kwargs
+        init_kwargs.update(kwargs)
+    
+        # V5: Convert deprecated additional_special_tokens to extra_special_tokens
+        if "additional_special_tokens" in init_kwargs:
+            init_kwargs.setdefault("extra_special_tokens", init_kwargs.pop("additional_special_tokens"))
+    
+        # V5: Collect model-specific tokens (custom *_token keys not in standard attributes)
+        default_attrs = set(cls.SPECIAL_TOKENS_ATTRIBUTES)
+        model_specific_tokens = {
+            key: init_kwargs.pop(key)
+            for key in list(init_kwargs.keys())
+            if key not in default_attrs and key.endswith("_token") and isinstance(init_kwargs[key], (str, AddedToken))
+        }
+        # If extra_special_tokens is a dict, merge it into model_specific_tokens
+        if isinstance(init_kwargs.get("extra_special_tokens"), dict):
+            model_specific_tokens.update(init_kwargs.pop("extra_special_tokens"))
+        if model_specific_tokens:
+            init_kwargs["model_specific_special_tokens"] = model_specific_tokens
+    
+        # Merge resolved_vocab_files arguments in init_kwargs.
+        added_tokens_file = resolved_vocab_files.pop("added_tokens_file", None)
+        special_tokens_map_file = resolved_vocab_files.pop("special_tokens_map_file", None)
+        for args_name, file_path in resolved_vocab_files.items():
+            if args_name not in init_kwargs or init_kwargs[args_name] is None:
+                init_kwargs[args_name] = file_path
+        tokenizer_file = resolved_vocab_files.get("tokenizer_file", None)
+    
+        init_kwargs["name_or_path"] = pretrained_model_name_or_path
+        init_kwargs["is_local"] = _is_local
+    
+        #### Handle tokenizer serialization of added and special tokens
+        added_tokens_decoder: dict[int, AddedToken] = {}
+        added_tokens_map: dict[str, AddedToken] = {}
+        # if we have info on the slow added tokens
+        if "added_tokens_decoder" in init_kwargs:
+            for idx, token in init_kwargs["added_tokens_decoder"].items():
+                if isinstance(token, dict):
+                    token = AddedToken(**token)
+                if isinstance(token, AddedToken):
+                    added_tokens_decoder[int(idx)] = token
+                    added_tokens_map[str(token)] = token
+                else:
+                    raise TypeError(
+                        f"Found a {token.__class__} in the saved `added_tokens_decoder`, should be a dictionary or an AddedToken instance"
+                    )
+        else:
+            # Legacy: read special_tokens_map.json and merge into init_kwargs
+            if special_tokens_map_file is not None:
+                with open(special_tokens_map_file, encoding="utf-8") as f:
+                    special_tokens_map = json.load(f)
+                for key, value in special_tokens_map.items():
+                    if key in kwargs and kwargs[key]:
+                        continue  # User-provided kwargs take precedence
+                    if isinstance(value, dict) and key != "extra_special_tokens":
+                        value = AddedToken(**value, special=True)
+                    elif key == "extra_special_tokens" and isinstance(value, list):
+                        # Merge list tokens, converting dicts to AddedToken
+                        existing = list(init_kwargs.get("extra_special_tokens") or [])
+                        for tok in value:
+                            tok = AddedToken(**tok, special=True) if isinstance(tok, dict) else tok
+                            if tok not in existing:
+                                existing.append(tok)
+                        value = existing
+                    init_kwargs[key] = value
+                # Convert dict extra_special_tokens to model_specific_special_tokens
+                if isinstance(init_kwargs.get("extra_special_tokens"), dict):
+                    init_kwargs.setdefault("model_specific_special_tokens", {}).update(
+                        init_kwargs.pop("extra_special_tokens")
+                    )
+    
+            # slow -> slow|fast, legacy: convert the `"added_tokens.json"` file to `added_tokens_decoder`.
+            # this is for legacy purpose. We don't add the tokens after init for efficiency.
+            if added_tokens_file is not None:
+                # V5: Check both named and extra special tokens
+                special_tokens = {str(init_kwargs[k]) for k in cls.SPECIAL_TOKENS_ATTRIBUTES if init_kwargs.get(k)}
+                special_tokens.update(str(t) for t in (init_kwargs.get("extra_special_tokens") or []))
+    
+                with open(added_tokens_file, encoding="utf-8") as f:
+                    added_tok_encoder = json.load(f)
+                for str_token, index in added_tok_encoder.items():
+                    is_special = str_token in special_tokens
+                    added_tokens_decoder[index] = AddedToken(
+                        str_token, rstrip=False, lstrip=False, normalized=not is_special, special=is_special
+                    )
+                    added_tokens_map[str_token] = added_tokens_decoder[index]
+    
+            # allows converting a fast -> slow: add the `tokenizer.json`'s `"added_tokens"` to the slow tokenizer
+            # if `tokenizer_config.json` is `None`
+            if tokenizer_file is not None:
+                # This is for slow so can be done before
+                with open(tokenizer_file, encoding="utf-8") as tokenizer_file_handle:
+                    tokenizer_file_handle = json.load(tokenizer_file_handle)
+                    added_tokens = tokenizer_file_handle.pop("added_tokens")
+                for serialized_tokens in added_tokens:
+                    idx = serialized_tokens.pop("id")
+                    added_tokens_decoder[idx] = AddedToken(**serialized_tokens)
+                    added_tokens_map[str(added_tokens_decoder[idx])] = added_tokens_decoder[idx]
+            # end legacy
+    
+        # Passing AddedTokens and not strings to the class to prevent it from casting the string to a different AddedToken
+        # convert {'__type': 'AddedToken', 'content': '<ent>', 'lstrip': False, 'normalized': True, ...} to AddedTokens
+        init_kwargs["added_tokens_decoder"] = added_tokens_decoder
+        init_kwargs = cls.convert_added_tokens(init_kwargs, save=False)
+        # V5: Map special tokens from added_tokens_map (named tokens only)
+        for key in cls.SPECIAL_TOKENS_ATTRIBUTES:
+            if key in init_kwargs and added_tokens_map != {} and init_kwargs[key] is not None:
+                init_kwargs[key] = added_tokens_map.get(str(init_kwargs[key]), init_kwargs[key])
+    
+        # From pretrained with the legacy fixes
+        # for `tokenizers` based tokenizer, we actually want to have vocab and merges pre-extracted from whatever inputs
+        # for `none` (PythonBackend) based tokenizer, we also want the vocab file / merge files not extracted.
+        # for `sentencepiece` based tokenizer, we pass the sentencepiece model file directly.
+        init_kwargs = cls.convert_to_native_format(**init_kwargs)
+    
+        try:
+            tokenizer = cls(*init_inputs, **init_kwargs)
+        except import_protobuf_decode_error():
+            raise RuntimeError(
+                "Unable to load tokenizer model from SPM, loading from TikToken will be attempted instead."
+                "(Google protobuf error: Tried to load SPM model with non-SPM vocab file).",
+            )
+        except RuntimeError as e:
+            if "sentencepiece_processor.cc" in str(e):
+                raise RuntimeError(
+                    "Unable to load tokenizer model from SPM, loading from TikToken will be attempted instead."
+                    "(SentencePiece RuntimeError: Tried to load SPM model with non-SPM vocab file).",
+                ) from e
+            else:
+                raise e
+        except OSError:
+>           raise OSError(
+                "Unable to load vocabulary from file. "
+                "Please check that the provided vocabulary is accessible and not corrupted."
+            )
+E           OSError: Unable to load vocabulary from file. Please check that the provided vocabulary is accessible and not corrupted.
+
+.venv/lib/python3.12/site-packages/transformers/tokenization_utils_base.py:1915: OSError
+_______ ERROR at setup of test_plain_role_labels_are_not_special_tokens ________
+
+response = <Response [429 Too Many Requests]>, endpoint_name = None
+
+    def hf_raise_for_status(response: httpx.Response, endpoint_name: str | None = None) -> None:
+        """
+        Internal version of `response.raise_for_status()` that will refine a potential HTTPError.
+        Raised exception will be an instance of [`~errors.HfHubHTTPError`].
+    
+        This helper is meant to be the unique method to raise_for_status when making a call to the Hugging Face Hub.
+    
+        Args:
+            response (`Response`):
+                Response from the server.
+            endpoint_name (`str`, *optional*):
+                Name of the endpoint that has been called. If provided, the error message will be more complete.
+    
+        > [!WARNING]
+        > Raises when the request has failed:
+        >
+        >     - [`~utils.RepositoryNotFoundError`]
+        >         If the repository to download from cannot be found. This may be because it
+        >         doesn't exist, because `repo_type` is not set correctly, or because the repo
+        >         is `private` and you do not have access.
+        >     - [`~utils.GatedRepoError`]
+        >         If the repository exists but is gated and the user is not on the authorized
+        >         list.
+        >     - [`~utils.RevisionNotFoundError`]
+        >         If the repository exists but the revision couldn't be found.
+        >     - [`~utils.EntryNotFoundError`]
+        >         If the repository exists but the entry (e.g. the requested file) couldn't be
+        >         find.
+        >     - [`~utils.BadRequestError`]
+        >         If request failed with a HTTP 400 BadRequest error.
+        >     - [`~utils.HfHubHTTPError`]
+        >         If request failed for a reason not listed above.
+        """
+        try:
+            _warn_on_warning_headers(response)
+        except Exception:
+            # Never raise on warning parsing
+            logger.debug("Failed to parse warning headers", exc_info=True)
+    
+        try:
+>           response.raise_for_status()
+
+.venv/lib/python3.12/site-packages/huggingface_hub/utils/_http.py:836: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <Response [429 Too Many Requests]>
+
+    def raise_for_status(self) -> Response:
+        """
+        Raise the `HTTPStatusError` if one occurred.
+        """
+        request = self._request
+        if request is None:
+            raise RuntimeError(
+                "Cannot call `raise_for_status` as the request "
+                "instance has not been set on this response."
+            )
+    
+        if self.is_success:
+            return self
+    
+        if self.has_redirect_location:
+            message = (
+                "{error_type} '{0.status_code} {0.reason_phrase}' for url '{0.url}'\n"
+                "Redirect location: '{0.headers[location]}'\n"
+                "For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/{0.status_code}"
+            )
+        else:
+            message = (
+                "{error_type} '{0.status_code} {0.reason_phrase}' for url '{0.url}'\n"
+                "For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/{0.status_code}"
+            )
+    
+        status_class = self.status_code // 100
+        error_types = {
+            1: "Informational response",
+            3: "Redirect response",
+            4: "Client error",
+            5: "Server error",
+        }
+        error_type = error_types.get(status_class, "Invalid status code")
+        message = message.format(self, error_type=error_type)
+>       raise HTTPStatusError(message, request=request, response=self)
+E       httpx.HTTPStatusError: Client error '429 Too Many Requests' for url 'https://huggingface.co/api/models/Qwen/Qwen3-8B'
+E       For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/429
+
+.venv/lib/python3.12/site-packages/httpx/_models.py:829: HTTPStatusError
+
+The above exception was the direct cause of the following exception:
+
+cls = <class 'transformers.models.qwen2.tokenization_qwen2.Qwen2Tokenizer'>
+resolved_vocab_files = {'vocab_file': '/Users/aneeshsathe/.cache/huggingface/hub/models--Qwen--Qwen3-8B/snapshots/b968826d9c46dd6066d109eabc6...sathe/.cache/huggingface/hub/models--Qwen--Qwen3-8B/snapshots/b968826d9c46dd6066d109eabc6255188de91218/tokenizer.json'}
+pretrained_model_name_or_path = 'Qwen/Qwen3-8B', init_configuration = {}
+token = AddedToken("</think>", rstrip=False, lstrip=False, single_word=False, normalized=False, special=False)
+cache_dir = None, local_files_only = False
+_commit_hash = 'b968826d9c46dd6066d109eabc6255188de91218', _is_local = False
+trust_remote_code = False, init_inputs = (), kwargs = {}
+
+    @classmethod
+    def _from_pretrained(
+        cls,
+        resolved_vocab_files,
+        pretrained_model_name_or_path,
+        init_configuration,
+        *init_inputs,
+        token=None,
+        cache_dir=None,
+        local_files_only=False,
+        _commit_hash=None,
+        _is_local=False,
+        trust_remote_code=False,
+        **kwargs,
+    ):
+        # Prepare tokenizer initialization kwargs
+        # Did we saved some inputs and kwargs to reload ?
+        tokenizer_config_file = resolved_vocab_files.pop("tokenizer_config_file", None)
+        if tokenizer_config_file is not None:
+            with open(tokenizer_config_file, encoding="utf-8") as tokenizer_config_handle:
+                init_kwargs = json.load(tokenizer_config_handle)
+            # used in the past to check if the tokenizer class matches the class in the repo
+            init_kwargs.pop("tokenizer_class", None)
+            saved_init_inputs = init_kwargs.pop("init_inputs", ())
+            if not init_inputs:
+                init_inputs = saved_init_inputs
+        else:
+            init_kwargs = init_configuration
+    
+        if resolved_vocab_files.get("tokenizer_file", None) is not None:
+            init_kwargs.pop("add_bos_token", None)
+            init_kwargs.pop("add_eos_token", None)
+    
+        # If independent chat template file(s) exist, they take priority over template entries in the tokenizer config
+        chat_templates = {}
+        chat_template_file = resolved_vocab_files.pop("chat_template_file", None)
+        extra_chat_templates = [key for key in resolved_vocab_files if key.startswith("chat_template_")]
+        if chat_template_file is not None:
+            with open(chat_template_file, encoding="utf-8") as chat_template_handle:
+                chat_templates["default"] = chat_template_handle.read()
+        for extra_chat_template in extra_chat_templates:
+            template_file = resolved_vocab_files.pop(extra_chat_template, None)
+            if template_file is None:
+                continue  # I think this should never happen, but just in case
+            template_name = extra_chat_template.removeprefix("chat_template_")
+            with open(template_file) as chat_template_handle:
+                chat_templates[template_name] = chat_template_handle.read()
+        if len(chat_templates) == 1 and "default" in chat_templates:
+            init_kwargs["chat_template"] = chat_templates["default"]
+        elif chat_templates:
+            init_kwargs["chat_template"] = chat_templates
+    
+        if not _is_local:
+            if "auto_map" in init_kwargs:
+                # For backward compatibility with odl format.
+                if isinstance(init_kwargs["auto_map"], (tuple, list)):
+                    init_kwargs["auto_map"] = {"AutoTokenizer": init_kwargs["auto_map"]}
+    
+        # Update with newly provided kwargs
+        init_kwargs.update(kwargs)
+    
+        # V5: Convert deprecated additional_special_tokens to extra_special_tokens
+        if "additional_special_tokens" in init_kwargs:
+            init_kwargs.setdefault("extra_special_tokens", init_kwargs.pop("additional_special_tokens"))
+    
+        # V5: Collect model-specific tokens (custom *_token keys not in standard attributes)
+        default_attrs = set(cls.SPECIAL_TOKENS_ATTRIBUTES)
+        model_specific_tokens = {
+            key: init_kwargs.pop(key)
+            for key in list(init_kwargs.keys())
+            if key not in default_attrs and key.endswith("_token") and isinstance(init_kwargs[key], (str, AddedToken))
+        }
+        # If extra_special_tokens is a dict, merge it into model_specific_tokens
+        if isinstance(init_kwargs.get("extra_special_tokens"), dict):
+            model_specific_tokens.update(init_kwargs.pop("extra_special_tokens"))
+        if model_specific_tokens:
+            init_kwargs["model_specific_special_tokens"] = model_specific_tokens
+    
+        # Merge resolved_vocab_files arguments in init_kwargs.
+        added_tokens_file = resolved_vocab_files.pop("added_tokens_file", None)
+        special_tokens_map_file = resolved_vocab_files.pop("special_tokens_map_file", None)
+        for args_name, file_path in resolved_vocab_files.items():
+            if args_name not in init_kwargs or init_kwargs[args_name] is None:
+                init_kwargs[args_name] = file_path
+        tokenizer_file = resolved_vocab_files.get("tokenizer_file", None)
+    
+        init_kwargs["name_or_path"] = pretrained_model_name_or_path
+        init_kwargs["is_local"] = _is_local
+    
+        #### Handle tokenizer serialization of added and special tokens
+        added_tokens_decoder: dict[int, AddedToken] = {}
+        added_tokens_map: dict[str, AddedToken] = {}
+        # if we have info on the slow added tokens
+        if "added_tokens_decoder" in init_kwargs:
+            for idx, token in init_kwargs["added_tokens_decoder"].items():
+                if isinstance(token, dict):
+                    token = AddedToken(**token)
+                if isinstance(token, AddedToken):
+                    added_tokens_decoder[int(idx)] = token
+                    added_tokens_map[str(token)] = token
+                else:
+                    raise TypeError(
+                        f"Found a {token.__class__} in the saved `added_tokens_decoder`, should be a dictionary or an AddedToken instance"
+                    )
+        else:
+            # Legacy: read special_tokens_map.json and merge into init_kwargs
+            if special_tokens_map_file is not None:
+                with open(special_tokens_map_file, encoding="utf-8") as f:
+                    special_tokens_map = json.load(f)
+                for key, value in special_tokens_map.items():
+                    if key in kwargs and kwargs[key]:
+                        continue  # User-provided kwargs take precedence
+                    if isinstance(value, dict) and key != "extra_special_tokens":
+                        value = AddedToken(**value, special=True)
+                    elif key == "extra_special_tokens" and isinstance(value, list):
+                        # Merge list tokens, converting dicts to AddedToken
+                        existing = list(init_kwargs.get("extra_special_tokens") or [])
+                        for tok in value:
+                            tok = AddedToken(**tok, special=True) if isinstance(tok, dict) else tok
+                            if tok not in existing:
+                                existing.append(tok)
+                        value = existing
+                    init_kwargs[key] = value
+                # Convert dict extra_special_tokens to model_specific_special_tokens
+                if isinstance(init_kwargs.get("extra_special_tokens"), dict):
+                    init_kwargs.setdefault("model_specific_special_tokens", {}).update(
+                        init_kwargs.pop("extra_special_tokens")
+                    )
+    
+            # slow -> slow|fast, legacy: convert the `"added_tokens.json"` file to `added_tokens_decoder`.
+            # this is for legacy purpose. We don't add the tokens after init for efficiency.
+            if added_tokens_file is not None:
+                # V5: Check both named and extra special tokens
+                special_tokens = {str(init_kwargs[k]) for k in cls.SPECIAL_TOKENS_ATTRIBUTES if init_kwargs.get(k)}
+                special_tokens.update(str(t) for t in (init_kwargs.get("extra_special_tokens") or []))
+    
+                with open(added_tokens_file, encoding="utf-8") as f:
+                    added_tok_encoder = json.load(f)
+                for str_token, index in added_tok_encoder.items():
+                    is_special = str_token in special_tokens
+                    added_tokens_decoder[index] = AddedToken(
+                        str_token, rstrip=False, lstrip=False, normalized=not is_special, special=is_special
+                    )
+                    added_tokens_map[str_token] = added_tokens_decoder[index]
+    
+            # allows converting a fast -> slow: add the `tokenizer.json`'s `"added_tokens"` to the slow tokenizer
+            # if `tokenizer_config.json` is `None`
+            if tokenizer_file is not None:
+                # This is for slow so can be done before
+                with open(tokenizer_file, encoding="utf-8") as tokenizer_file_handle:
+                    tokenizer_file_handle = json.load(tokenizer_file_handle)
+                    added_tokens = tokenizer_file_handle.pop("added_tokens")
+                for serialized_tokens in added_tokens:
+                    idx = serialized_tokens.pop("id")
+                    added_tokens_decoder[idx] = AddedToken(**serialized_tokens)
+                    added_tokens_map[str(added_tokens_decoder[idx])] = added_tokens_decoder[idx]
+            # end legacy
+    
+        # Passing AddedTokens and not strings to the class to prevent it from casting the string to a different AddedToken
+        # convert {'__type': 'AddedToken', 'content': '<ent>', 'lstrip': False, 'normalized': True, ...} to AddedTokens
+        init_kwargs["added_tokens_decoder"] = added_tokens_decoder
+        init_kwargs = cls.convert_added_tokens(init_kwargs, save=False)
+        # V5: Map special tokens from added_tokens_map (named tokens only)
+        for key in cls.SPECIAL_TOKENS_ATTRIBUTES:
+            if key in init_kwargs and added_tokens_map != {} and init_kwargs[key] is not None:
+                init_kwargs[key] = added_tokens_map.get(str(init_kwargs[key]), init_kwargs[key])
+    
+        # From pretrained with the legacy fixes
+        # for `tokenizers` based tokenizer, we actually want to have vocab and merges pre-extracted from whatever inputs
+        # for `none` (PythonBackend) based tokenizer, we also want the vocab file / merge files not extracted.
+        # for `sentencepiece` based tokenizer, we pass the sentencepiece model file directly.
+        init_kwargs = cls.convert_to_native_format(**init_kwargs)
+    
+        try:
+>           tokenizer = cls(*init_inputs, **init_kwargs)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.venv/lib/python3.12/site-packages/transformers/tokenization_utils_base.py:1900: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+.venv/lib/python3.12/site-packages/transformers/models/qwen2/tokenization_qwen2.py:89: in __init__
+    super().__init__(
+.venv/lib/python3.12/site-packages/transformers/tokenization_utils_tokenizers.py:376: in __init__
+    self._tokenizer = self._patch_mistral_regex(
+.venv/lib/python3.12/site-packages/transformers/tokenization_utils_tokenizers.py:1215: in _patch_mistral_regex
+    is_local or (not is_local and is_base_mistral(pretrained_model_name_or_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/transformers/tokenization_utils_tokenizers.py:1205: in is_base_mistral
+    model = model_info(model_id)
+            ^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/huggingface_hub/utils/_validators.py:89: in _inner_fn
+    return fn(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/huggingface_hub/hf_api.py:3323: in model_info
+    hf_raise_for_status(r)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+response = <Response [429 Too Many Requests]>, endpoint_name = None
+
+    def hf_raise_for_status(response: httpx.Response, endpoint_name: str | None = None) -> None:
+        """
+        Internal version of `response.raise_for_status()` that will refine a potential HTTPError.
+        Raised exception will be an instance of [`~errors.HfHubHTTPError`].
+    
+        This helper is meant to be the unique method to raise_for_status when making a call to the Hugging Face Hub.
+    
+        Args:
+            response (`Response`):
+                Response from the server.
+            endpoint_name (`str`, *optional*):
+                Name of the endpoint that has been called. If provided, the error message will be more complete.
+    
+        > [!WARNING]
+        > Raises when the request has failed:
+        >
+        >     - [`~utils.RepositoryNotFoundError`]
+        >         If the repository to download from cannot be found. This may be because it
+        >         doesn't exist, because `repo_type` is not set correctly, or because the repo
+        >         is `private` and you do not have access.
+        >     - [`~utils.GatedRepoError`]
+        >         If the repository exists but is gated and the user is not on the authorized
+        >         list.
+        >     - [`~utils.RevisionNotFoundError`]
+        >         If the repository exists but the revision couldn't be found.
+        >     - [`~utils.EntryNotFoundError`]
+        >         If the repository exists but the entry (e.g. the requested file) couldn't be
+        >         find.
+        >     - [`~utils.BadRequestError`]
+        >         If request failed with a HTTP 400 BadRequest error.
+        >     - [`~utils.HfHubHTTPError`]
+        >         If request failed for a reason not listed above.
+        """
+        try:
+            _warn_on_warning_headers(response)
+        except Exception:
+            # Never raise on warning parsing
+            logger.debug("Failed to parse warning headers", exc_info=True)
+    
+        try:
+            response.raise_for_status()
+        except httpx.HTTPStatusError as e:
+            if response.status_code // 100 == 3:
+                return  # Do not raise on redirects to stay consistent with `requests`
+    
+            error_code = response.headers.get("X-Error-Code")
+            error_message = response.headers.get("X-Error-Message")
+    
+            # Parse repo info from request URL (used to enrich errors below)
+            request_url = (
+                str(response.request.url) if response.request is not None and response.request.url is not None else None
+            )
+            repo_type, repo_id = _parse_repo_info_from_url(request_url) if request_url else (None, None)
+    
+            if error_code == "RevisionNotFound":
+                message = f"{response.status_code} Client Error." + "\n\n" + f"Revision Not Found for url: {response.url}."
+                raise _format(RevisionNotFoundError, message, response, repo_type=repo_type, repo_id=repo_id) from e
+    
+            elif error_code == "EntryNotFound":
+                message = f"{response.status_code} Client Error." + "\n\n" + f"Entry Not Found for url: {response.url}."
+                raise _format(RemoteEntryNotFoundError, message, response, repo_type=repo_type, repo_id=repo_id) from e
+    
+            elif error_code == "GatedRepo":
+                message = (
+                    f"{response.status_code} Client Error." + "\n\n" + f"Cannot access gated repo for url {response.url}."
+                )
+                raise _format(GatedRepoError, message, response, repo_type=repo_type, repo_id=repo_id) from e
+    
+            elif error_message == "Access to this resource is disabled.":
+                message = (
+                    f"{response.status_code} Client Error."
+                    + "\n\n"
+                    + f"Cannot access repository for url {response.url}."
+                    + "\n"
+                    + "Access to this resource is disabled."
+                )
+                raise _format(DisabledRepoError, message, response) from e
+    
+            elif (
+                error_code == "RepoNotFound"
+                and request_url is not None
+                and BUCKET_API_REGEX.search(request_url) is not None
+            ):
+                message = (
+                    f"{response.status_code} Client Error."
+                    + "\n\n"
+                    + f"Bucket Not Found for url: {response.url}."
+                    + "\nPlease make sure you specified the correct bucket id (namespace/name)."
+                    + "\nIf the bucket is private, make sure you are authenticated and your token has the required permissions."
+                )
+                raise _format(
+                    BucketNotFoundError, message, response, bucket_id=_parse_bucket_id_from_url(request_url)
+                ) from e
+    
+            elif (
+                response.status_code == 404
+                and request_url is not None
+                and (job_id := _parse_job_id_from_url(request_url)) is not None
+            ):
+                message = (
+                    f"{response.status_code} Client Error."
+                    + "\n\n"
+                    + f"Job Not Found for url: {response.url}."
+                    + "\nPlease make sure you specified the correct job ID and namespace."
+                )
+                raise _format(JobNotFoundError, message, response, job_id=job_id) from e
+    
+            elif error_code == "RepoNotFound" or (
+                response.status_code == 401
+                and error_message != "Invalid credentials in Authorization header"
+                and request_url is not None
+                and REPO_API_REGEX.search(request_url) is not None
+            ):
+                # 401 is misleading as it is returned for:
+                #    - private and gated repos if user is not authenticated
+                #    - missing repos
+                # => for now, we process them as `RepoNotFound` anyway.
+                # See https://gist.github.com/Wauplin/46c27ad266b15998ce56a6603796f0b9
+                message = (
+                    f"{response.status_code} Client Error."
+                    + "\n\n"
+                    + f"Repository Not Found for url: {response.url}."
+                    + "\nPlease make sure you specified the correct `repo_id` and"
+                    " `repo_type`.\nIf you are trying to access a private or gated repo,"
+                    " make sure you are authenticated and your token has the required permissions."
+                    + "\nFor more details, see https://huggingface.co/docs/huggingface_hub/authentication"
+                )
+                raise _format(RepositoryNotFoundError, message, response, repo_type=repo_type, repo_id=repo_id) from e
+    
+            elif response.status_code == 400:
+                message = (
+                    f"\n\nBad request for {endpoint_name} endpoint:" if endpoint_name is not None else "\n\nBad request:"
+                )
+                raise _format(BadRequestError, message, response) from e
+    
+            elif response.status_code == 403:
+                message = (
+                    f"\n\n{response.status_code} Forbidden: {error_message}."
+                    + f"\nCannot access content at: {response.url}."
+                    + "\nMake sure your token has the correct permissions."
+                )
+                raise _format(HfHubHTTPError, message, response) from e
+    
+            elif response.status_code == 429:
+                ratelimit_info = parse_ratelimit_headers(response.headers)
+                # Headers are set on every response: only use them if they are the reason for the 429.
+                if ratelimit_info is not None and ratelimit_info.remaining == 0:
+                    message = (
+                        f"\n\n429 Too Many Requests: you have reached your '{ratelimit_info.resource_type}' rate limit."
+                    )
+                    message += f"\nRetry after {ratelimit_info.reset_in_seconds} seconds"
+                    if ratelimit_info.limit is not None and ratelimit_info.window_seconds is not None:
+                        message += (
+                            f" ({ratelimit_info.remaining}/{ratelimit_info.limit} requests remaining"
+                            f" in current {ratelimit_info.window_seconds}s window)."
+                        )
+                    else:
+                        message += "."
+                    message += f"\nUrl: {response.url}."
+                else:
+                    message = f"\n\n429 Too Many Requests for url: {response.url}."
+>               raise _format(HfHubHTTPError, message, response) from e
+E               huggingface_hub.errors.HfHubHTTPError: (Request ID: Root=1-6b0e7ede-7116c6382df1946259db3e79;b097c911-558c-48b6-8279-d1e2bcf1f054)
+E               
+E               429 Too Many Requests: you have reached your 'api' rate limit.
+E               Retry after 140 seconds (0/500 requests remaining in current 300s window).
+E               Url: https://huggingface.co/api/models/Qwen/Qwen3-8B.
+E               We had to rate limit your IP (2601:19b:4102:7260:148:d5f0:f59e:feea). To continue using our service, create a HF account or login to your existing account, and make sure you pass a HF_TOKEN if you're using the API.
+
+.venv/lib/python3.12/site-packages/huggingface_hub/utils/_http.py:957: HfHubHTTPError
+
+During handling of the above exception, another exception occurred:
+
+    @pytest.fixture(scope="module")
+    def qwen3() -> tokens.Qwen3Tokenizer:
+        cached = hub.try_to_load_from_cache(tokens.MODEL, "tokenizer.json", revision=tokens.REVISION)
+        if not isinstance(cached, str):
+            pytest.skip("the pinned Qwen3-8B tokenizer is not in the local Hugging Face cache")
+>       return tokens.Qwen3Tokenizer()
+               ^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/payloads/test_qwen3_tokenizer.py:21: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/evn/payloads/tokens.py:37: in __init__
+    self._tokenizer: Any = AutoTokenizer.from_pretrained(MODEL, revision=REVISION)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/transformers/models/auto/tokenization_auto.py:712: in from_pretrained
+    return tokenizer_class.from_pretrained(pretrained_model_name_or_path, *inputs, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/transformers/tokenization_utils_base.py:1712: in from_pretrained
+    return cls._from_pretrained(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+cls = <class 'transformers.models.qwen2.tokenization_qwen2.Qwen2Tokenizer'>
+resolved_vocab_files = {'vocab_file': '/Users/aneeshsathe/.cache/huggingface/hub/models--Qwen--Qwen3-8B/snapshots/b968826d9c46dd6066d109eabc6...sathe/.cache/huggingface/hub/models--Qwen--Qwen3-8B/snapshots/b968826d9c46dd6066d109eabc6255188de91218/tokenizer.json'}
+pretrained_model_name_or_path = 'Qwen/Qwen3-8B', init_configuration = {}
+token = AddedToken("</think>", rstrip=False, lstrip=False, single_word=False, normalized=False, special=False)
+cache_dir = None, local_files_only = False
+_commit_hash = 'b968826d9c46dd6066d109eabc6255188de91218', _is_local = False
+trust_remote_code = False, init_inputs = (), kwargs = {}
+
+    @classmethod
+    def _from_pretrained(
+        cls,
+        resolved_vocab_files,
+        pretrained_model_name_or_path,
+        init_configuration,
+        *init_inputs,
+        token=None,
+        cache_dir=None,
+        local_files_only=False,
+        _commit_hash=None,
+        _is_local=False,
+        trust_remote_code=False,
+        **kwargs,
+    ):
+        # Prepare tokenizer initialization kwargs
+        # Did we saved some inputs and kwargs to reload ?
+        tokenizer_config_file = resolved_vocab_files.pop("tokenizer_config_file", None)
+        if tokenizer_config_file is not None:
+            with open(tokenizer_config_file, encoding="utf-8") as tokenizer_config_handle:
+                init_kwargs = json.load(tokenizer_config_handle)
+            # used in the past to check if the tokenizer class matches the class in the repo
+            init_kwargs.pop("tokenizer_class", None)
+            saved_init_inputs = init_kwargs.pop("init_inputs", ())
+            if not init_inputs:
+                init_inputs = saved_init_inputs
+        else:
+            init_kwargs = init_configuration
+    
+        if resolved_vocab_files.get("tokenizer_file", None) is not None:
+            init_kwargs.pop("add_bos_token", None)
+            init_kwargs.pop("add_eos_token", None)
+    
+        # If independent chat template file(s) exist, they take priority over template entries in the tokenizer config
+        chat_templates = {}
+        chat_template_file = resolved_vocab_files.pop("chat_template_file", None)
+        extra_chat_templates = [key for key in resolved_vocab_files if key.startswith("chat_template_")]
+        if chat_template_file is not None:
+            with open(chat_template_file, encoding="utf-8") as chat_template_handle:
+                chat_templates["default"] = chat_template_handle.read()
+        for extra_chat_template in extra_chat_templates:
+            template_file = resolved_vocab_files.pop(extra_chat_template, None)
+            if template_file is None:
+                continue  # I think this should never happen, but just in case
+            template_name = extra_chat_template.removeprefix("chat_template_")
+            with open(template_file) as chat_template_handle:
+                chat_templates[template_name] = chat_template_handle.read()
+        if len(chat_templates) == 1 and "default" in chat_templates:
+            init_kwargs["chat_template"] = chat_templates["default"]
+        elif chat_templates:
+            init_kwargs["chat_template"] = chat_templates
+    
+        if not _is_local:
+            if "auto_map" in init_kwargs:
+                # For backward compatibility with odl format.
+                if isinstance(init_kwargs["auto_map"], (tuple, list)):
+                    init_kwargs["auto_map"] = {"AutoTokenizer": init_kwargs["auto_map"]}
+    
+        # Update with newly provided kwargs
+        init_kwargs.update(kwargs)
+    
+        # V5: Convert deprecated additional_special_tokens to extra_special_tokens
+        if "additional_special_tokens" in init_kwargs:
+            init_kwargs.setdefault("extra_special_tokens", init_kwargs.pop("additional_special_tokens"))
+    
+        # V5: Collect model-specific tokens (custom *_token keys not in standard attributes)
+        default_attrs = set(cls.SPECIAL_TOKENS_ATTRIBUTES)
+        model_specific_tokens = {
+            key: init_kwargs.pop(key)
+            for key in list(init_kwargs.keys())
+            if key not in default_attrs and key.endswith("_token") and isinstance(init_kwargs[key], (str, AddedToken))
+        }
+        # If extra_special_tokens is a dict, merge it into model_specific_tokens
+        if isinstance(init_kwargs.get("extra_special_tokens"), dict):
+            model_specific_tokens.update(init_kwargs.pop("extra_special_tokens"))
+        if model_specific_tokens:
+            init_kwargs["model_specific_special_tokens"] = model_specific_tokens
+    
+        # Merge resolved_vocab_files arguments in init_kwargs.
+        added_tokens_file = resolved_vocab_files.pop("added_tokens_file", None)
+        special_tokens_map_file = resolved_vocab_files.pop("special_tokens_map_file", None)
+        for args_name, file_path in resolved_vocab_files.items():
+            if args_name not in init_kwargs or init_kwargs[args_name] is None:
+                init_kwargs[args_name] = file_path
+        tokenizer_file = resolved_vocab_files.get("tokenizer_file", None)
+    
+        init_kwargs["name_or_path"] = pretrained_model_name_or_path
+        init_kwargs["is_local"] = _is_local
+    
+        #### Handle tokenizer serialization of added and special tokens
+        added_tokens_decoder: dict[int, AddedToken] = {}
+        added_tokens_map: dict[str, AddedToken] = {}
+        # if we have info on the slow added tokens
+        if "added_tokens_decoder" in init_kwargs:
+            for idx, token in init_kwargs["added_tokens_decoder"].items():
+                if isinstance(token, dict):
+                    token = AddedToken(**token)
+                if isinstance(token, AddedToken):
+                    added_tokens_decoder[int(idx)] = token
+                    added_tokens_map[str(token)] = token
+                else:
+                    raise TypeError(
+                        f"Found a {token.__class__} in the saved `added_tokens_decoder`, should be a dictionary or an AddedToken instance"
+                    )
+        else:
+            # Legacy: read special_tokens_map.json and merge into init_kwargs
+            if special_tokens_map_file is not None:
+                with open(special_tokens_map_file, encoding="utf-8") as f:
+                    special_tokens_map = json.load(f)
+                for key, value in special_tokens_map.items():
+                    if key in kwargs and kwargs[key]:
+                        continue  # User-provided kwargs take precedence
+                    if isinstance(value, dict) and key != "extra_special_tokens":
+                        value = AddedToken(**value, special=True)
+                    elif key == "extra_special_tokens" and isinstance(value, list):
+                        # Merge list tokens, converting dicts to AddedToken
+                        existing = list(init_kwargs.get("extra_special_tokens") or [])
+                        for tok in value:
+                            tok = AddedToken(**tok, special=True) if isinstance(tok, dict) else tok
+                            if tok not in existing:
+                                existing.append(tok)
+                        value = existing
+                    init_kwargs[key] = value
+                # Convert dict extra_special_tokens to model_specific_special_tokens
+                if isinstance(init_kwargs.get("extra_special_tokens"), dict):
+                    init_kwargs.setdefault("model_specific_special_tokens", {}).update(
+                        init_kwargs.pop("extra_special_tokens")
+                    )
+    
+            # slow -> slow|fast, legacy: convert the `"added_tokens.json"` file to `added_tokens_decoder`.
+            # this is for legacy purpose. We don't add the tokens after init for efficiency.
+            if added_tokens_file is not None:
+                # V5: Check both named and extra special tokens
+                special_tokens = {str(init_kwargs[k]) for k in cls.SPECIAL_TOKENS_ATTRIBUTES if init_kwargs.get(k)}
+                special_tokens.update(str(t) for t in (init_kwargs.get("extra_special_tokens") or []))
+    
+                with open(added_tokens_file, encoding="utf-8") as f:
+                    added_tok_encoder = json.load(f)
+                for str_token, index in added_tok_encoder.items():
+                    is_special = str_token in special_tokens
+                    added_tokens_decoder[index] = AddedToken(
+                        str_token, rstrip=False, lstrip=False, normalized=not is_special, special=is_special
+                    )
+                    added_tokens_map[str_token] = added_tokens_decoder[index]
+    
+            # allows converting a fast -> slow: add the `tokenizer.json`'s `"added_tokens"` to the slow tokenizer
+            # if `tokenizer_config.json` is `None`
+            if tokenizer_file is not None:
+                # This is for slow so can be done before
+                with open(tokenizer_file, encoding="utf-8") as tokenizer_file_handle:
+                    tokenizer_file_handle = json.load(tokenizer_file_handle)
+                    added_tokens = tokenizer_file_handle.pop("added_tokens")
+                for serialized_tokens in added_tokens:
+                    idx = serialized_tokens.pop("id")
+                    added_tokens_decoder[idx] = AddedToken(**serialized_tokens)
+                    added_tokens_map[str(added_tokens_decoder[idx])] = added_tokens_decoder[idx]
+            # end legacy
+    
+        # Passing AddedTokens and not strings to the class to prevent it from casting the string to a different AddedToken
+        # convert {'__type': 'AddedToken', 'content': '<ent>', 'lstrip': False, 'normalized': True, ...} to AddedTokens
+        init_kwargs["added_tokens_decoder"] = added_tokens_decoder
+        init_kwargs = cls.convert_added_tokens(init_kwargs, save=False)
+        # V5: Map special tokens from added_tokens_map (named tokens only)
+        for key in cls.SPECIAL_TOKENS_ATTRIBUTES:
+            if key in init_kwargs and added_tokens_map != {} and init_kwargs[key] is not None:
+                init_kwargs[key] = added_tokens_map.get(str(init_kwargs[key]), init_kwargs[key])
+    
+        # From pretrained with the legacy fixes
+        # for `tokenizers` based tokenizer, we actually want to have vocab and merges pre-extracted from whatever inputs
+        # for `none` (PythonBackend) based tokenizer, we also want the vocab file / merge files not extracted.
+        # for `sentencepiece` based tokenizer, we pass the sentencepiece model file directly.
+        init_kwargs = cls.convert_to_native_format(**init_kwargs)
+    
+        try:
+            tokenizer = cls(*init_inputs, **init_kwargs)
+        except import_protobuf_decode_error():
+            raise RuntimeError(
+                "Unable to load tokenizer model from SPM, loading from TikToken will be attempted instead."
+                "(Google protobuf error: Tried to load SPM model with non-SPM vocab file).",
+            )
+        except RuntimeError as e:
+            if "sentencepiece_processor.cc" in str(e):
+                raise RuntimeError(
+                    "Unable to load tokenizer model from SPM, loading from TikToken will be attempted instead."
+                    "(SentencePiece RuntimeError: Tried to load SPM model with non-SPM vocab file).",
+                ) from e
+            else:
+                raise e
+        except OSError:
+>           raise OSError(
+                "Unable to load vocabulary from file. "
+                "Please check that the provided vocabulary is accessible and not corrupted."
+            )
+E           OSError: Unable to load vocabulary from file. Please check that the provided vocabulary is accessible and not corrupted.
+
+.venv/lib/python3.12/site-packages/transformers/tokenization_utils_base.py:1915: OSError
+__________ ERROR at setup of test_count_excludes_added_special_tokens __________
+
+response = <Response [429 Too Many Requests]>, endpoint_name = None
+
+    def hf_raise_for_status(response: httpx.Response, endpoint_name: str | None = None) -> None:
+        """
+        Internal version of `response.raise_for_status()` that will refine a potential HTTPError.
+        Raised exception will be an instance of [`~errors.HfHubHTTPError`].
+    
+        This helper is meant to be the unique method to raise_for_status when making a call to the Hugging Face Hub.
+    
+        Args:
+            response (`Response`):
+                Response from the server.
+            endpoint_name (`str`, *optional*):
+                Name of the endpoint that has been called. If provided, the error message will be more complete.
+    
+        > [!WARNING]
+        > Raises when the request has failed:
+        >
+        >     - [`~utils.RepositoryNotFoundError`]
+        >         If the repository to download from cannot be found. This may be because it
+        >         doesn't exist, because `repo_type` is not set correctly, or because the repo
+        >         is `private` and you do not have access.
+        >     - [`~utils.GatedRepoError`]
+        >         If the repository exists but is gated and the user is not on the authorized
+        >         list.
+        >     - [`~utils.RevisionNotFoundError`]
+        >         If the repository exists but the revision couldn't be found.
+        >     - [`~utils.EntryNotFoundError`]
+        >         If the repository exists but the entry (e.g. the requested file) couldn't be
+        >         find.
+        >     - [`~utils.BadRequestError`]
+        >         If request failed with a HTTP 400 BadRequest error.
+        >     - [`~utils.HfHubHTTPError`]
+        >         If request failed for a reason not listed above.
+        """
+        try:
+            _warn_on_warning_headers(response)
+        except Exception:
+            # Never raise on warning parsing
+            logger.debug("Failed to parse warning headers", exc_info=True)
+    
+        try:
+>           response.raise_for_status()
+
+.venv/lib/python3.12/site-packages/huggingface_hub/utils/_http.py:836: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <Response [429 Too Many Requests]>
+
+    def raise_for_status(self) -> Response:
+        """
+        Raise the `HTTPStatusError` if one occurred.
+        """
+        request = self._request
+        if request is None:
+            raise RuntimeError(
+                "Cannot call `raise_for_status` as the request "
+                "instance has not been set on this response."
+            )
+    
+        if self.is_success:
+            return self
+    
+        if self.has_redirect_location:
+            message = (
+                "{error_type} '{0.status_code} {0.reason_phrase}' for url '{0.url}'\n"
+                "Redirect location: '{0.headers[location]}'\n"
+                "For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/{0.status_code}"
+            )
+        else:
+            message = (
+                "{error_type} '{0.status_code} {0.reason_phrase}' for url '{0.url}'\n"
+                "For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/{0.status_code}"
+            )
+    
+        status_class = self.status_code // 100
+        error_types = {
+            1: "Informational response",
+            3: "Redirect response",
+            4: "Client error",
+            5: "Server error",
+        }
+        error_type = error_types.get(status_class, "Invalid status code")
+        message = message.format(self, error_type=error_type)
+>       raise HTTPStatusError(message, request=request, response=self)
+E       httpx.HTTPStatusError: Client error '429 Too Many Requests' for url 'https://huggingface.co/api/models/Qwen/Qwen3-8B'
+E       For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/429
+
+.venv/lib/python3.12/site-packages/httpx/_models.py:829: HTTPStatusError
+
+The above exception was the direct cause of the following exception:
+
+cls = <class 'transformers.models.qwen2.tokenization_qwen2.Qwen2Tokenizer'>
+resolved_vocab_files = {'vocab_file': '/Users/aneeshsathe/.cache/huggingface/hub/models--Qwen--Qwen3-8B/snapshots/b968826d9c46dd6066d109eabc6...sathe/.cache/huggingface/hub/models--Qwen--Qwen3-8B/snapshots/b968826d9c46dd6066d109eabc6255188de91218/tokenizer.json'}
+pretrained_model_name_or_path = 'Qwen/Qwen3-8B', init_configuration = {}
+token = AddedToken("</think>", rstrip=False, lstrip=False, single_word=False, normalized=False, special=False)
+cache_dir = None, local_files_only = False
+_commit_hash = 'b968826d9c46dd6066d109eabc6255188de91218', _is_local = False
+trust_remote_code = False, init_inputs = (), kwargs = {}
+
+    @classmethod
+    def _from_pretrained(
+        cls,
+        resolved_vocab_files,
+        pretrained_model_name_or_path,
+        init_configuration,
+        *init_inputs,
+        token=None,
+        cache_dir=None,
+        local_files_only=False,
+        _commit_hash=None,
+        _is_local=False,
+        trust_remote_code=False,
+        **kwargs,
+    ):
+        # Prepare tokenizer initialization kwargs
+        # Did we saved some inputs and kwargs to reload ?
+        tokenizer_config_file = resolved_vocab_files.pop("tokenizer_config_file", None)
+        if tokenizer_config_file is not None:
+            with open(tokenizer_config_file, encoding="utf-8") as tokenizer_config_handle:
+                init_kwargs = json.load(tokenizer_config_handle)
+            # used in the past to check if the tokenizer class matches the class in the repo
+            init_kwargs.pop("tokenizer_class", None)
+            saved_init_inputs = init_kwargs.pop("init_inputs", ())
+            if not init_inputs:
+                init_inputs = saved_init_inputs
+        else:
+            init_kwargs = init_configuration
+    
+        if resolved_vocab_files.get("tokenizer_file", None) is not None:
+            init_kwargs.pop("add_bos_token", None)
+            init_kwargs.pop("add_eos_token", None)
+    
+        # If independent chat template file(s) exist, they take priority over template entries in the tokenizer config
+        chat_templates = {}
+        chat_template_file = resolved_vocab_files.pop("chat_template_file", None)
+        extra_chat_templates = [key for key in resolved_vocab_files if key.startswith("chat_template_")]
+        if chat_template_file is not None:
+            with open(chat_template_file, encoding="utf-8") as chat_template_handle:
+                chat_templates["default"] = chat_template_handle.read()
+        for extra_chat_template in extra_chat_templates:
+            template_file = resolved_vocab_files.pop(extra_chat_template, None)
+            if template_file is None:
+                continue  # I think this should never happen, but just in case
+            template_name = extra_chat_template.removeprefix("chat_template_")
+            with open(template_file) as chat_template_handle:
+                chat_templates[template_name] = chat_template_handle.read()
+        if len(chat_templates) == 1 and "default" in chat_templates:
+            init_kwargs["chat_template"] = chat_templates["default"]
+        elif chat_templates:
+            init_kwargs["chat_template"] = chat_templates
+    
+        if not _is_local:
+            if "auto_map" in init_kwargs:
+                # For backward compatibility with odl format.
+                if isinstance(init_kwargs["auto_map"], (tuple, list)):
+                    init_kwargs["auto_map"] = {"AutoTokenizer": init_kwargs["auto_map"]}
+    
+        # Update with newly provided kwargs
+        init_kwargs.update(kwargs)
+    
+        # V5: Convert deprecated additional_special_tokens to extra_special_tokens
+        if "additional_special_tokens" in init_kwargs:
+            init_kwargs.setdefault("extra_special_tokens", init_kwargs.pop("additional_special_tokens"))
+    
+        # V5: Collect model-specific tokens (custom *_token keys not in standard attributes)
+        default_attrs = set(cls.SPECIAL_TOKENS_ATTRIBUTES)
+        model_specific_tokens = {
+            key: init_kwargs.pop(key)
+            for key in list(init_kwargs.keys())
+            if key not in default_attrs and key.endswith("_token") and isinstance(init_kwargs[key], (str, AddedToken))
+        }
+        # If extra_special_tokens is a dict, merge it into model_specific_tokens
+        if isinstance(init_kwargs.get("extra_special_tokens"), dict):
+            model_specific_tokens.update(init_kwargs.pop("extra_special_tokens"))
+        if model_specific_tokens:
+            init_kwargs["model_specific_special_tokens"] = model_specific_tokens
+    
+        # Merge resolved_vocab_files arguments in init_kwargs.
+        added_tokens_file = resolved_vocab_files.pop("added_tokens_file", None)
+        special_tokens_map_file = resolved_vocab_files.pop("special_tokens_map_file", None)
+        for args_name, file_path in resolved_vocab_files.items():
+            if args_name not in init_kwargs or init_kwargs[args_name] is None:
+                init_kwargs[args_name] = file_path
+        tokenizer_file = resolved_vocab_files.get("tokenizer_file", None)
+    
+        init_kwargs["name_or_path"] = pretrained_model_name_or_path
+        init_kwargs["is_local"] = _is_local
+    
+        #### Handle tokenizer serialization of added and special tokens
+        added_tokens_decoder: dict[int, AddedToken] = {}
+        added_tokens_map: dict[str, AddedToken] = {}
+        # if we have info on the slow added tokens
+        if "added_tokens_decoder" in init_kwargs:
+            for idx, token in init_kwargs["added_tokens_decoder"].items():
+                if isinstance(token, dict):
+                    token = AddedToken(**token)
+                if isinstance(token, AddedToken):
+                    added_tokens_decoder[int(idx)] = token
+                    added_tokens_map[str(token)] = token
+                else:
+                    raise TypeError(
+                        f"Found a {token.__class__} in the saved `added_tokens_decoder`, should be a dictionary or an AddedToken instance"
+                    )
+        else:
+            # Legacy: read special_tokens_map.json and merge into init_kwargs
+            if special_tokens_map_file is not None:
+                with open(special_tokens_map_file, encoding="utf-8") as f:
+                    special_tokens_map = json.load(f)
+                for key, value in special_tokens_map.items():
+                    if key in kwargs and kwargs[key]:
+                        continue  # User-provided kwargs take precedence
+                    if isinstance(value, dict) and key != "extra_special_tokens":
+                        value = AddedToken(**value, special=True)
+                    elif key == "extra_special_tokens" and isinstance(value, list):
+                        # Merge list tokens, converting dicts to AddedToken
+                        existing = list(init_kwargs.get("extra_special_tokens") or [])
+                        for tok in value:
+                            tok = AddedToken(**tok, special=True) if isinstance(tok, dict) else tok
+                            if tok not in existing:
+                                existing.append(tok)
+                        value = existing
+                    init_kwargs[key] = value
+                # Convert dict extra_special_tokens to model_specific_special_tokens
+                if isinstance(init_kwargs.get("extra_special_tokens"), dict):
+                    init_kwargs.setdefault("model_specific_special_tokens", {}).update(
+                        init_kwargs.pop("extra_special_tokens")
+                    )
+    
+            # slow -> slow|fast, legacy: convert the `"added_tokens.json"` file to `added_tokens_decoder`.
+            # this is for legacy purpose. We don't add the tokens after init for efficiency.
+            if added_tokens_file is not None:
+                # V5: Check both named and extra special tokens
+                special_tokens = {str(init_kwargs[k]) for k in cls.SPECIAL_TOKENS_ATTRIBUTES if init_kwargs.get(k)}
+                special_tokens.update(str(t) for t in (init_kwargs.get("extra_special_tokens") or []))
+    
+                with open(added_tokens_file, encoding="utf-8") as f:
+                    added_tok_encoder = json.load(f)
+                for str_token, index in added_tok_encoder.items():
+                    is_special = str_token in special_tokens
+                    added_tokens_decoder[index] = AddedToken(
+                        str_token, rstrip=False, lstrip=False, normalized=not is_special, special=is_special
+                    )
+                    added_tokens_map[str_token] = added_tokens_decoder[index]
+    
+            # allows converting a fast -> slow: add the `tokenizer.json`'s `"added_tokens"` to the slow tokenizer
+            # if `tokenizer_config.json` is `None`
+            if tokenizer_file is not None:
+                # This is for slow so can be done before
+                with open(tokenizer_file, encoding="utf-8") as tokenizer_file_handle:
+                    tokenizer_file_handle = json.load(tokenizer_file_handle)
+                    added_tokens = tokenizer_file_handle.pop("added_tokens")
+                for serialized_tokens in added_tokens:
+                    idx = serialized_tokens.pop("id")
+                    added_tokens_decoder[idx] = AddedToken(**serialized_tokens)
+                    added_tokens_map[str(added_tokens_decoder[idx])] = added_tokens_decoder[idx]
+            # end legacy
+    
+        # Passing AddedTokens and not strings to the class to prevent it from casting the string to a different AddedToken
+        # convert {'__type': 'AddedToken', 'content': '<ent>', 'lstrip': False, 'normalized': True, ...} to AddedTokens
+        init_kwargs["added_tokens_decoder"] = added_tokens_decoder
+        init_kwargs = cls.convert_added_tokens(init_kwargs, save=False)
+        # V5: Map special tokens from added_tokens_map (named tokens only)
+        for key in cls.SPECIAL_TOKENS_ATTRIBUTES:
+            if key in init_kwargs and added_tokens_map != {} and init_kwargs[key] is not None:
+                init_kwargs[key] = added_tokens_map.get(str(init_kwargs[key]), init_kwargs[key])
+    
+        # From pretrained with the legacy fixes
+        # for `tokenizers` based tokenizer, we actually want to have vocab and merges pre-extracted from whatever inputs
+        # for `none` (PythonBackend) based tokenizer, we also want the vocab file / merge files not extracted.
+        # for `sentencepiece` based tokenizer, we pass the sentencepiece model file directly.
+        init_kwargs = cls.convert_to_native_format(**init_kwargs)
+    
+        try:
+>           tokenizer = cls(*init_inputs, **init_kwargs)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.venv/lib/python3.12/site-packages/transformers/tokenization_utils_base.py:1900: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+.venv/lib/python3.12/site-packages/transformers/models/qwen2/tokenization_qwen2.py:89: in __init__
+    super().__init__(
+.venv/lib/python3.12/site-packages/transformers/tokenization_utils_tokenizers.py:376: in __init__
+    self._tokenizer = self._patch_mistral_regex(
+.venv/lib/python3.12/site-packages/transformers/tokenization_utils_tokenizers.py:1215: in _patch_mistral_regex
+    is_local or (not is_local and is_base_mistral(pretrained_model_name_or_path))
+                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/transformers/tokenization_utils_tokenizers.py:1205: in is_base_mistral
+    model = model_info(model_id)
+            ^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/huggingface_hub/utils/_validators.py:89: in _inner_fn
+    return fn(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/huggingface_hub/hf_api.py:3323: in model_info
+    hf_raise_for_status(r)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+response = <Response [429 Too Many Requests]>, endpoint_name = None
+
+    def hf_raise_for_status(response: httpx.Response, endpoint_name: str | None = None) -> None:
+        """
+        Internal version of `response.raise_for_status()` that will refine a potential HTTPError.
+        Raised exception will be an instance of [`~errors.HfHubHTTPError`].
+    
+        This helper is meant to be the unique method to raise_for_status when making a call to the Hugging Face Hub.
+    
+        Args:
+            response (`Response`):
+                Response from the server.
+            endpoint_name (`str`, *optional*):
+                Name of the endpoint that has been called. If provided, the error message will be more complete.
+    
+        > [!WARNING]
+        > Raises when the request has failed:
+        >
+        >     - [`~utils.RepositoryNotFoundError`]
+        >         If the repository to download from cannot be found. This may be because it
+        >         doesn't exist, because `repo_type` is not set correctly, or because the repo
+        >         is `private` and you do not have access.
+        >     - [`~utils.GatedRepoError`]
+        >         If the repository exists but is gated and the user is not on the authorized
+        >         list.
+        >     - [`~utils.RevisionNotFoundError`]
+        >         If the repository exists but the revision couldn't be found.
+        >     - [`~utils.EntryNotFoundError`]
+        >         If the repository exists but the entry (e.g. the requested file) couldn't be
+        >         find.
+        >     - [`~utils.BadRequestError`]
+        >         If request failed with a HTTP 400 BadRequest error.
+        >     - [`~utils.HfHubHTTPError`]
+        >         If request failed for a reason not listed above.
+        """
+        try:
+            _warn_on_warning_headers(response)
+        except Exception:
+            # Never raise on warning parsing
+            logger.debug("Failed to parse warning headers", exc_info=True)
+    
+        try:
+            response.raise_for_status()
+        except httpx.HTTPStatusError as e:
+            if response.status_code // 100 == 3:
+                return  # Do not raise on redirects to stay consistent with `requests`
+    
+            error_code = response.headers.get("X-Error-Code")
+            error_message = response.headers.get("X-Error-Message")
+    
+            # Parse repo info from request URL (used to enrich errors below)
+            request_url = (
+                str(response.request.url) if response.request is not None and response.request.url is not None else None
+            )
+            repo_type, repo_id = _parse_repo_info_from_url(request_url) if request_url else (None, None)
+    
+            if error_code == "RevisionNotFound":
+                message = f"{response.status_code} Client Error." + "\n\n" + f"Revision Not Found for url: {response.url}."
+                raise _format(RevisionNotFoundError, message, response, repo_type=repo_type, repo_id=repo_id) from e
+    
+            elif error_code == "EntryNotFound":
+                message = f"{response.status_code} Client Error." + "\n\n" + f"Entry Not Found for url: {response.url}."
+                raise _format(RemoteEntryNotFoundError, message, response, repo_type=repo_type, repo_id=repo_id) from e
+    
+            elif error_code == "GatedRepo":
+                message = (
+                    f"{response.status_code} Client Error." + "\n\n" + f"Cannot access gated repo for url {response.url}."
+                )
+                raise _format(GatedRepoError, message, response, repo_type=repo_type, repo_id=repo_id) from e
+    
+            elif error_message == "Access to this resource is disabled.":
+                message = (
+                    f"{response.status_code} Client Error."
+                    + "\n\n"
+                    + f"Cannot access repository for url {response.url}."
+                    + "\n"
+                    + "Access to this resource is disabled."
+                )
+                raise _format(DisabledRepoError, message, response) from e
+    
+            elif (
+                error_code == "RepoNotFound"
+                and request_url is not None
+                and BUCKET_API_REGEX.search(request_url) is not None
+            ):
+                message = (
+                    f"{response.status_code} Client Error."
+                    + "\n\n"
+                    + f"Bucket Not Found for url: {response.url}."
+                    + "\nPlease make sure you specified the correct bucket id (namespace/name)."
+                    + "\nIf the bucket is private, make sure you are authenticated and your token has the required permissions."
+                )
+                raise _format(
+                    BucketNotFoundError, message, response, bucket_id=_parse_bucket_id_from_url(request_url)
+                ) from e
+    
+            elif (
+                response.status_code == 404
+                and request_url is not None
+                and (job_id := _parse_job_id_from_url(request_url)) is not None
+            ):
+                message = (
+                    f"{response.status_code} Client Error."
+                    + "\n\n"
+                    + f"Job Not Found for url: {response.url}."
+                    + "\nPlease make sure you specified the correct job ID and namespace."
+                )
+                raise _format(JobNotFoundError, message, response, job_id=job_id) from e
+    
+            elif error_code == "RepoNotFound" or (
+                response.status_code == 401
+                and error_message != "Invalid credentials in Authorization header"
+                and request_url is not None
+                and REPO_API_REGEX.search(request_url) is not None
+            ):
+                # 401 is misleading as it is returned for:
+                #    - private and gated repos if user is not authenticated
+                #    - missing repos
+                # => for now, we process them as `RepoNotFound` anyway.
+                # See https://gist.github.com/Wauplin/46c27ad266b15998ce56a6603796f0b9
+                message = (
+                    f"{response.status_code} Client Error."
+                    + "\n\n"
+                    + f"Repository Not Found for url: {response.url}."
+                    + "\nPlease make sure you specified the correct `repo_id` and"
+                    " `repo_type`.\nIf you are trying to access a private or gated repo,"
+                    " make sure you are authenticated and your token has the required permissions."
+                    + "\nFor more details, see https://huggingface.co/docs/huggingface_hub/authentication"
+                )
+                raise _format(RepositoryNotFoundError, message, response, repo_type=repo_type, repo_id=repo_id) from e
+    
+            elif response.status_code == 400:
+                message = (
+                    f"\n\nBad request for {endpoint_name} endpoint:" if endpoint_name is not None else "\n\nBad request:"
+                )
+                raise _format(BadRequestError, message, response) from e
+    
+            elif response.status_code == 403:
+                message = (
+                    f"\n\n{response.status_code} Forbidden: {error_message}."
+                    + f"\nCannot access content at: {response.url}."
+                    + "\nMake sure your token has the correct permissions."
+                )
+                raise _format(HfHubHTTPError, message, response) from e
+    
+            elif response.status_code == 429:
+                ratelimit_info = parse_ratelimit_headers(response.headers)
+                # Headers are set on every response: only use them if they are the reason for the 429.
+                if ratelimit_info is not None and ratelimit_info.remaining == 0:
+                    message = (
+                        f"\n\n429 Too Many Requests: you have reached your '{ratelimit_info.resource_type}' rate limit."
+                    )
+                    message += f"\nRetry after {ratelimit_info.reset_in_seconds} seconds"
+                    if ratelimit_info.limit is not None and ratelimit_info.window_seconds is not None:
+                        message += (
+                            f" ({ratelimit_info.remaining}/{ratelimit_info.limit} requests remaining"
+                            f" in current {ratelimit_info.window_seconds}s window)."
+                        )
+                    else:
+                        message += "."
+                    message += f"\nUrl: {response.url}."
+                else:
+                    message = f"\n\n429 Too Many Requests for url: {response.url}."
+>               raise _format(HfHubHTTPError, message, response) from e
+E               huggingface_hub.errors.HfHubHTTPError: (Request ID: Root=1-6b0e7ede-7116c6382df1946259db3e79;b097c911-558c-48b6-8279-d1e2bcf1f054)
+E               
+E               429 Too Many Requests: you have reached your 'api' rate limit.
+E               Retry after 140 seconds (0/500 requests remaining in current 300s window).
+E               Url: https://huggingface.co/api/models/Qwen/Qwen3-8B.
+E               We had to rate limit your IP (2601:19b:4102:7260:148:d5f0:f59e:feea). To continue using our service, create a HF account or login to your existing account, and make sure you pass a HF_TOKEN if you're using the API.
+
+.venv/lib/python3.12/site-packages/huggingface_hub/utils/_http.py:957: HfHubHTTPError
+
+During handling of the above exception, another exception occurred:
+
+    @pytest.fixture(scope="module")
+    def qwen3() -> tokens.Qwen3Tokenizer:
+        cached = hub.try_to_load_from_cache(tokens.MODEL, "tokenizer.json", revision=tokens.REVISION)
+        if not isinstance(cached, str):
+            pytest.skip("the pinned Qwen3-8B tokenizer is not in the local Hugging Face cache")
+>       return tokens.Qwen3Tokenizer()
+               ^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/payloads/test_qwen3_tokenizer.py:21: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/evn/payloads/tokens.py:37: in __init__
+    self._tokenizer: Any = AutoTokenizer.from_pretrained(MODEL, revision=REVISION)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/transformers/models/auto/tokenization_auto.py:712: in from_pretrained
+    return tokenizer_class.from_pretrained(pretrained_model_name_or_path, *inputs, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.venv/lib/python3.12/site-packages/transformers/tokenization_utils_base.py:1712: in from_pretrained
+    return cls._from_pretrained(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+cls = <class 'transformers.models.qwen2.tokenization_qwen2.Qwen2Tokenizer'>
+resolved_vocab_files = {'vocab_file': '/Users/aneeshsathe/.cache/huggingface/hub/models--Qwen--Qwen3-8B/snapshots/b968826d9c46dd6066d109eabc6...sathe/.cache/huggingface/hub/models--Qwen--Qwen3-8B/snapshots/b968826d9c46dd6066d109eabc6255188de91218/tokenizer.json'}
+pretrained_model_name_or_path = 'Qwen/Qwen3-8B', init_configuration = {}
+token = AddedToken("</think>", rstrip=False, lstrip=False, single_word=False, normalized=False, special=False)
+cache_dir = None, local_files_only = False
+_commit_hash = 'b968826d9c46dd6066d109eabc6255188de91218', _is_local = False
+trust_remote_code = False, init_inputs = (), kwargs = {}
+
+    @classmethod
+    def _from_pretrained(
+        cls,
+        resolved_vocab_files,
+        pretrained_model_name_or_path,
+        init_configuration,
+        *init_inputs,
+        token=None,
+        cache_dir=None,
+        local_files_only=False,
+        _commit_hash=None,
+        _is_local=False,
+        trust_remote_code=False,
+        **kwargs,
+    ):
+        # Prepare tokenizer initialization kwargs
+        # Did we saved some inputs and kwargs to reload ?
+        tokenizer_config_file = resolved_vocab_files.pop("tokenizer_config_file", None)
+        if tokenizer_config_file is not None:
+            with open(tokenizer_config_file, encoding="utf-8") as tokenizer_config_handle:
+                init_kwargs = json.load(tokenizer_config_handle)
+            # used in the past to check if the tokenizer class matches the class in the repo
+            init_kwargs.pop("tokenizer_class", None)
+            saved_init_inputs = init_kwargs.pop("init_inputs", ())
+            if not init_inputs:
+                init_inputs = saved_init_inputs
+        else:
+            init_kwargs = init_configuration
+    
+        if resolved_vocab_files.get("tokenizer_file", None) is not None:
+            init_kwargs.pop("add_bos_token", None)
+            init_kwargs.pop("add_eos_token", None)
+    
+        # If independent chat template file(s) exist, they take priority over template entries in the tokenizer config
+        chat_templates = {}
+        chat_template_file = resolved_vocab_files.pop("chat_template_file", None)
+        extra_chat_templates = [key for key in resolved_vocab_files if key.startswith("chat_template_")]
+        if chat_template_file is not None:
+            with open(chat_template_file, encoding="utf-8") as chat_template_handle:
+                chat_templates["default"] = chat_template_handle.read()
+        for extra_chat_template in extra_chat_templates:
+            template_file = resolved_vocab_files.pop(extra_chat_template, None)
+            if template_file is None:
+                continue  # I think this should never happen, but just in case
+            template_name = extra_chat_template.removeprefix("chat_template_")
+            with open(template_file) as chat_template_handle:
+                chat_templates[template_name] = chat_template_handle.read()
+        if len(chat_templates) == 1 and "default" in chat_templates:
+            init_kwargs["chat_template"] = chat_templates["default"]
+        elif chat_templates:
+            init_kwargs["chat_template"] = chat_templates
+    
+        if not _is_local:
+            if "auto_map" in init_kwargs:
+                # For backward compatibility with odl format.
+                if isinstance(init_kwargs["auto_map"], (tuple, list)):
+                    init_kwargs["auto_map"] = {"AutoTokenizer": init_kwargs["auto_map"]}
+    
+        # Update with newly provided kwargs
+        init_kwargs.update(kwargs)
+    
+        # V5: Convert deprecated additional_special_tokens to extra_special_tokens
+        if "additional_special_tokens" in init_kwargs:
+            init_kwargs.setdefault("extra_special_tokens", init_kwargs.pop("additional_special_tokens"))
+    
+        # V5: Collect model-specific tokens (custom *_token keys not in standard attributes)
+        default_attrs = set(cls.SPECIAL_TOKENS_ATTRIBUTES)
+        model_specific_tokens = {
+            key: init_kwargs.pop(key)
+            for key in list(init_kwargs.keys())
+            if key not in default_attrs and key.endswith("_token") and isinstance(init_kwargs[key], (str, AddedToken))
+        }
+        # If extra_special_tokens is a dict, merge it into model_specific_tokens
+        if isinstance(init_kwargs.get("extra_special_tokens"), dict):
+            model_specific_tokens.update(init_kwargs.pop("extra_special_tokens"))
+        if model_specific_tokens:
+            init_kwargs["model_specific_special_tokens"] = model_specific_tokens
+    
+        # Merge resolved_vocab_files arguments in init_kwargs.
+        added_tokens_file = resolved_vocab_files.pop("added_tokens_file", None)
+        special_tokens_map_file = resolved_vocab_files.pop("special_tokens_map_file", None)
+        for args_name, file_path in resolved_vocab_files.items():
+            if args_name not in init_kwargs or init_kwargs[args_name] is None:
+                init_kwargs[args_name] = file_path
+        tokenizer_file = resolved_vocab_files.get("tokenizer_file", None)
+    
+        init_kwargs["name_or_path"] = pretrained_model_name_or_path
+        init_kwargs["is_local"] = _is_local
+    
+        #### Handle tokenizer serialization of added and special tokens
+        added_tokens_decoder: dict[int, AddedToken] = {}
+        added_tokens_map: dict[str, AddedToken] = {}
+        # if we have info on the slow added tokens
+        if "added_tokens_decoder" in init_kwargs:
+            for idx, token in init_kwargs["added_tokens_decoder"].items():
+                if isinstance(token, dict):
+                    token = AddedToken(**token)
+                if isinstance(token, AddedToken):
+                    added_tokens_decoder[int(idx)] = token
+                    added_tokens_map[str(token)] = token
+                else:
+                    raise TypeError(
+                        f"Found a {token.__class__} in the saved `added_tokens_decoder`, should be a dictionary or an AddedToken instance"
+                    )
+        else:
+            # Legacy: read special_tokens_map.json and merge into init_kwargs
+            if special_tokens_map_file is not None:
+                with open(special_tokens_map_file, encoding="utf-8") as f:
+                    special_tokens_map = json.load(f)
+                for key, value in special_tokens_map.items():
+                    if key in kwargs and kwargs[key]:
+                        continue  # User-provided kwargs take precedence
+                    if isinstance(value, dict) and key != "extra_special_tokens":
+                        value = AddedToken(**value, special=True)
+                    elif key == "extra_special_tokens" and isinstance(value, list):
+                        # Merge list tokens, converting dicts to AddedToken
+                        existing = list(init_kwargs.get("extra_special_tokens") or [])
+                        for tok in value:
+                            tok = AddedToken(**tok, special=True) if isinstance(tok, dict) else tok
+                            if tok not in existing:
+                                existing.append(tok)
+                        value = existing
+                    init_kwargs[key] = value
+                # Convert dict extra_special_tokens to model_specific_special_tokens
+                if isinstance(init_kwargs.get("extra_special_tokens"), dict):
+                    init_kwargs.setdefault("model_specific_special_tokens", {}).update(
+                        init_kwargs.pop("extra_special_tokens")
+                    )
+    
+            # slow -> slow|fast, legacy: convert the `"added_tokens.json"` file to `added_tokens_decoder`.
+            # this is for legacy purpose. We don't add the tokens after init for efficiency.
+            if added_tokens_file is not None:
+                # V5: Check both named and extra special tokens
+                special_tokens = {str(init_kwargs[k]) for k in cls.SPECIAL_TOKENS_ATTRIBUTES if init_kwargs.get(k)}
+                special_tokens.update(str(t) for t in (init_kwargs.get("extra_special_tokens") or []))
+    
+                with open(added_tokens_file, encoding="utf-8") as f:
+                    added_tok_encoder = json.load(f)
+                for str_token, index in added_tok_encoder.items():
+                    is_special = str_token in special_tokens
+                    added_tokens_decoder[index] = AddedToken(
+                        str_token, rstrip=False, lstrip=False, normalized=not is_special, special=is_special
+                    )
+                    added_tokens_map[str_token] = added_tokens_decoder[index]
+    
+            # allows converting a fast -> slow: add the `tokenizer.json`'s `"added_tokens"` to the slow tokenizer
+            # if `tokenizer_config.json` is `None`
+            if tokenizer_file is not None:
+                # This is for slow so can be done before
+                with open(tokenizer_file, encoding="utf-8") as tokenizer_file_handle:
+                    tokenizer_file_handle = json.load(tokenizer_file_handle)
+                    added_tokens = tokenizer_file_handle.pop("added_tokens")
+                for serialized_tokens in added_tokens:
+                    idx = serialized_tokens.pop("id")
+                    added_tokens_decoder[idx] = AddedToken(**serialized_tokens)
+                    added_tokens_map[str(added_tokens_decoder[idx])] = added_tokens_decoder[idx]
+            # end legacy
+    
+        # Passing AddedTokens and not strings to the class to prevent it from casting the string to a different AddedToken
+        # convert {'__type': 'AddedToken', 'content': '<ent>', 'lstrip': False, 'normalized': True, ...} to AddedTokens
+        init_kwargs["added_tokens_decoder"] = added_tokens_decoder
+        init_kwargs = cls.convert_added_tokens(init_kwargs, save=False)
+        # V5: Map special tokens from added_tokens_map (named tokens only)
+        for key in cls.SPECIAL_TOKENS_ATTRIBUTES:
+            if key in init_kwargs and added_tokens_map != {} and init_kwargs[key] is not None:
+                init_kwargs[key] = added_tokens_map.get(str(init_kwargs[key]), init_kwargs[key])
+    
+        # From pretrained with the legacy fixes
+        # for `tokenizers` based tokenizer, we actually want to have vocab and merges pre-extracted from whatever inputs
+        # for `none` (PythonBackend) based tokenizer, we also want the vocab file / merge files not extracted.
+        # for `sentencepiece` based tokenizer, we pass the sentencepiece model file directly.
+        init_kwargs = cls.convert_to_native_format(**init_kwargs)
+    
+        try:
+            tokenizer = cls(*init_inputs, **init_kwargs)
+        except import_protobuf_decode_error():
+            raise RuntimeError(
+                "Unable to load tokenizer model from SPM, loading from TikToken will be attempted instead."
+                "(Google protobuf error: Tried to load SPM model with non-SPM vocab file).",
+            )
+        except RuntimeError as e:
+            if "sentencepiece_processor.cc" in str(e):
+                raise RuntimeError(
+                    "Unable to load tokenizer model from SPM, loading from TikToken will be attempted instead."
+                    "(SentencePiece RuntimeError: Tried to load SPM model with non-SPM vocab file).",
+                ) from e
+            else:
+                raise e
+        except OSError:
+>           raise OSError(
+                "Unable to load vocabulary from file. "
+                "Please check that the provided vocabulary is accessible and not corrupted."
+            )
+E           OSError: Unable to load vocabulary from file. Please check that the provided vocabulary is accessible and not corrupted.
+
+.venv/lib/python3.12/site-packages/transformers/tokenization_utils_base.py:1915: OSError
+=========================== short test summary info ============================
+ERROR tests/payloads/test_qwen3_tokenizer.py::test_chat_markup_in_text_encodes_to_special_tokens
+ERROR tests/payloads/test_qwen3_tokenizer.py::test_plain_role_labels_are_not_special_tokens
+ERROR tests/payloads/test_qwen3_tokenizer.py::test_count_excludes_added_special_tokens
+1013 passed, 26 skipped, 3 errors in 79.06s (0:01:19)
