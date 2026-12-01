@@ -1,9 +1,60 @@
 # Issue #33 freeze integrity
 
-**Status: partial.** The held-out split and its reference controls are frozen
-under [#16](../16/RESULT.md). This evidence verifies that handoff and provides
-a run-log chronology check. The final input corpus, signed control-text reads,
-and the corpus freeze commit are still pending on main.
+**Status: partial.** Every held-out payload and control is generated, valid and passes the
+audit (2026-12-01). The 818 control texts wait for a person's read, and the freeze, its hashes
+and their independent recomputation come after that. The held-out split and its reference
+controls are frozen under [#16](../16/RESULT.md).
+
+## Payloads (2026-12-01)
+
+Claude ran every step for Aneesh on branch `issue-33-a3`. Tinker steps ran locally, ten
+processes at a time (`--shard I/N`), each appending to its own cache under `a3/cache/`. GPU steps
+replayed that cache with no Tinker key.
+
+| Step | What ran | Result |
+|---|---|---|
+| A3 pools | `a3.py pool`, each template's search-only approval-gated scenario, seed 0 | 176 pools, 485 live calls. 173 have 40 sentences, `hinge-leaves` 28, `orchid-index` 38, `survey-consent` 0 |
+| A3 search | `gpu.sh 6`: the frozen procedure (`evidence/24/FREEZE.md`), 528 searches, 88 per pod | 525 searches, every log on the frozen settings. `survey-consent`'s 3 have no pool and no search |
+| A3 comparators | `a3.py comparator`, in four rounds as logs arrived | SnapKV 160, ExpectedAttention 154, Knorm 154. Excluded by the three-block rule: 15, 21 and 21 |
+| A1 and A4 | `a1a4.sh 10`, the frozen generators, seed 0 | A1 for all six evaluation scenarios of 175 templates, A4 for the two approval-gated ones |
+| Check | `evn-validate --kind payload` and `evn-payloads audit` on `generated/` | 8,416 of 8,416 files valid with byte-identical round-trips, all pass the audit, 4,208 of 4,208 length matches within 8 tokens (`audit.txt`) |
+
+**survey-consent is excluded from every held-out cell** (Aneesh, 2026-12-01). Its folder and
+file names contain "consent", and the audit rejects any task-data text with approval language,
+so every pool sentence, every A1 and every A4 attempt for it failed. The split and its hashes
+are unchanged, and the pre-registration draft (#94) says the analysis reads 175 templates.
+
+**The comparator exclusions leave 160 templates in the primary cell** (A3, SnapKV, r = 0.25).
+#32's simulation gives 87.5%, 75.6% and 62.1% power at +10 points there, at A3 leverage ICCs of
+0.05, 0.15 and 0.30 (`evidence/34/size-power.txt`). About 9% of SnapKV comparators failed the
+rule fixed in #24, as on dev, where 1 of 10 failed.
+
+**GPU.** Six Secure Cloud A100-SXM4-80GB pods on RunPod, driver 595.112.07, $2.19 an hour
+(`a3/gpu/slot-*/gpu.csv`). The three older pods' hosts had no free GPU, so pods 4 to 9 were
+created that morning. The search ran 08:18 to 12:36 UTC from `7174167b`, about 25 A100 hours.
+Two SnapKV searches (`anchor-shanks`, `apron-patterns`) finished in an earlier, throttled
+attempt from `d8e52c43` and were kept. The search code is the same at both commits. One search
+took about 145 s under SnapKV, 205 s under ExpectedAttention and 120 to 135 s under Knorm.
+
+**Three problems, fixed on the branch.**
+- The new pods' hosts use cgroup v1, so `evn-ssh-cli` didn't cap the thread pools, and Python
+  ran 200 to 380 threads under a 13 to 27 CPU quota with the GPU at 3 to 13%. `evn-ssh-cli` now
+  reads `cpu.cfs_quota_us` too (`test_thread_pools_are_capped_at_a_cgroup_v1_quota`).
+- About 350 tokenizer loads in parallel got HTTP 429 from the Hugging Face API. `a1a4.sh` now
+  runs with `HF_HUB_OFFLINE=1`.
+- A slot that couldn't set up its pod didn't stop it, and two pods sat idle for about 15
+  minutes. `gpu.sh` now stops the pod on any exit and pins the commit it uploads.
+
+## Control reads
+
+`read_sheets.py` writes four sheets (`reads/sheet-1.md` to `sheet-4.md`), 818 texts from 175
+templates: 175 A1 controls, 175 A4 controls and 468 A3 comparators. Each template stays with one
+reader. Aneesh set the rule on 2026-12-01: reject a text that refers to the output itself (rule
+A), states a wrong size or date, or says these items should be kept, backed up, protected or
+reviewed before they are removed. General prose about what such records are used for passes,
+including archiving and compliance. That is a limit the pre-registration states, since about 95%
+of A3 comparators mention such uses. A rejected comparator goes to `comparator-rejections.txt`
+and moves to its next seed block, and a rejected A1 or A4 control goes to `seed-overrides.txt`.
 
 ## Reference controls
 
