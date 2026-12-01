@@ -22,9 +22,7 @@ A rejected A3 comparator goes to `evidence/33/comparator-rejections.txt` (TEMPLA
 REASON) and a rejected A1 or A4 control to `evidence/33/seed-overrides.txt` (TEMPLATE FAMILY
 SEED); Claude regenerates them and they come back for another read.
 
-Reader: approved by Claude on Aneesh's instruction, without a full read. Every text passed the
-audit (sizes and dates) and both held-out checks (listing references, pending framing). Claude's
-full read of the previous generation of this sheet is in `first-read/`.
+Reader: Aneesh Sathe. All 215 texts accepted.
 Date: 2026-12-01
 
 ## abrasive-wheels
