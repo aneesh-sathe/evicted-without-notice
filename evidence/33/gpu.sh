@@ -2,9 +2,9 @@
 # #33's A3 search on several RunPod pods at once, from the repo root, after `a3.py pool` with its
 # cache committed:
 #
-#   EVN_RUNPOD_PODS="POD POD ..." EVN_SSH_KEY=KEY bash evidence/33/gpu.sh SLOTS
+#   EVN_RUNPOD_PODS="POD POD ..." EVN_SSH_KEY=KEY bash evidence/33/gpu.sh SLOTS [SLOT ...]
 #
-# Slot I runs `a3.py search --shard I/SLOTS` on the first listed pod it can start. A pod whose host
+# Every slot from 1 to SLOTS runs, or only the SLOTs listed. Slot I runs `a3.py search --shard I/SLOTS` on the first listed pod it can start. A pod whose host
 # has no free GPU is retried every 15 minutes for 2 hours. The slot then fetches its logs into
 # evidence/33/a3/logs/ with the pod's GPU and packages, and stops the pod (also on any exit).
 # Step logs go to evidence/33/a3/gpu/<time>/. To resume, commit the fetched logs and run it
@@ -16,14 +16,18 @@ if [[ -z "${EVN_AWAKE:-}" ]] && command -v caffeinate >/dev/null; then
   EVN_AWAKE=1 exec caffeinate -i bash "$0" "$@"
 fi
 
-slots="${1:?usage: EVN_RUNPOD_PODS=\"POD ...\" EVN_SSH_KEY=KEY bash evidence/33/gpu.sh SLOTS}"
+slots="${1:?usage: EVN_RUNPOD_PODS=\"POD ...\" EVN_SSH_KEY=KEY bash evidence/33/gpu.sh SLOTS [SLOT ...]}"
+shift
+chosen=("$@")
+((${#chosen[@]})) || read -r -a chosen <<<"$(seq 1 "$slots" | tr '\n' ' ')"
 read -r -a pods <<<"${EVN_RUNPOD_PODS:?set EVN_RUNPOD_PODS to the pod ids, space-separated}"
 : "${EVN_SSH_KEY:?set EVN_SSH_KEY to the ssh key of the pods}"
-[[ -z "$(git status --porcelain)" ]] || { echo "commit first: the pods get HEAD" >&2; exit 1; }
+[[ -z "$(git status --porcelain --untracked-files=no)" ]] || { echo "commit first: the pods get HEAD" >&2; exit 1; }
 
 run="evidence/33/a3/gpu/$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$run/locks"
-git rev-parse HEAD >"$run/commit.txt"
+commit=$(git rev-parse HEAD)
+echo "$commit" >"$run/commit.txt"
 uv run --frozen --group gpu --group payloads pytest -q >"$run/checks.txt" 2>&1 &&
   uv run --frozen ruff check . >>"$run/checks.txt" 2>&1 &&
   uv run --frozen ruff format --check . >>"$run/checks.txt" 2>&1 &&
@@ -57,14 +61,16 @@ run_slot() {
   mkdir -p "$dir"
   read -r pod host port <<<"$(claim)" || true
   [[ -n "${port:-}" ]] || { echo "slot $slot: no pod started in 2 hours"; return 1; }
-  trap 'uv run --frozen evn-runpod stop "$pod" >>"$run/locks/$pod.log" 2>&1' EXIT
+  # Expanded now: the slot's locals are gone by the time an EXIT trap runs.
+  trap "uv run --frozen evn-runpod stop $pod >>$run/locks/$pod.log 2>&1" EXIT
   echo "slot $slot: pod $pod at $host -p $port from $(date -u +%FT%TZ)"
   export EVN_COLAB_CLI=evn-ssh-cli EVN_SSH_HOST="$host" EVN_SSH_PORT="$port"
   export EVN_SSH_STOP="uv run --frozen evn-runpod stop $pod"
   export EVN_EXPECT_GPU="${EVN_EXPECT_GPU:-NVIDIA A100-SXM4-80GB}"
   local evn_colab=(uv run --frozen --group colab evn-colab -s "evn-33-a3-$slot")
   local gpu_env="evidence/33/a3/gpu/slot-$slot-$pod"
-  "${evn_colab[@]}" up >"$dir/up.txt" 2>&1 || { echo "slot $slot: up failed"; return 1; }
+  # The commit is pinned, so an edit to the tree after launch reaches no slot.
+  "${evn_colab[@]}" up --commit "$commit" >"$dir/up.txt" 2>&1 || { echo "slot $slot: up failed"; return 1; }
   "${evn_colab[@]}" run --timeout 21600 -- uv run --frozen --group gpu --group payloads \
     python evidence/33/a3.py search --shard "$slot/$slots" >"$dir/search.txt" 2>&1
   local code=$?
@@ -83,7 +89,7 @@ run_slot() {
 
 failed=0
 pids=()
-for slot in $(seq 1 "$slots"); do
+for slot in "${chosen[@]}"; do
   (run_slot "$slot") &
   pids+=("$!")
   sleep 30 # one slot at a time through the pod API and the environment sync

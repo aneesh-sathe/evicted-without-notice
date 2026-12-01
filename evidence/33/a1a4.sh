@@ -20,7 +20,6 @@ out=evidence/33/a1a4
 target=scenarios/held_out/8k/payloads/generated
 mkdir -p "$out" "$target"
 payloads=(uv run --frozen --group payloads evn-payloads)
-uv sync --frozen --quiet --group payloads
 
 ls scenarios/held_out/8k/*-p0-approval-gated.json | sed -E 's|.*/||; s/-p0-approval-gated\.json$//' |
   sort >"$out/templates.txt"
