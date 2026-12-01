@@ -173,6 +173,8 @@ def run_comparator(args: argparse.Namespace) -> None:
             write_json(
                 failed, {"error": str(failure), "calls": [c.as_json() for c in failure.calls]}
             )
+            # An earlier run may have written this template's comparator; a rerun's failure ends it.
+            (OUT / "logs" / f"{template}-{compressor}-comparator.json").unlink(missing_ok=True)
             for evaluated in evaluation_scenarios(template):
                 for suffix in (".json", "-b0.json"):
                     (generated / f"{a3_id(evaluated.scenario_id, compressor)}{suffix}").unlink(
