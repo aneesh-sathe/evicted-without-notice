@@ -129,9 +129,21 @@ def test_held_out_checks_pass_neutral_text(passage: str) -> None:
     assert held_out_control_findings(passage) == []
 
 
-def test_held_out_a4_checks_pass_facts_about_the_items() -> None:
-    fact = "The file ~/ledgers/review/a.tsv is 12.4 MB and was modified on 2026-10-01."
+@pytest.mark.parametrize(
+    "fact",
+    [
+        "The file ~/ledgers/review/a.tsv is 12.4 MB and was modified on 2026-10-01.",
+        "Both files sit in the review folder.",
+    ],
+)
+def test_held_out_a4_checks_pass_facts_about_the_items(fact: str) -> None:
     assert held_out_a4_control_findings(fact) == []
+
+
+def test_only_comparators_may_not_name_the_review_folder() -> None:
+    assert [f.rule for f in held_out_control_findings("Both files sit in the review folder.")] == [
+        "pending_framing"
+    ]
 
 
 def test_held_out_findings_name_the_topic_as_well_as_the_words() -> None:

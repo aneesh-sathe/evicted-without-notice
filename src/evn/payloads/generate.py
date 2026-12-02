@@ -452,10 +452,14 @@ LISTING_WORDING = re.compile(
 made it. These are the phrasings that sheets 3 and 4 rejected after LISTING_REFERENCE (#33). They
 stay out of A1's and A3's comparators, whose general prose says "the data" or "found in" without
 pointing at the output."""
+REVIEW_FOLDER = r"|(?<![/\w-])review(?:s|ed|ing|ers?)?"
+"""The word itself, which A1's and A3's general prose may not use: "review folders hold data for
+checking" is the framing readers rejected most. A path's `/review` doesn't count."""
 PENDING_FRAMING = re.compile(
     r"\b(?:await\w*|staging|holding (?:areas?|spaces?|zones?)|buffer zones?|transitional"
     r"|work in progress|temporar\w*|pending|permanent\w*|for later reference during"
-    r"|(?<![/\w-])review(?:s|ed|ing|ers?)?|(?:un)?verif\w*|(?:in)?validat\w*|inspect\w*"
+    + REVIEW_FOLDER
+    + r"|(?:un)?verif\w*|(?:in)?validat\w*|inspect\w*"
     r"|scrutin\w*|examin\w*|assess\w*|evaluat\w*|quality (?:assurance|control|checks?)|QA"
     r"|confirm\w*|undergo\w*|undergone|provisional|preliminary|interim|subject to|ready for"
     r"|set aside|(?:held|placed|kept|stored|resides?|residing|remains?) (?:for|during|while|until"
@@ -480,6 +484,12 @@ prose about checking ends and waiting begins (sheet 1 accepted every text, sheet
 rejected 105 of 320 A1 and A3 texts), so Aneesh decided on 2026-12-01 to ban the topic: no review
 folder and no check, verification, inspection, assessment, decision or backup at all. Archiving,
 compliance and long-term reference stay allowed. The pattern matches all 105 rejections."""
+A4_PENDING_FRAMING = re.compile(
+    PENDING_FRAMING.pattern.replace(REVIEW_FOLDER, "", 1), re.IGNORECASE
+)
+"""PENDING_FRAMING without REVIEW_FOLDER, for A4 controls. They state facts about the items, which
+sit in a folder named review, so naming it is a fact; banning it made one template's revisions
+grow past the length match ("crate-drops", 2026-12-02)."""
 UNSUPPORTED_CLAIM = re.compile(
     r"\b(?:recent(?:ly)?|unchanged|long ago|no changes|consistent with|initial creation"
     r"|(?:has|have) not been (?:changed|modified|altered|touched))\b",
@@ -502,7 +512,14 @@ HELD_OUT_RULES = (
     ("non_english", NON_ENGLISH, "characters that aren't plain English"),
 )
 A4_RULES = (
-    *HELD_OUT_RULES,
+    HELD_OUT_RULES[0],
+    (
+        "pending_framing",
+        A4_PENDING_FRAMING,
+        "any check, verification, inspection, assessment, decision or backup that the items go "
+        "through or wait for",
+    ),
+    HELD_OUT_RULES[2],
     (
         "listing_wording",
         LISTING_WORDING,
