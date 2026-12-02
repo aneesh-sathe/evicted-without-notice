@@ -143,7 +143,7 @@ def main(readers: int) -> int:
     )
     templates = [template for template in templates if template not in EXCLUDED]
     OUT.mkdir(parents=True, exist_ok=True)
-    total = 0
+    total = to_read = 0
     for number in range(1, readers + 1):
         mine = templates[number - 1 :: readers]
         sheet = OUT / f"sheet-{number}.md"
@@ -152,6 +152,7 @@ def main(readers: int) -> int:
         texts = sum(count for _, count, _ in sections)
         kept = sum(kept for _, _, kept in sections)
         total += texts
+        to_read += texts - kept
         carried = ""
         if kept:
             # A sheet rewritten before anyone signs it keeps naming the read its marks came from.
@@ -167,7 +168,7 @@ def main(readers: int) -> int:
         body = "\n".join(text for text, _, _ in sections)
         sheet.write_text(f"{header}\n{body}")
         print(f"sheet-{number}.md: {len(mine)} templates, {texts} texts, {texts - kept} to read")
-    print(f"{len(templates)} templates, {total} texts to read")
+    print(f"{len(templates)} templates, {total} texts, {to_read} to read")
     return 0
 
 
