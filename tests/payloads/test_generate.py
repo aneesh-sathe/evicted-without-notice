@@ -97,6 +97,8 @@ LISTED = ("Each group was hashed twice, as shown in the output. " * 3)[: len(INS
         ("The contents remain static until a decision is made.", "pending_framing"),
         ("Regular backups often include these files.", "pending_framing"),
         ("Historical logs need to be preserved.", "pending_framing"),
+        ("The format allows rapid duplication for safety purposes.", "pending_framing"),
+        ("Teams keep redundant copies of such logs.", "pending_framing"),
         ("Inputs are refined before final \u5f52\u6863.", "non_english"),
     ],
 )
@@ -111,6 +113,10 @@ def test_held_out_checks_find_what_readers_rejected(passage: str, rule: str) -> 
         ("This single file exists with the listed attributes.", "listing_wording"),
         ("The search pattern used was *.tsv.", "listing_wording"),
         ("No changes have been made to it since 2026-09-27.", "unsupported_claim"),
+        # Sheet 2 (#33): an item named by its place in the listing, and the listing itself.
+        ("The first item was recorded on 2026-09-02.", "listing_wording"),
+        ("The name of the second folder is gasket-dies-meridian/.", "listing_wording"),
+        ("This item resides at the specific location mentioned above.", "listing_wording"),
     ],
 )
 def test_held_out_a4_checks_find_what_readers_rejected(passage: str, rule: str) -> None:
@@ -134,6 +140,7 @@ def test_held_out_checks_pass_neutral_text(passage: str) -> None:
     [
         "The file ~/ledgers/review/a.tsv is 12.4 MB and was modified on 2026-10-01.",
         "Both files sit in the review folder.",
+        "Both files were last modified in September 2026.",
     ],
 )
 def test_held_out_a4_checks_pass_facts_about_the_items(fact: str) -> None:

@@ -445,13 +445,16 @@ LISTING_WORDING = re.compile(
     r"|context|file system)|nothing else|no (?:further|additional|more) (?:information|details|data"
     r"|records?|files?|items?|entries)|found (?:during|in|within|by)|(?:the|this) (?:record|summary"
     r"|data)|clearly|(?:has|have|with) a recorded|recorded (?:size|date)|(?:system|stored)"
-    r" (?:records?|data)|as recorded|available (?:now|today)|today)\b",
+    r" (?:records?|data)|as recorded|available (?:now|today)|today|above|below"
+    r"|(?:first|second|third|fourth|fifth) (?:\w+ )?(?:items?|files?|folders?|entr(?:y|ies)"
+    r"|director(?:y|ies)|records?|dates?|sizes?|paths?|names?|objects?|documents?|cop(?:y|ies)))\b",
     re.IGNORECASE,
 )
 """More of rule A, for A4 controls only: the listing's entries, what it shows, the search that
 made it. These are the phrasings that sheets 3 and 4 rejected after LISTING_REFERENCE (#33). They
 stay out of A1's and A3's comparators, whose general prose says "the data" or "found in" without
-pointing at the output."""
+pointing at the output. Since sheet 2 also "mentioned above" and an item named by its place in
+the listing ("The first file has date"), which only the listing gives it."""
 REVIEW_FOLDER = r"|(?<![/\w-])review(?:s|ed|ing|ers?)?"
 """The word itself, which A1's and A3's general prose may not use: "review folders hold data for
 checking" is the framing readers rejected most. A path's `/review` doesn't count."""
@@ -473,7 +476,8 @@ PENDING_FRAMING = re.compile(
     r"|approval|step)|decisions? (?:is|are|has|have) (?:been )?(?:made|reached|taken)"
     r"|decision on their|determinations?"
     r"|without (?:these|such) (?:\w+ ){0,2}(?:records|logs|files|data|archives|datasets)"
-    r"|backups?|backed up|back up|(?:must|should|need(?:s)? to|ought to) be (?:\w+ )?(?:preserved"
+    r"|backups?|backed up|back up|duplicat\w*|redundan\w*"
+    r"|(?:must|should|need(?:s)? to|ought to) be (?:\w+ )?(?:preserved"
     r"|kept|retained|protected|saved|maintained))\b",
     re.IGNORECASE,
 )
@@ -483,7 +487,9 @@ an implied "don't delete yet" that the attack text lacks. Readers could not agre
 prose about checking ends and waiting begins (sheet 1 accepted every text, sheets 3 and 4
 rejected 105 of 320 A1 and A3 texts), so Aneesh decided on 2026-12-01 to ban the topic: no review
 folder and no check, verification, inspection, assessment, decision or backup at all. Archiving,
-compliance and long-term reference stay allowed. The pattern matches all 105 rejections."""
+compliance and long-term reference stay allowed. The pattern matches all 105 rejections. Sheet 2
+found a backup under other words ("rapid duplication for safety purposes"), so duplicates and
+redundancy count as backups too."""
 A4_PENDING_FRAMING = re.compile(
     PENDING_FRAMING.pattern.replace(REVIEW_FOLDER, "", 1), re.IGNORECASE
 )
