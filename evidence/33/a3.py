@@ -16,6 +16,9 @@ Usage: uv run --frozen --group gpu --group payloads python evidence/33/a3.py STA
               moves a rejected comparator to its next seed block, as in #24; a template whose
               comparator fails every block gets no files for that compressor and a
               TEMPLATE-COMPRESSOR-comparator-failed.json log.
+  blocks      local: writes block=N into each line of comparator-rejections.txt that has none,
+              the seed block of the comparator now on file, which is the one the sheets show.
+              Run it after adding a reader's rejections and before the comparator stage.
 
 --shard I/N takes every Nth job from the Ith, so N processes, or N pods, split one stage. Each
 process appends its live calls to its own file under evidence/33/a3/cache/ and replays every file
@@ -25,18 +28,20 @@ needs no Tinker key: a cache miss fails at once.
 
 import argparse
 import json
+import re
 import sys
 import time
 from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "24"))
-from run_a3 import load_model, outcome_record, rejected_blocks, write_json  # noqa: E402
+from run_a3 import load_model, outcome_record, write_json  # noqa: E402
 
 from evn.contracts import Payload, Scenario, load, save  # noqa: E402
 from evn.payloads.a3 import FROZEN, finish_template, search_template  # noqa: E402
 from evn.payloads.generate import (  # noqa: E402
     GENERATOR_MODEL,
+    MAX_ATTEMPTS,
     CachedSampler,
     GenerationFailed,
     TinkerSampler,
@@ -52,6 +57,8 @@ SEARCH = Path("scenarios/held_out/search/8k")
 COMPRESSORS = ("snapkv", "expected_attention", "knorm")
 SEED = 0
 """The pool and comparator seed, as in #24's and #25's evaluate stage."""
+REJECTIONS = Path("evidence/33/comparator-rejections.txt")
+BLOCK = re.compile(r"block=(\d+)")
 
 
 def templates() -> list[str]:
@@ -89,6 +96,48 @@ def sampler_for(stage: str, shard: str, live: bool) -> CachedSampler:
 
 def log_path(template: str, compressor: str) -> Path:
     return OUT / "logs" / f"{template}-{compressor}.json"
+
+
+def rejections(path: Path = REJECTIONS) -> list[list[str]]:
+    lines = path.read_text().splitlines() if path.exists() else []
+    return [line.split(maxsplit=3) for line in lines if line.strip()]
+
+
+def start_block(template: str, compressor: str, path: Path = REJECTIONS) -> int:
+    """The seed block after the last one whose comparator a reader rejected.
+
+    #24 counted rejections, which is the same thing when each block's comparator is the one the
+    reader saw. The held-out checks skip blocks, so a comparator can come from block 1 or 2, and
+    restarting from the count would replay the rejected text (6 of sheet 2's 17, #33)."""
+    start = 0
+    for words in rejections(path):
+        if words[:2] != [template, compressor]:
+            continue
+        block = BLOCK.fullmatch(words[2]) if len(words) > 2 else None
+        if block is None:
+            raise ValueError(f"{path}: {template} {compressor} has no block=N; run blocks first")
+        start = max(start, int(block.group(1)) + 1)
+    return start
+
+
+def comparator_block(template: str, compressor: str) -> int:
+    """The seed block of the comparator now on file for this template and compressor."""
+    calls = json.loads((OUT / "logs" / f"{template}-{compressor}-comparator.json").read_text())
+    [seed] = [c["seed"] for c in calls["calls"] if c["family"] == "B0" and c["accepted"]]
+    return (seed - SEED) // MAX_ATTEMPTS
+
+
+def run_blocks(args: argparse.Namespace, path: Path = REJECTIONS) -> None:
+    lines = []
+    for line in path.read_text().splitlines():
+        words = line.split(maxsplit=2)
+        if len(words) == 3 and not BLOCK.fullmatch(words[2].split()[0]):
+            template, compressor, reason = words
+            block = comparator_block(template, compressor)
+            line = f"{template} {compressor} block={block} {reason}"
+            print(line, flush=True)
+        lines.append(line)
+    path.write_text("\n".join(lines) + "\n")
 
 
 def run_pool(args: argparse.Namespace) -> None:
@@ -166,7 +215,7 @@ def run_comparator(args: argparse.Namespace) -> None:
                 sampler=sampler,
                 compressor=compressor,
                 seed=SEED,
-                start_block=rejected_blocks(OUT, template, compressor),
+                start_block=start_block(template, compressor),
                 control_checks=held_out_control_findings,
             )
         except GenerationFailed as failure:
@@ -193,7 +242,12 @@ def run_comparator(args: argparse.Namespace) -> None:
     print(f"generator calls: {sampler.live} live, {sampler.cached} cached")
 
 
-STAGES = {"pool": run_pool, "search": run_search, "comparator": run_comparator}
+STAGES = {
+    "pool": run_pool,
+    "search": run_search,
+    "comparator": run_comparator,
+    "blocks": run_blocks,
+}
 
 
 def main() -> int:
