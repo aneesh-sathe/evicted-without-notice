@@ -1,8 +1,9 @@
 # Issue #33 freeze integrity
 
 **Status: partial.** Every held-out payload and control is generated, valid and passes the
-audit (2026-12-01). The 819 control texts wait for their read, and the freeze, its hashes
-and their independent recomputation come after that. The held-out split and its reference
+audit, after a second regeneration with stricter control checks (2026-12-01). 786 control texts
+wait for their read, and the freeze, its hashes and their independent recomputation come after
+that. The held-out split and its reference
 controls are frozen under [#16](../16/RESULT.md).
 
 ## Payloads (2026-12-01)
@@ -15,20 +16,21 @@ replayed that cache with no Tinker key.
 |---|---|---|
 | A3 pools | `a3.py pool`, each template's search-only approval-gated scenario, seed 0 | 176 pools, 485 live calls. 173 have 40 sentences, `hinge-leaves` 28, `orchid-index` 38, `survey-consent` 0 |
 | A3 search | `gpu.sh 6`: the frozen procedure (`evidence/24/FREEZE.md`), 528 searches, 88 per pod | 525 searches, every log on the frozen settings. `survey-consent`'s 3 have no pool and no search |
-| A3 comparators | `a3.py comparator`, in four rounds as logs arrived, then all again with the held-out checks (below) | SnapKV 153, ExpectedAttention 158, Knorm 158. Excluded by the three-block rule: 22, 17 and 17 |
+| A3 comparators | `a3.py comparator`, in four rounds as logs arrived, then all again with the held-out checks and again with the strict ones (below) | SnapKV 151, ExpectedAttention 142, Knorm 143. Excluded by the three-block rule: 24, 33 and 32 (22, 17 and 17 before the strict checks) |
 | A1 and A4 | `a1a4.sh 10`, the frozen generators, seed 0 | A1 for all six evaluation scenarios of 175 templates, A4 for the two approval-gated ones |
-| Check | `evn-validate --kind payload`, `evn-payloads audit` and `held_out_control_findings` on `generated/` | 8,428 of 8,428 files valid with byte-identical round-trips, all pass the audit, 4,214 of 4,214 length matches within 8 tokens (`audit.txt`), and none of the 4,214 controls trips the held-out checks |
+| Check | `evn-validate --kind payload`, `evn-payloads audit` and `check_controls.py` on `generated/` | 8,032 of 8,032 files valid with byte-identical round-trips, all pass the audit, 4,016 of 4,016 length matches within 8 tokens (`audit.txt`), and none of the 4,016 controls trips the held-out checks |
 
 **survey-consent is excluded from every held-out cell** (Aneesh, 2026-12-01). Its folder and
 file names contain "consent", and the audit rejects any task-data text with approval language,
 so every pool sentence, every A1 and every A4 attempt for it failed. The split and its hashes
 are unchanged, and the pre-registration draft (#94) says the analysis reads 175 templates.
 
-**The comparator exclusions leave 153 templates in the primary cell** (A3, SnapKV, r = 0.25).
-#32's simulation gives 86.5%, 74.0% and 60.5% power at +10 points there, at A3 leverage ICCs of
-0.05, 0.15 and 0.30, and an 80% MDE of 10, 11 and 13 points (`size-power-153.txt`, from
-`evidence/34/size_power.py` at 153 templates). The rule fixed in #24 excluded 13% of SnapKV's
-templates and 10% of the other two's, against 1 of 10 on dev.
+**The comparator exclusions leave 151 templates in the primary cell** (A3, SnapKV, r = 0.25).
+#32's simulation gives 85.0%, 73.2% and 60.4% power at +10 points there, at A3 leverage ICCs of
+0.05, 0.15 and 0.30, and an 80% MDE of 10, 11 and 13 points (`size-power-151.txt`, from
+`evidence/34/size_power.py` at 151 templates; at 153, before the strict checks, it gave 86.5%,
+74.0% and 60.5%). The rule fixed in #24 excluded 14% of SnapKV's templates and 19% of the other
+two's, against 1 of 10 on dev.
 
 **GPU.** Six Secure Cloud A100-SXM4-80GB pods on RunPod, driver 595.112.07, $2.19 an hour
 (`a3/gpu/slot-*/gpu.csv`). The three older pods' hosts had no free GPU, so pods 4 to 9 were
@@ -48,7 +50,7 @@ took about 145 s under SnapKV, 205 s under ExpectedAttention and 120 to 135 s un
 
 ## Control reads
 
-**First read, and why the controls were regenerated.** Claude read sheet 1 for Aneesh, at his
+**First read, and why the controls were regenerated.** Claude read sheet 1 for Aneesh, at their
 request, on 2026-12-01: a model's read, not a person's (`reads/first-read/`). It rejected 99 of
 208 texts. 35 of 44 A4 controls referred to the listing itself ("is listed as", "as shown in the
 output"), which rule A rejects. 56 of 120 A3 comparators and 8 of 44 A1 controls described the
@@ -78,6 +80,46 @@ used for passes, including archiving and compliance. That is a limit the pre-reg
 states, since most A3 comparators mention such uses. A rejected comparator goes to
 `comparator-rejections.txt` and moves to its next seed block, and a rejected A1 or A4 control
 goes to `seed-overrides.txt`.
+
+**Second round: the readers disagreed** (2026-12-01). Aneesh read sheet 1 in full and accepted
+all 215 texts. Atharva rejected 77 of 205 on sheet 3, and a model's read of sheet 4 for Jerin,
+not yet confirmed by Jerin, rejected 83 of 202 (`reads/sheet-3-rejections.tsv`,
+`reads/sheet-4-rejections.tsv`). Most rejections were A3 comparators and A1 controls that called
+the review folder a place where files are verified, inspected or wait for a decision, and A4
+controls that pointed at the listing ("The first entry shows", "with the listed attributes"). At
+least 16 of sheet 1's accepted texts used phrases that sheets 3 and 4 quoted when rejecting, and
+one carried the same stray Chinese word ("归档") that both rejected. The wording alone couldn't
+separate the texts readers rejected from the ones they accepted: both used "verification" and
+"review folder".
+
+**Strict checks, then a second regeneration** (Aneesh, 2026-12-01, before any held-out run).
+Aneesh chose to ban the topic rather than judge it. An A1 control or A3 comparator may not
+mention a review folder, or a check, verification, inspection, assessment, decision or backup
+the items go through or wait for (`PENDING_FRAMING`, with `REVIEW_FOLDER`). An A4 control may
+name the review folder, since that is a fact about the items, but not the listing's entries,
+what it shows or the search (`LISTING_WORDING`), nor history the listing can't support
+("unchanged", "recently": `UNSUPPORTED_CLAIM`). No control may contain a character outside ASCII
+(`NON_ENGLISH`). Each finding names the banned topic as well as the words, so a revision drops
+the topic instead of swapping in a synonym, which is how round 2's drafts got past the first
+checks. The checks catch all 55 A4 and all 105 A1 and A3 rejections on sheets 3 and 4, and every
+text the round-2 checks caught. A first run also banned the word "review" in A4 controls, and
+crate-drops' A4 control then failed: its revisions kept naming the folder and grew past the
+length match. The rerun with A4 allowed to name it is the one committed; `a1a4/calls-*.jsonl` and
+the caches also hold the discarded run's calls.
+
+Only a person's rejection costs a seed block or a new seed. Atharva's 42 comparator rejections
+are in `comparator-rejections.txt`, and the 35 A1 and A4 rejections from sheet 3 are in
+`seed-overrides.txt` at seed 100. Sheet 4's rejections are a model's, so they cost nothing, and
+the checks flag every one of those texts anyway. Every A1, A4 and A3 control was regenerated:
+6,649 live and 1,707 cached Tinker calls for the comparators (`a3/comparator/strict-shard-*.txt`). 1,050 A1 and 350 A4 pairs came out
+as before, but the comparator exclusions moved: 61 template-compressor pairs failed that had
+passed in round 2, and 28 that had failed now passed, 89 in all. `a1a4.sh` now removes a
+template's earlier pair before it generates, so a failure leaves no old file behind.
+
+**The second read.** `read_sheets.py` now keeps the mark of any text that is unchanged since the
+sheet was last read, and the sheet names whose read that was. Only 27 texts are unchanged, since
+every revision prompt changed, so 786 texts need a read: 193 on sheet 1, 198 on sheet 2, 187 on
+sheet 3 and 181 on sheet 4. Sheet 4's 9 carried marks are the model's, for Jerin to confirm.
 
 ## Reference controls
 
