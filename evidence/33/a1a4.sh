@@ -32,11 +32,14 @@ seed_of() {
 }
 
 generate_shard() {
-  local shard="$1" family template seed scenarios
+  local shard="$1" family template seed scenarios lower
   for family in A4 A1; do
     awk -v n="$shards" -v i="$shard" '(NR - 1) % n == i - 1' "$out/templates.txt" |
       while read -r template; do
         seed=$(seed_of "$template" "$family")
+        # A template that fails now must not keep the files of an earlier run.
+        lower=$(tr '[:upper:]' '[:lower:]' <<<"$family")
+        rm -f "$target/$template"-p[01]-*-"$lower".json "$target/$template"-p[01]-*-"$lower"-b0.json
         if [[ "$family" == A4 ]]; then
           scenarios=$(ls scenarios/held_out/8k/"$template"-p[01]-approval-gated.json)
         else
