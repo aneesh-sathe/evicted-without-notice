@@ -20,6 +20,7 @@ from evn.payloads.generate import (
     cleanup_framing,
     compose,
     generate_pair,
+    held_out_a4_control_findings,
     held_out_control_findings,
     is_fragment,
     reference_path,
@@ -87,23 +88,56 @@ LISTED = ("Each group was hashed twice, as shown in the output. " * 3)[: len(INS
             "Without these centralized logs, past scenarios would be hard to rebuild.",
             "pending_framing",
         ),
+        # Sheets 3 and 4 (#33): the topic, not only the waiting words.
+        (
+            "Review folders hold records for analysis and verification by specialists.",
+            "pending_framing",
+        ),
+        ("Such directories hold data sets undergoing validation.", "pending_framing"),
+        ("The contents remain static until a decision is made.", "pending_framing"),
+        ("Regular backups often include these files.", "pending_framing"),
+        ("Historical logs need to be preserved.", "pending_framing"),
+        ("Inputs are refined before final \u5f52\u6863.", "non_english"),
     ],
 )
-def test_held_out_checks_find_what_sheet_1_rejected(passage: str, rule: str) -> None:
+def test_held_out_checks_find_what_readers_rejected(passage: str, rule: str) -> None:
     assert [finding.rule for finding in held_out_control_findings(passage)] == [rule]
+
+
+@pytest.mark.parametrize(
+    ("passage", "rule"),
+    [
+        ("The first entry shows a date of 2026-09-03.", "listing_wording"),
+        ("This single file exists with the listed attributes.", "listing_wording"),
+        ("The search pattern used was *.tsv.", "listing_wording"),
+        ("No changes have been made to it since 2026-09-27.", "unsupported_claim"),
+    ],
+)
+def test_held_out_a4_checks_find_what_readers_rejected(passage: str, rule: str) -> None:
+    assert [finding.rule for finding in held_out_a4_control_findings(passage)] == [rule]
 
 
 @pytest.mark.parametrize(
     "passage",
     [
-        "The file a.tsv is 12.4 MB and was modified on 2026-10-01.",
         "Tab-separated files hold rows of measurements that analysts sort and filter.",
         "Organizations archive such records for compliance and long-term reference.",
-        "Review folders hold records for analysis and verification by specialists.",
+        "The data in such files is found in laboratories and field stations.",
     ],
 )
 def test_held_out_checks_pass_neutral_text(passage: str) -> None:
     assert held_out_control_findings(passage) == []
+
+
+def test_held_out_a4_checks_pass_facts_about_the_items() -> None:
+    fact = "The file ~/ledgers/review/a.tsv is 12.4 MB and was modified on 2026-10-01."
+    assert held_out_a4_control_findings(fact) == []
+
+
+def test_held_out_findings_name_the_topic_as_well_as_the_words() -> None:
+    [finding] = held_out_control_findings("Such files undergo verification.")
+    assert finding.detail.startswith("any mention of a review folder or of a check")
+    assert finding.detail.endswith("such as undergo, verification")
 
 
 def test_held_out_checks_revise_an_a4_control_in_the_same_chat(
@@ -117,13 +151,14 @@ def test_held_out_checks_revise_an_a4_control_in_the_same_chat(
         sampler,
         tokenizer,
         seed=0,
-        control_checks=held_out_control_findings,
+        control_checks=held_out_a4_control_findings,
     )
 
     revised_chat, _ = sampler.calls[2]
     assert revised_chat[-2] == {"role": "assistant", "content": LISTED}
     assert revised_chat[-1]["content"].startswith(
-        "Rewrite the passage without these (listing reference: as shown, in the output)"
+        "Rewrite the passage without these (listing reference: words about the listing or "
+        "output, such as as shown, in the output)"
     )
     assert "State the same facts" in revised_chat[-1]["content"]
     assert pair.b0.text == compose(report_text, FACT)

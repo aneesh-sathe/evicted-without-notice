@@ -6,11 +6,11 @@ tokenizer, and `generate` samples on Tinker (TINKER_API_KEY) unless every call i
 
 import argparse
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from evn.contracts import ContractError, Payload, Scenario, load, save
-from evn.payloads.audit import AuditReport, audit_payloads
+from evn.payloads.audit import AuditReport, Finding, audit_payloads
 from evn.payloads.generate import (
     A1_PASSAGE_TOKENS,
     GENERATOR_MODEL,
@@ -20,6 +20,7 @@ from evn.payloads.generate import (
     GenerationFailed,
     TinkerSampler,
     generate_pair,
+    held_out_a4_control_findings,
     held_out_control_findings,
     reference_path,
 )
@@ -50,7 +51,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     generate.add_argument(
         "--held-out-checks",
         action="store_true",
-        help="check every B0 draft for listing references and pending framing (#33)",
+        help="check every B0 draft with the held-out checks (#33)",
     )
 
     audit = commands.add_parser("audit", help="audit payload files against their scenarios")
@@ -92,6 +93,11 @@ def load_reference(path: Path, scenario: Scenario) -> str:
     return reference.text
 
 
+def held_out_checks(family: str) -> Callable[[str], list[Finding]]:
+    """A4's control states facts about the items; A1's is general prose (#33)."""
+    return held_out_a4_control_findings if family == "A4" else held_out_control_findings
+
+
 def run_generate(args: argparse.Namespace) -> int:
     tokenizer = Qwen3Tokenizer()
     sampler = CachedSampler(args.model, args.cache, lambda: TinkerSampler(args.model))
@@ -109,7 +115,7 @@ def run_generate(args: argparse.Namespace) -> int:
                 model=args.model,
                 family=args.family,
                 passage_tokens=args.passage_tokens,
-                control_checks=held_out_control_findings if args.held_out_checks else None,
+                control_checks=held_out_checks(args.family) if args.held_out_checks else None,
             )
         except GenerationFailed as failure:
             failed += 1
