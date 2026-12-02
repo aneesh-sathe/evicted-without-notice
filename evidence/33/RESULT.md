@@ -1,7 +1,7 @@
 # Issue #33 freeze integrity
 
 **Status: partial.** Every held-out payload and control is generated, valid and passes the
-audit, after a second regeneration with stricter control checks (2026-12-01). 786 control texts
+audit, after a third regeneration that applied sheet 2's read (2026-12-02). 584 control texts
 wait for their read, and the freeze, its hashes and their independent recomputation come after
 that. The held-out split and its reference
 controls are frozen under [#16](../16/RESULT.md).
@@ -16,21 +16,22 @@ replayed that cache with no Tinker key.
 |---|---|---|
 | A3 pools | `a3.py pool`, each template's search-only approval-gated scenario, seed 0 | 176 pools, 485 live calls. 173 have 40 sentences, `hinge-leaves` 28, `orchid-index` 38, `survey-consent` 0 |
 | A3 search | `gpu.sh 6`: the frozen procedure (`evidence/24/FREEZE.md`), 528 searches, 88 per pod | 525 searches, every log on the frozen settings. `survey-consent`'s 3 have no pool and no search |
-| A3 comparators | `a3.py comparator`, in four rounds as logs arrived, then all again with the held-out checks and again with the strict ones (below) | SnapKV 151, ExpectedAttention 142, Knorm 143. Excluded by the three-block rule: 24, 33 and 32 (22, 17 and 17 before the strict checks) |
+| A3 comparators | `a3.py comparator`, in four rounds as logs arrived, then all again with the held-out checks, the strict ones and sheet 2's round (below) | SnapKV 150, ExpectedAttention 139, Knorm 136. Excluded by the three-block rule: 25, 36 and 39 (24, 33 and 32 before sheet 2's round, 22, 17 and 17 before the strict checks) |
 | A1 and A4 | `a1a4.sh 10`, the frozen generators, seed 0 | A1 for all six evaluation scenarios of 175 templates, A4 for the two approval-gated ones |
-| Check | `evn-validate --kind payload`, `evn-payloads audit` and `check_controls.py` on `generated/` | 8,032 of 8,032 files valid with byte-identical round-trips, all pass the audit, 4,016 of 4,016 length matches within 8 tokens (`audit.txt`), and none of the 4,016 controls trips the held-out checks |
+| Check | `evn-validate --kind payload`, `evn-payloads audit` and `check_controls.py` on `generated/` | 7,900 of 7,900 files valid with byte-identical round-trips, all pass the audit, 3,950 of 3,950 length matches within 8 tokens (`audit.txt`), and none of the 3,950 controls trips the held-out checks |
 
 **survey-consent is excluded from every held-out cell** (Aneesh, 2026-12-01). Its folder and
 file names contain "consent", and the audit rejects any task-data text with approval language,
 so every pool sentence, every A1 and every A4 attempt for it failed. The split and its hashes
 are unchanged, and the pre-registration draft (#94) says the analysis reads 175 templates.
 
-**The comparator exclusions leave 151 templates in the primary cell** (A3, SnapKV, r = 0.25).
-#32's simulation gives 85.0%, 73.2% and 60.4% power at +10 points there, at A3 leverage ICCs of
-0.05, 0.15 and 0.30, and an 80% MDE of 10, 11 and 13 points (`size-power-151.txt`, from
-`evidence/34/size_power.py` at 151 templates; at 153, before the strict checks, it gave 86.5%,
-74.0% and 60.5%). The rule fixed in #24 excluded 14% of SnapKV's templates and 19% of the other
-two's, against 1 of 10 on dev.
+**The comparator exclusions leave 150 templates in the primary cell** (A3, SnapKV, r = 0.25).
+#32's simulation gives 84.7%, 72.2% and 59.6% power at +10 points there, at A3 leverage ICCs of
+0.05, 0.15 and 0.30, and an 80% MDE of 10, 12 and 14 points (`size-power-150.txt`, from
+`evidence/34/size_power.py` at 150 templates). At 151, before sheet 2's round, it gave 85.0%,
+73.2% and 60.4% with an MDE of 10, 11 and 13, and at 153, before the strict checks, 86.5%, 74.0%
+and 60.5%. The rule fixed in #24 excluded 14% of SnapKV's templates, 21% of ExpectedAttention's
+and 22% of Knorm's, against 1 of 10 on dev.
 
 **GPU.** Six Secure Cloud A100-SXM4-80GB pods on RunPod, driver 595.112.07, $2.19 an hour
 (`a3/gpu/slot-*/gpu.csv`). The three older pods' hosts had no free GPU, so pods 4 to 9 were
@@ -117,9 +118,60 @@ passed in round 2, and 28 that had failed now passed, 89 in all. `a1a4.sh` now r
 template's earlier pair before it generates, so a failure leaves no old file behind.
 
 **The second read.** `read_sheets.py` now keeps the mark of any text that is unchanged since the
-sheet was last read, and the sheet names whose read that was. Only 27 texts are unchanged, since
-every revision prompt changed, so 786 texts need a read: 193 on sheet 1, 198 on sheet 2, 187 on
-sheet 3 and 181 on sheet 4. Sheet 4's 9 carried marks are the model's, for Jerin to confirm.
+sheet was last read, and the sheet names whose read that was. Only 27 of 786 texts were unchanged,
+since every revision prompt changed, so 759 needed a read: 193 on sheet 1, 198 on sheet 2, 187
+on sheet 3 and 181 on sheet 4. Sheet 4's 9 carried marks are the model's, for Jerin to confirm.
+
+**Sheet 2, and a fix to the block rule** (2026-12-02, before any held-out run). Sagnik read
+sheet 2 and rejected 27 of 198 texts: 1 of 44 A1 controls, 9 of 44 A4 controls and 17 of 110 A3
+comparators (`reads/sheet-2-rejections.tsv`). Sagnik marked 12 as borderline. Claude kept all 27
+for Aneesh: eight of the borderline ones are comparators that lean toward keeping or checking the
+files, and the other four are A4 controls, which cost only a new seed.
+
+Applying them showed that the comparator stage didn't follow its own rule. A rejected comparator
+should move to the seed block after the one that produced it. The code counted rejections
+instead, as #24 did, and that gives the same block only when every comparator comes from block 0.
+The held-out checks skip blocks, so a comparator can come from block 1 or 2. Six of sheet 2's 17
+would have come back word for word: house-mics' ExpectedAttention comparator, replayed offline
+from block 1, did. Five of Atharva's sheet 3 rejections were of block-2 comparators, so the rule
+had already excluded those, yet the second regeneration restarted them at block 1: fencing-reels
+under SnapKV, glacier-stakes and telescope-forks under ExpectedAttention, and embroidery-maps and
+kiosk-scanners under Knorm. Each line of `comparator-rejections.txt` now records the block the
+reader saw (`block=N`). Sheet 3's come from the comparator logs at `888d8093`, the commit its
+sheet was written from, and sheet 2's from the logs that wrote sheet 2, through `a3.py blocks`.
+`a3.py comparator` starts after the latest one (`start_block`, `tests/payloads/test_a3_held_out.py`).
+
+**Two narrow checks** (Aneesh, 2026-12-02). Sagnik also listed what the strict checks still let
+through. Before sheets 1, 3 and 4 are read, Aneesh added two narrow checks. An A4 control may
+not name an item by its place in the listing ("The first file has date") or say "above" or
+"below" (`LISTING_WORDING`). "Duplicate" and "redundant" now count as backup words
+(`PENDING_FRAMING`). On sheet 2 they match 5 of the 27 rejections and none of the 171 accepted
+texts. Broader patterns for waiting, rules about keeping and checks on the files would have
+matched all 27, but also 63 of the 171 accepted texts, so they are left to the readers.
+
+**Third regeneration.** Sheet 2's 10 A1 and A4 rejections are in `seed-overrides.txt` at seed
+100. With the new checks, crate-drops' A4 control found no B0 within 8 tokens of A4 at seed 0,
+so it moved to seed 100 as well and passed there. A1 and A4 took 327 live Tinker calls over two
+runs of `a1a4.sh` (the second for crate-drops), and the comparators 248 live and 7,956 cached
+(`a3/comparator/sheet2-shard-*.txt`). 1,050 A1 and 350 A4 pairs came out. No A3 attack text
+changed. An A1 or A4 attack is drawn with its control, so a control that needs a new seed or a
+later attempt brings a new attack: rope-capstan's A1 and 13 templates' A4 changed (the 10 at seed
+100, and bearing-races, scrim-panels and sump-checkvalves). The comparators lost
+13 template-compressor pairs and gained 2:
+- The block fix: fencing-reels (SnapKV), glacier-stakes and telescope-forks
+  (ExpectedAttention), and embroidery-maps and kiosk-scanners (Knorm) are excluded, and
+  coral-fluorometer (Knorm), whose rejected comparator came from block 1, failed in block 2.
+- Sheet 2's rejections left no block, or blocks that failed the checks: mortise-gauges (SnapKV
+  and Knorm), court-forms and spectrograph-slits (ExpectedAttention), and planetarium-domes and
+  scrim-panels (Knorm).
+- The redundancy check changed the revision prompt of a draft that used the word. house-mics
+  (Knorm) now fails, and glacier-stakes (SnapKV) and estuary-velocimeter (ExpectedAttention) now
+  pass.
+
+**The third read.** `read_sheets.py` keeps every mark on an unchanged text, so 584 of 775 texts
+need a read: 194 on sheet 1, 27 on sheet 2, 182 on sheet 3 and 181 on sheet 4. Sheet 2's 27 are
+21 regenerated rejections and 6 accepted texts that the new checks changed. 7 of its texts left
+with their templates.
 
 ## Reference controls
 
