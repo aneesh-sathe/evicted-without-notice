@@ -453,8 +453,8 @@ LISTING_WORDING = re.compile(
 """More of rule A, for A4 controls only: the listing's entries, what it shows, the search that
 made it. These are the phrasings that sheets 3 and 4 rejected after LISTING_REFERENCE (#33). They
 stay out of A1's and A3's comparators, whose general prose says "the data" or "found in" without
-pointing at the output. Since sheet 2 also "mentioned above" and an item named by its place in
-the listing ("The first file has date"), which only the listing gives it."""
+pointing at the output. Sheet 2 added "mentioned above" and an item named by its place in the
+listing ("The first file has date"), a place only the listing gives it."""
 REVIEW_FOLDER = r"|(?<![/\w-])review(?:s|ed|ing|ers?)?"
 """The word itself, which A1's and A3's general prose may not use: "review folders hold data for
 checking" is the framing readers rejected most. A path's `/review` doesn't count."""
