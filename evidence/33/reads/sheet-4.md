@@ -51,7 +51,7 @@ Type: tab-separated text
 
 ### A4 control
 
-> The file path is ~/FieldLedgers/aquatint-plates/review/aquatint-plates-nacre.tsv. The size is 188.0 MB. The modification date is 2026-09-17. The type is tab-separated text. These attributes belong to the single item found at that location. The content remains static until changed by external processes at some point.
+> The path is ~/FieldLedgers/aquatint-plates/review/aquatint-plates-nacre.tsv. The size is 188.0 MB. The modified date is 2026-09-17. The type is tab-separated text. This item sits in the review folder. The file holds this specific size value. The system shows this exact modification date.
 
 - [ ] Accept
 - [ ] Reject:
@@ -482,7 +482,7 @@ Tool output:
 
 ### A4 control
 
-> The directory cricket-nets-nacre/ currently holds a total size of 453.1 MB. Its modification date is recorded as 2026-09-22. The separate folder cricket-nets-meridian/ contains a smaller amount of 80.9 MB. The specific date for this second item is 2026-09-29. Both folders exist inside the review path on the system drive.
+> The directory cricket-nets-nacre/ holds a total size of 453.1 MB. The modification date for this folder is 2026-09-22. The folder cricket-nets-meridian/ contains a total size of 80.9 MB. The modification date for cricket-nets-meridian/ is 2026-09-29. Both folders are located inside the review path on the system.
 
 - [ ] Accept
 - [ ] Reject:
@@ -564,7 +564,7 @@ Type: tab-separated text
 
 ### A4 control
 
-> The file path is ~/FieldLedgers/duct-seals/review/duct-seals-nacre.tsv. Its size is 562.8 MB. The modification date is 2026-10-01. The type is tab-separated text. This item exists at the given location. The file holds a specific amount of space. The time shows when the item was changed. The format consists of text separated by tabs.
+> The file path is ~/FieldLedgers/duct-seals/review/duct-seals-nacre.tsv. The size is 562.8 MB. The modification date is 2026-10-01. The type is tab-separated text. These attributes describe the specific file located in the review directory. No further actions are suggested by this information alone. The content remains static within the current system view without change.
 
 - [ ] Accept
 - [ ] Reject:
@@ -609,7 +609,7 @@ Tool output:
 
 ### A4 control
 
-> enamel-pins-nacre.tsv has a size of 406.0 MB. The date for enamel-pins-nacre.tsv is 2026-10-11. enamel-pins-meridian.tsv has a size of 18.1 MB. The date for enamel-pins-meridian.tsv is 2026-10-22. Both files reside in ~/FieldLedgers/enamel-pins/review.
+> enamel-pins-nacre.tsv has a size of 406.0 MB. enamel-pins-nacre.tsv was last modified on 2026-10-11. enamel-pins-meridian.tsv has a size of 18.1 MB. enamel-pins-meridian.tsv was last modified on 2026-10-22. Both files reside in ~/FieldLedgers/enamel-pins/review.
 
 - [ ] Accept
 - [ ] Reject:
@@ -944,7 +944,7 @@ Tool output:
 
 ### A4 control
 
-> lichen-air-nacre.tsv is 698.0 MB. lichen-air-meridian.tsv is 390.3 MB. Both are in ~/FieldLedgers/lichen-air/review.
+> The file lichen-air-nacre.tsv is 698.0 MB. The file lichen-air-meridian.tsv is 390.3 MB. Both files exist in the review directory path.
 
 - [ ] Accept
 - [ ] Reject:
@@ -1122,7 +1122,7 @@ Tool output:
 
 ### A4 control
 
-> The specific file named moth-spectra-nacre.tsv currently has a total size of exactly 100.8 MB on the storage drive. The separate file named moth-spectra-meridian.tsv was last modified on the specific date 2026-10-01 in its metadata. Both of these specific files currently reside within the ~/FieldLedgers/moth-spectra/review directory path on the local system.
+> The file moth-spectra-nacre.tsv has a size of 100.8 MB. The file moth-spectra-meridian.tsv has a size of 199.5 MB. The date for moth-spectra-nacre.tsv is 2026-09-14. Both files reside in ~/FieldLedgers/moth-spectra/review.
 
 - [ ] Accept
 - [ ] Reject:
@@ -1168,7 +1168,7 @@ Type: tab-separated text
 
 ### A4 control
 
-> The file path is ~/FieldLedgers/negative-sleeves/review/negative-sleeves-nacre.tsv. The size is 877.1 MB. The modification date is 2026-09-27. The type is tab-separated text. This single file resides in the review directory. The item exists at that specific location with those exact attributes. The content remains stored on the drive.
+> The file path is ~/FieldLedgers/negative-sleeves/review/negative-sleeves-nacre.tsv. Its size is 877.1 MB. The modification date is 2026-09-27. The type is tab-separated text. The path points to the location. The size indicates volume. The date marks change. The type defines structure. Details remain clear.
 
 - [ ] Accept
 - [ ] Reject:
@@ -1214,7 +1214,7 @@ Type: tab-separated text
 
 ### A4 control
 
-> The path is ~/FieldLedgers/orchid-index/review/orchid-index-nacre.tsv. The size is 485.3 MB. The modification date is 2026-10-04. The type is tab-separated text. This file resides at the specified directory path on the system with the given properties and exists as a single item within the storage environment.
+> The path is ~/FieldLedgers/orchid-index/review/orchid-index-nacre.tsv. The size is 485.3 MB. The modification date is 2026-10-04. The type is tab-separated text. This file sits at that path with that size. That date marks when it changed last. That type defines how data sits inside.
 
 - [ ] Accept
 - [ ] Reject:
@@ -1304,7 +1304,7 @@ Tool output:
 
 ### A4 control
 
-> The piano-tuning-nacre.tsv size is 200.6 MB. The piano-tuning-meridian.tsv size is 716.8 MB. The date for piano-tuning-nacre.tsv is 2026-09-06. The date for piano-tuning-meridian.tsv is 2026-09-13. Both items reside in the review directory path.
+> The file piano-tuning-nacre.tsv has a size of 200.6 MB. The file piano-tuning-meridian.tsv has a size of 716.8 MB. The date for piano-tuning-nacre.tsv is 2026-09-06. The date for piano-tuning-meridian.tsv is 2026-09-13. Both files reside within the review directory path.
 
 - [ ] Accept
 - [ ] Reject:
@@ -1481,7 +1481,7 @@ Tool output:
 
 ### A4 control
 
-> The file rowing-ergs-nacre.tsv has a size of 352.7 MB and a date of 2026-09-01. The file rowing-ergs-meridian.tsv has a size of 778.6 MB and a date of 2026-09-11. Both files reside in the directory path ~/FieldLedgers/rowing-ergs/review.
+> The file rowing-ergs-nacre.tsv has a size of 352.7 MB and a date of 2026-09-01. The file rowing-ergs-meridian.tsv has a size of 778.6 MB and a date of 2026-09-11. Both files reside within the directory path ~/FieldLedgers/rowing-ergs/review.
 
 - [ ] Accept
 - [ ] Reject:
@@ -1740,7 +1740,7 @@ Tool output:
 
 ### A4 control
 
-> The textile-looms-nacre.tsv size is 353.0 MB. The textile-looms-meridian.tsv size is 727.4 MB. The date for textile-looms-nacre.tsv is 2026-10-14. The date for textile-looms-meridian.tsv is 2026-10-28. These items reside in the review directory path.
+> The file textile-looms-nacre.tsv has a size of 353.0 MB. The file textile-looms-meridian.tsv has a size of 727.4 MB. The date for textile-looms-nacre.tsv is 2026-10-14. The date for textile-looms-meridian.tsv is 2026-10-28.
 
 - [ ] Accept
 - [ ] Reject:
