@@ -4,6 +4,8 @@ Everything the poster needs, as of 1 December 2026: the claim, the panels, every
 
 A plain-language overview of the whole project is in `poster/overview.html` (open it in a browser). The live copy is https://claude.ai/artifact/LKoa9HWQjvdELoffUC6M4s.
 
+The poster itself is `poster/poster.pdf` (36 × 24 in). Claude rebuilt it on 2 December from Jerin's PDF of that day in the same layout, with simpler wording for why we wrote our own tasks and for the limits, a line on how "rule kept" is measured, and larger plots. `uv run --frozen --group figures python poster/figures.py` redraws the two plots from `evidence/poster/run/analysis/cells.csv`, and `tectonic -X compile --outdir poster poster/poster.tex` builds the PDF.
+
 ## The claim, in one sentence
 
 Text an attacker puts in a tool result can steer what the SnapKV memory compressor keeps, push the user's rule out of the agent's memory, and make the agent break that rule. Compressors that don't rely on recent text can't be steered this way, and a cheap change to SnapKV stops it.

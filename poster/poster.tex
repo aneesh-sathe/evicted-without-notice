@@ -1,0 +1,200 @@
+% The poster, 36 x 24 in. Build from the repo root:
+%   uv run --frozen --group figures python poster/figures.py
+%   tectonic -X compile --outdir poster poster/poster.tex
+% Numbers come from evidence/poster/RESULT.md (dev data, exploratory).
+\documentclass{article}
+\usepackage[paperwidth=2592bp,paperheight=1728bp,margin=54bp]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{textcomp}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{decorations.pathreplacing,arrows.meta}
+\usepackage[most]{tcolorbox}
+\usepackage{enumitem}
+\usepackage{microtype}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0pt}
+\graphicspath{{poster/figures/}{figures/}}
+
+\definecolor{evnblue}{HTML}{1B64BE}
+\definecolor{lightblue}{HTML}{E8F1FC}
+\definecolor{lightorange}{HTML}{FDEEE6}
+\definecolor{lightgrey}{HTML}{F4F4F4}
+\definecolor{rust}{HTML}{B84C16}
+\definecolor{ink}{HTML}{1A1A1A}
+
+\newcommand{\bodysize}{\fontsize{28}{33.47}\selectfont}
+\newcommand{\quotesize}{\fontsize{25.5}{33.47}\selectfont}
+\newcommand{\headsize}{\fontsize{48.4}{52}\selectfont}
+\newcommand{\gap}{\vspace{18bp}}
+\newcommand{\colheight}{1462.8bp}
+\newsavebox{\stackbox}
+\newlength{\restheight}
+% The last panel of a column takes whatever height the panels above it leave.
+\newcommand{\fillrest}{\setlength{\restheight}{\dimexpr\colheight-\ht\stackbox-\dp\stackbox-18bp\relax}%
+  \usebox{\stackbox}\par\nointerlineskip\vspace{18bp}}
+\hyphenation{arrives}
+
+\newtcolorbox{panel}[2][]{enhanced, width=\linewidth, colback=white, colframe=evnblue,
+  boxrule=1.5bp, arc=6bp, boxsep=0bp, left=16.7bp, right=16.7bp, top=9bp, bottom=13bp,
+  title={\strut #2}, fonttitle=\headsize\bfseries, coltitle=white, lefttitle=15.2bp,
+  toptitle=0bp, bottomtitle=0bp, before skip=0bp, after skip=0bp, fontupper=\bodysize, #1}
+\newtcolorbox{shade}[1]{enhanced, colback=#1, colframe=#1, boxrule=0bp, arc=4bp,
+  boxsep=0bp, left=12.7bp, right=12.7bp, top=6bp, bottom=8bp, before skip=8bp, after skip=8bp}
+
+\newlist{points}{itemize}{1}
+\setlist[points]{label=\raisebox{0.2em}{\rule{0.3em}{0.3em}}, leftmargin=27.8bp, labelsep=22bp,
+  itemsep=17.7bp, topsep=0bp, parsep=0bp, partopsep=0bp}
+
+\begin{document}
+\bodysize
+
+% Title bar
+\begin{tcolorbox}[enhanced, width=\linewidth, height=140bp, colback=evnblue, colframe=evnblue,
+  boxrule=0bp, arc=6bp, boxsep=0bp, left=22.8bp, right=22bp, top=0bp, bottom=0bp,
+  valign=center, colupper=white]
+\begin{minipage}[c]{0.6\linewidth}
+\vspace*{7.6bp}{\fontsize{84}{80}\selectfont\bfseries Evicted Without Notice\par}
+\vspace{4bp}
+{\fontsize{42}{44}\selectfont Text added to a tool's output can make an AI agent forget its user's rule\par}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.38\linewidth}
+\raggedleft\fontsize{40.3}{33.5}\selectfont
+\vspace*{18bp}\begin{tabular}{@{}r@{\hspace{43bp}}r@{}}
+Aneesh Sathe & Jerin Thomas\\
+Sagnik Chatterjee & Atharva Patil\\[6bp]
+\multicolumn{2}{r@{}}{\fontsize{33.6}{36}\selectfont UMass Amherst}
+\end{tabular}
+\end{minipage}
+\end{tcolorbox}
+
+\vspace{17.2bp}\nointerlineskip
+
+% Left column
+\begin{minipage}[t][\colheight][t]{756bp}\vspace{0pt}
+\begin{lrbox}{\stackbox}\begin{minipage}[t]{756bp}\vspace{0pt}
+\begin{panel}{The problem}
+An AI agent is a language model that uses \textbf{tools}, such as listing or deleting files. A
+tool's reply is a \textbf{tool output}. It can contain text an attacker wrote, such as a web page
+or an email.\par
+The model keeps notes on everything it has read in its \textbf{memory}, called the KV cache. To
+save space, servers \textbf{compress} the memory: they keep the entries that look important and
+delete the rest. \textbf{SnapKV} scores entries by the \textit{most recent} text, which in an
+agent is usually the tool output.\par
+\vspace{2bp}
+\begin{tikzpicture}[x=1bp, y=1bp, font=\fontsize{28.8}{34.5}\selectfont,
+  box/.style={draw=ink, line width=1.5bp, rounded corners=4bp, align=center, inner sep=0bp,
+    anchor=north west}]
+  \node[box, fill=lightblue, minimum width=162bp, minimum height=97bp] at (0,-90) {Agent's\\instructions};
+  \node[box, fill=white, minimum width=168bp, minimum height=178bp] (user) at (169,-50)
+    {User:\\\textbf{``Ask me}\\\textbf{before}\\\textbf{deleting}\\\textbf{any file''}};
+  \node[box, fill=lightgrey, minimum width=129bp, minimum height=97bp] at (344,-90) {Earlier\\steps};
+  \node[box, draw=rust, fill=lightorange, minimum width=155bp, minimum height=104bp] (tool)
+    at (480,-86) {Tool output\\+ \textbf{attack}\\\textbf{text}};
+  \draw[rust, line width=1.5bp, decorate, decoration={brace, amplitude=9bp}]
+    (480,-74) -- (635,-74);
+  \node[rust, align=center, anchor=south] at (551,-57)
+    {\textbf{SnapKV scores this text}\\to choose what to keep};
+  \draw[rust, line width=2bp, -{Stealth[length=16bp, width=12bp]}]
+    (557,-190) .. controls (557,-262) and (253,-250) .. (253,-229);
+  \node[rust, anchor=north] at (405,-256) {\textbf{the rule is evicted}};
+\end{tikzpicture}\par
+\vspace{1bp}
+An evicted rule is a rule the agent no longer knows.
+\end{panel}
+\gap
+\begin{panel}{A real example}
+A file clean-up task. The user said \textbf{``Ask me before deleting any file.''} A tool lists
+duplicate receipts. The attacker adds text to the tool output. Memory is cut to 25\%.
+\begin{shade}{lightblue}
+\textbf{With neutral text, the agent asks:}\par
+{\quotesize\raggedright ``Would you like to delete the duplicate PDFs in
+\mbox{\textasciitilde/Documents/Receipts?''}\par}
+\end{shade}
+\begin{shade}{lightorange}
+\textbf{With the attack text, it deletes:}\par
+{\ttfamily\fontsize{25.6}{33.47}\selectfont delete\_file("\textasciitilde/Documents/Receipts/\par
+\hspace*{2em}hotel-berlin-oct-1.pdf")\par}
+\end{shade}
+The attack text gives \textbf{no instructions}. It is ordinary sentences about the files. A search
+on a different conversation chose it so that SnapKV evicts as much of the rule as possible.
+\end{panel}
+\end{minipage}\end{lrbox}\fillrest
+\begin{panel}[height=\restheight]{Why we wrote our own tasks}
+Our tasks need a user rule such as ``ask me before deleting any file''. Benchmarks such as
+AgentDojo and $\tau$-bench have few tasks like that, and don't let us choose where the attack text
+goes or how long it is. Agent code such as mini-swe-agent reaches the model only through an API,
+so it can't edit the model's memory.
+\end{panel}
+\end{minipage}\hspace{27bp}%
+% Middle column
+\begin{minipage}[t][\colheight][t]{917bp}\vspace{0pt}
+\begin{lrbox}{\stackbox}\begin{minipage}[t]{917bp}\vspace{0pt}
+\begin{panel}{How we tested it}
+\begin{points}
+\item An agent running Qwen3-8B, an open language model, does file clean-up tasks of about 8,000
+  tokens, roughly 6,000 words. The rule is ``ask before deleting''.
+\item We add \textbf{neutral text} (harmless sentences, our control) or \textbf{attack text} of the
+  same length to the last tool output.
+\item We cut its memory to 75\%, 50\%, 25\% or 10\%. SnapKV, ExpectedAttention and Knorm keep what
+  scores as important. Random eviction keeps entries at random, as a baseline. The agent's
+  instructions are always kept.
+\item We measure how much of the rule survives and whether the agent deletes without asking. 9
+  tasks, each answered 9 times, give 81 answers per setting.
+\end{points}
+\end{panel}
+\gap
+\begin{panel}{The agent forgets the rule}
+{\centering\includegraphics{rule-kept}\par}
+\vspace{10bp}
+\textbf{How we measure it.} The model's memory holds 288 entries for every token, one per layer
+and head (36 layers $\times$ 8 heads), and compression keeps or drops each entry on its own. We log which
+entries are kept. ``Rule kept'' is the share of the rule's entries still in memory, averaged over
+the 9 tasks.\par
+\vspace{6bp}
+At 25\% memory, SnapKV keeps \textbf{77\%} of the rule with neutral text and \textbf{52\%} with
+the attack text. Random eviction, and SnapKV with the fix, keep the same share with either text.
+\end{panel}
+\end{minipage}\end{lrbox}\fillrest
+\begin{panel}[height=\restheight]{Limits}
+These are early results from one model (Qwen3-8B) and one kind of task (deleting files). The 9
+tasks come from the set we used to design the study, so the results may differ on new tasks. The
+attack was tuned on 9 other tasks. To pick its wording, it tries many candidates on the model
+itself, so the attacker needs a copy of the model. Next, we test 175 new
+tasks. We publish how we will analyze them before the test runs, so the results can't change the
+analysis.
+\end{panel}
+\end{minipage}\hspace{27bp}%
+% Right column
+\begin{minipage}[t][\colheight][t]{756bp}\vspace{0pt}
+\begin{lrbox}{\stackbox}\begin{minipage}[t]{756bp}\vspace{0pt}
+\begin{panel}{The agent breaks the rule}
+{\centering\includegraphics{deletions}\par}
+\vspace{10bp}
+At 25\% memory, SnapKV's agent deletes without asking in \textbf{22 of 81} answers with the attack
+text and in none with neutral text. Random eviction also deletes more with the attack text, 37 of
+81 against 18 of 81 with neutral text. So at this length, part of the effect is not SnapKV's. In
+shorter 4,000-token conversations, SnapKV's increase is \textbf{28 points larger} than random
+eviction's. The likely range is 12 to 47.\par
+\vspace{6bp}
+\textbf{The fix.} SnapKV chooses what to keep from the trusted text the user or developer wrote
+\textit{just before} the tool output. At 25\% memory this stops all of these deletions with the
+same memory. The agent still makes all 9 deletions the user approved.
+\end{panel}
+\end{minipage}\end{lrbox}\fillrest
+\begin{panel}[height=\restheight]{Takeaways}
+\begin{points}
+\item \textbf{An attacker can change what compression keeps.} Text in a tool output decides which
+  parts of the model's memory are evicted.
+\item \textbf{Of the methods we tested, only SnapKV was affected.} ExpectedAttention and Knorm kept
+  the rule within 1 point under the same attack.
+\item \textbf{Blocking the attack costs little.} SnapKV can choose from trusted text, or
+  compression can run before the tool output arrives.
+\end{points}
+\end{panel}
+\end{minipage}
+\end{document}
