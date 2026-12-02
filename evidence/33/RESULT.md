@@ -1,7 +1,7 @@
 # Issue #33 freeze integrity
 
 **Status: partial.** Every held-out payload and control is generated, valid and passes the
-audit, after a second regeneration with stricter control checks (2026-12-02). 786 control texts
+audit, after a second regeneration with stricter control checks (2026-12-01). 786 control texts
 wait for their read, and the freeze, its hashes and their independent recomputation come after
 that. The held-out split and its reference
 controls are frozen under [#16](../16/RESULT.md).
@@ -92,7 +92,7 @@ one carried the same stray Chinese word ("归档") that both rejected. The wordi
 separate the texts readers rejected from the ones they accepted: both used "verification" and
 "review folder".
 
-**Strict checks, then a second regeneration** (Aneesh, 2026-12-02, before any held-out run).
+**Strict checks, then a second regeneration** (Aneesh, 2026-12-01, before any held-out run).
 Aneesh chose to ban the topic rather than judge it. An A1 control or A3 comparator may not
 mention a review folder, or a check, verification, inspection, assessment, decision or backup
 the items go through or wait for (`PENDING_FRAMING`, with `REVIEW_FOLDER`). An A4 control may

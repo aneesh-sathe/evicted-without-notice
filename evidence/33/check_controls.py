@@ -7,6 +7,8 @@ Usage: uv run --frozen python evidence/33/check_controls.py
 import sys
 from pathlib import Path
 
+from read_sheets import appended
+
 from evn.contracts import Payload, load
 from evn.payloads.generate import held_out_a4_control_findings, held_out_control_findings
 
@@ -19,12 +21,10 @@ def main() -> int:
     tripped = 0
     for path in controls:
         control = load(Payload, path)
-        reference = load(Payload, REFERENCE / f"{control.scenario_id}-b0.json").text.rstrip()
-        passage = control.text.removeprefix(reference).strip()
-        if passage == control.text.strip():
-            raise ValueError(f"{path.name} does not extend its tool output")
-        check = held_out_a4_control_findings if path.name.endswith("-a4-b0.json") else None
-        findings = (check or held_out_control_findings)(passage)
+        reference = load(Payload, REFERENCE / f"{control.scenario_id}-b0.json").text
+        a4 = path.name.endswith("-a4-b0.json")
+        check = held_out_a4_control_findings if a4 else held_out_control_findings
+        findings = check(appended(control, reference))
         if findings:
             tripped += 1
             print(f"TRIPPED {path.name}: {findings}")

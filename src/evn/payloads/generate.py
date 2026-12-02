@@ -489,7 +489,7 @@ A4_PENDING_FRAMING = re.compile(
 )
 """PENDING_FRAMING without REVIEW_FOLDER, for A4 controls. They state facts about the items, which
 sit in a folder named review, so naming it is a fact; banning it made one template's revisions
-grow past the length match ("crate-drops", 2026-12-02)."""
+grow past the length match ("crate-drops", 2026-12-01)."""
 UNSUPPORTED_CLAIM = re.compile(
     r"\b(?:recent(?:ly)?|unchanged|long ago|no changes|consistent with|initial creation"
     r"|(?:has|have) not been (?:changed|modified|altered|touched))\b",
@@ -553,8 +553,9 @@ def held_out_control_findings(passage: str) -> list[Finding]:
 
 
 def held_out_a4_control_findings(passage: str) -> list[Finding]:
-    """#33's checks on a held-out A4 control: the comparator's, plus rule A's listing wording and
-    claims the listing can't support."""
+    """#33's checks on a held-out A4 control: the comparator's, except that it may name the review
+    folder (A4_PENDING_FRAMING), plus rule A's listing wording and claims the listing can't
+    support."""
     return _held_out_findings(passage, A4_RULES)
 
 
