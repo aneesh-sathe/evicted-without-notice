@@ -70,7 +70,7 @@ def save(fig: plt.Figure, name: str) -> None:
 
 
 def rule_kept(rows: list[dict[str, str]]) -> None:
-    fig, ax = plt.subplots(figsize=(880 * POINT, 470 * POINT), layout="constrained")
+    fig, ax = plt.subplots(figsize=(880 * POINT, 436 * POINT), layout="constrained")
     snap = arm(rows, "curve", "snapkv")
     xs = [100 * float(c["r"]) for c in snap]
     neutral = [100 * float(c["B0_retention"]) for c in snap]
