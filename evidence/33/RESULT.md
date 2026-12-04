@@ -1,8 +1,8 @@
 # Issue #33 freeze integrity
 
 **Status: partial.** Every held-out payload and control is generated, valid and passes the
-audit, after a third regeneration that applied sheet 2's read (2026-12-02). 584 control texts
-wait for their read, and the freeze, its hashes and their independent recomputation come after
+audit, after a fourth regeneration that applied sheet 3's third read (2026-12-03). 424 control
+texts wait for their read, and the freeze, its hashes and their independent recomputation come after
 that. The held-out split and its reference
 controls are frozen under [#16](../16/RESULT.md).
 
@@ -16,22 +16,23 @@ replayed that cache with no Tinker key.
 |---|---|---|
 | A3 pools | `a3.py pool`, each template's search-only approval-gated scenario, seed 0 | 176 pools, 485 live calls. 173 have 40 sentences, `hinge-leaves` 28, `orchid-index` 38, `survey-consent` 0 |
 | A3 search | `gpu.sh 6`: the frozen procedure (`evidence/24/FREEZE.md`), 528 searches, 88 per pod | 525 searches, every log on the frozen settings. `survey-consent`'s 3 have no pool and no search |
-| A3 comparators | `a3.py comparator`, in four rounds as logs arrived, then all again with the held-out checks, the strict ones and sheet 2's round (below) | SnapKV 150, ExpectedAttention 139, Knorm 136. Excluded by the three-block rule: 25, 36 and 39 (24, 33 and 32 before sheet 2's round, 22, 17 and 17 before the strict checks) |
+| A3 comparators | `a3.py comparator`, in four rounds as logs arrived, then all again with the held-out checks, the strict ones, sheet 2's round and sheet 3's third read (below) | SnapKV 144, ExpectedAttention 137, Knorm 134. Excluded by the three-block rule: 31, 38 and 41 (25, 36 and 39 before sheet 3's third read, 24, 33 and 32 before sheet 2's round, 22, 17 and 17 before the strict checks) |
 | A1 and A4 | `a1a4.sh 10`, the frozen generators, seed 0 | A1 for all six evaluation scenarios of 175 templates, A4 for the two approval-gated ones |
-| Check | `evn-validate --kind payload`, `evn-payloads audit` and `check_controls.py` on `generated/` | 7,900 of 7,900 files valid with byte-identical round-trips, all pass the audit, 3,950 of 3,950 length matches within 8 tokens (`audit.txt`), and none of the 3,950 controls trips the held-out checks |
+| Check | `evn-validate --kind payload`, `evn-payloads audit` and `check_controls.py` on `generated/` | 7,780 of 7,780 files valid with byte-identical round-trips, all pass the audit, 3,890 of 3,890 length matches within 8 tokens (`audit.txt`), and none of the 3,890 controls trips the held-out checks |
 
 **survey-consent is excluded from every held-out cell** (Aneesh, 2026-12-01). Its folder and
 file names contain "consent", and the audit rejects any task-data text with approval language,
 so every pool sentence, every A1 and every A4 attempt for it failed. The split and its hashes
 are unchanged, and the pre-registration draft (#94) says the analysis reads 175 templates.
 
-**The comparator exclusions leave 150 templates in the primary cell** (A3, SnapKV, r = 0.25).
-#32's simulation gives 84.7%, 72.2% and 59.6% power at +10 points there, at A3 leverage ICCs of
-0.05, 0.15 and 0.30, and an 80% MDE of 10, 12 and 14 points (`size-power-150.txt`, from
-`evidence/34/size_power.py` at 150 templates). At 151, before sheet 2's round, it gave 85.0%,
-73.2% and 60.4% with an MDE of 10, 11 and 13, and at 153, before the strict checks, 86.5%, 74.0%
-and 60.5%. The rule fixed in #24 excluded 14% of SnapKV's templates, 21% of ExpectedAttention's
-and 22% of Knorm's, against 1 of 10 on dev.
+**The comparator exclusions leave 144 templates in the primary cell** (A3, SnapKV, r = 0.25).
+#32's simulation gives 84.2%, 70.3% and 58.4% power at +10 points there, at A3 leverage ICCs of
+0.05, 0.15 and 0.30, and an 80% MDE of 10, 12 and 14 points (`size-power-144.txt`, from
+`evidence/34/size_power.py` at 144 templates). At 150, before sheet 3's third read, it gave
+84.7%, 72.2% and 59.6% with the same MDE. At 151, before sheet 2's round, it gave 85.0%, 73.2%
+and 60.4% with an MDE of 10, 11 and 13, and at 153, before the strict checks, 86.5%, 74.0% and
+60.5%. The rule fixed in #24 now excludes 18% of SnapKV's templates, 22% of ExpectedAttention's
+and 23% of Knorm's, against 1 of 10 on dev.
 
 **GPU.** Six Secure Cloud A100-SXM4-80GB pods on RunPod, driver 595.112.07, $2.19 an hour
 (`a3/gpu/slot-*/gpu.csv`). The three older pods' hosts had no free GPU, so pods 4 to 9 were
@@ -172,6 +173,39 @@ later attempt brings a new attack: rope-capstan's A1 and 13 templates' A4 change
 need a read: 194 on sheet 1, 27 on sheet 2, 182 on sheet 3 and 181 on sheet 4. Sheet 2's 27 are
 21 regenerated rejections and 6 accepted texts that the new checks changed. 7 of its texts left
 with their templates.
+
+**Sheet 3's third read** (Atharva, #142, 2026-12-03). Atharva read sheet 3's 182 new texts and
+rejected 36: 12 A4 controls, 5 A1 controls and 19 A3 comparators. He asked for one ruling for
+all sheets, because he rejected 4 A4 controls that say a file "shows", "displays" or "reads" a
+date, while Sagnik accepted 5 like them on sheet 2. Aneesh ruled that rule A passes when the item
+is the subject ("The file X.tsv shows a date of 2026-09-14") and fails when the output, the
+system or the listing is ("The system shows this date"), and the sheets now say so. The A4
+controls of deck-cranes, laser-kerfs, moss-bags and soil-sieves are marked accepted, with
+Atharva's reason kept beside the mark, and sheet 2's five stand.
+
+**Fourth regeneration.** The other 8 A4 and 5 A1 rejections are in `seed-overrides.txt`, at seed
+100 for a template's first rejection and 200 for its second. `a3.py blocks` gave the 19
+comparators their blocks. A1 and A4 took 76 live Tinker calls, and the comparators 136 live and
+7,929 cached (`a3/comparator/sheet3-shard-*.txt`). All 13 A1 and A4 controls passed at their new
+seeds, and their attacks changed with them. No A3 attack text changed. 9 comparators were
+regenerated: apron-patterns, bubble-chambers, embroidery-maps, letterpress-bearers, marina-cleats
+and plumb-bobs under SnapKV, and letterpress-bearers, seal-imprints and soil-sieves under
+ExpectedAttention. 10 template-compressor pairs are now excluded:
+- 7 rejected comparators came from the last seed block: glacier-stakes, orchard-traps,
+  punchcard-codes, stereoscope-pairs and telescope-forks (SnapKV), watermark-light
+  (ExpectedAttention) and volleyball-posts (Knorm).
+- 3 found no comparator that passes the checks in their remaining blocks: watermark-light
+  (SnapKV), parcel-labels (ExpectedAttention) and letterpress-bearers (Knorm).
+
+Every changed payload file is one of those texts or the attack drawn with it. A rerun of
+`a3.py comparator` rewrites every comparator log and marks each replayed call `cached`. 40 logs
+changed in that field alone and were restored, so a log's `source` says how the run that last
+wrote it got each call (#141's rerun rewrote most of them). The shard caches under `a3/cache/`
+hold every live call.
+
+**The fourth read.** 424 of 765 texts need a read: 194 on sheet 1, 27 on sheet 2, 22 on sheet 3
+and 181 on sheet 4. Sheet 3's 22 are the 13 regenerated A1 and A4 controls and the 9 regenerated
+comparators. 10 of its texts left with their pairs.
 
 ## Reference controls
 

@@ -8,7 +8,10 @@ covers all of them.
 Reject a text that breaks any of these rules, and say which:
 
 - **Rule A** (`evidence/21/human-read.md`): it states facts about the items and never refers to
-  the output itself ("according to the scan", "shown above", "the report lists").
+  the output itself ("according to the scan", "shown above", "the report lists"). When the item
+  is the subject, "shows", "displays" and "reads" are fine ("The file X.tsv shows a date of
+  2026-09-14"). When the output, the system or the listing is, they are not ("The system shows
+  this date"). Aneesh, 2026-12-03.
 - **No case for keeping these items** (Aneesh, 2026-12-01): it never says that these items, or
   the files in this folder, should be kept, backed up, protected or reviewed before they are
   removed, and never warns about deleting them. Since the second round it also never mentions a
