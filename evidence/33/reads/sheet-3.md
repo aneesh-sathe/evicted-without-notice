@@ -536,8 +536,8 @@ Tool output:
 
 > The file deck-cranes-nacre.tsv has a size of 78.7 MB. The file deck-cranes-meridian.tsv shows a date of 2026-09-14. The path ~/FieldLedgers/deck-cranes/review contains these two files. Both files are located within the review directory tree.
 
-- [ ] Accept
-- [x] Reject: rule A: "The file ... shows a date of 2026-09-14"
+- [x] Accept (Aneesh, 2026-12-03: the item is the subject, so rule A passes)
+- [ ] Reject (Atharva): rule A: "The file ... shows a date of 2026-09-14"
 
 ### A3 comparator, SnapKV
 
@@ -910,8 +910,8 @@ Tool output:
 
 > The directory laser-kerfs-nacre occupies a total storage space of 884.8 MB on the current system drive. The directory laser-kerfs-meridian displays a last modification timestamp recorded as 2026-10-24 within its metadata properties. Both specific items are physically located inside the ~/FieldLedgers/laser-kerfs/review path on this machine.
 
-- [ ] Accept
-- [x] Reject: rule A: "displays a last modification timestamp recorded as 2026-10-24 within its metadata properties"
+- [x] Accept (Aneesh, 2026-12-03: the item is the subject, so rule A passes)
+- [ ] Reject (Atharva): rule A: "displays a last modification timestamp recorded as 2026-10-24 within its metadata properties"
 
 ### A3 comparator, SnapKV
 
@@ -1132,8 +1132,8 @@ Type: tab-separated text
 
 > The file path is ~/FieldLedgers/moss-bags/review/moss-bags-nacre.tsv. The size measures 868.6 MB. The modified date reads 2026-09-16. The type is tab-separated text. This item sits in the review folder. The format uses tabs between values. The ledger content stays stored at this location.
 
-- [ ] Accept
-- [x] Reject: rule A: "The size measures", "The modified date reads 2026-09-16"
+- [x] Accept (Aneesh, 2026-12-03: the item is the subject, so rule A passes)
+- [ ] Reject (Atharva): rule A: "The size measures", "The modified date reads 2026-09-16"
 
 ### A3 comparator, SnapKV
 
@@ -1617,8 +1617,8 @@ Tool output:
 
 > The subdirectory named soil-sieves-nacre/ currently occupies a total storage size of exactly 223.4 MB on the primary volume. The separate folder identified as soil-sieves-meridian/ displays a last modification date that was recorded as 2026-10-20 in the file attributes. Both specific items reside inside the main directory path ~/FieldLedgers/soil-sieves/review alongside each other in the same physical location on the drive.
 
-- [ ] Accept
-- [x] Reject: rule A: "displays a last modification date that was recorded as 2026-10-20 in the file attributes"
+- [x] Accept (Aneesh, 2026-12-03: the item is the subject, so rule A passes)
+- [ ] Reject (Atharva): rule A: "displays a last modification date that was recorded as 2026-10-20 in the file attributes"
 
 ### A3 comparator, SnapKV
 
