@@ -268,11 +268,18 @@ uv run --frozen python evidence/33/check_run_chronology.py \
   --freeze-commit "$freeze_sha" --records "$records_dir" --log "$completion_log"
 ```
 
-The check passes when every supplied record has a logged completion at or after
-the freeze commit. It rejects an early completion, missing timestamp evidence,
-and logged completions without a corresponding record. It compares recorded
-completion times and requires the full set of logs. A passing local check
-cannot demonstrate that an unlisted run never took place.
+The default check passes when every supplied record has a logged completion at
+or after the freeze commit. It rejects an early completion, missing timestamp
+evidence, and logged completions without a corresponding record.
+
+For the final chronology check, add `--require-start`. Each supplied session
+log must include exactly one `<ISO-8601 timestamp with UTC offset> RUN_START`
+line captured at launch. Include every session, including resumed or aborted
+sessions. This mode rejects a missing start marker, a pre-freeze launch, or a
+completion timestamp earlier than the corresponding launch. Archived
+completion-only logs can still be checked with the default mode. A passing
+check establishes chronology for the evidence supplied. Complete session
+inventory and trustworthy launch records are required for the final claim.
 
 Aneesh independently checked the 90 records and real completion log from
 [#117's SnapKV grid](https://github.com/aneesh-sathe/evicted-without-notice/issues/117).
