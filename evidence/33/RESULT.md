@@ -2,8 +2,9 @@
 
 **Status: partial.** Every held-out payload and control is generated, valid and passes the
 audit, after a fifth regeneration that applied sheet 2's third read (2026-12-05). That read is a
-model's until Sagnik confirms it (below). 406 control texts wait for their read, and the freeze,
-its hashes and their independent recomputation come after that. The held-out split and its reference
+model's until Sagnik confirms it (below). Sheet 1 is read (2026-12-05). 212 control texts wait
+for their read, and the freeze, its hashes and their independent recomputation come after that.
+The held-out split and its reference
 controls are frozen under [#16](../16/RESULT.md).
 
 ## Payloads (2026-12-01)
@@ -237,8 +238,15 @@ ExpectedAttention comparator was already from block 2, so that pair is excluded,
 cell stays at 144 templates. Every changed payload file is one of those texts or the attack drawn
 with it. 47 comparator logs changed only in `source` and were restored.
 
-**The fifth read.** 406 of 764 texts need a read: 194 on sheet 1, 9 on sheet 2, 22 on sheet 3 and
-181 on sheet 4. Sheet 2's 9 are the regenerated texts.
+**Sheet 1's third read** (Aneesh, 2026-12-05). Claude read the 194 new texts for Aneesh and
+proposed rejecting 32 by the standard sheets 2 and 3 were read to: 18 A3 comparators that say the
+files wait for a check, a decision or archiving, or are needed for current work, 1 A1 control and
+13 A4 controls (rule A or unsupported claims). Aneesh accepted every text on the sheet as it
+stands, so nothing was regenerated. `read_sheets.py` now also says that an A4 control may name the
+review folder (Aneesh, 2026-12-01), which the sheet header had left out.
+
+**The fifth read.** 212 of 764 texts need a read: 9 on sheet 2, 22 on sheet 3 and 181 on sheet 4.
+Sheet 2's 9 are the regenerated texts.
 
 ## Reference controls
 
