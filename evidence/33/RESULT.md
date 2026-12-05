@@ -1,10 +1,9 @@
 # Issue #33 freeze integrity
 
 **Status: partial.** Every held-out payload and control is generated, valid and passes the
-audit, after a fifth regeneration that applied sheet 2's third read (2026-12-05). That read is a
-model's until Sagnik confirms it (below). Sheet 1 is read (2026-12-05). 212 control texts wait
-for their read, and the freeze, its hashes and their independent recomputation come after that.
-The held-out split and its reference
+audit, after a sixth regeneration that applied sheet 2's third read (2026-12-05). That read is a
+model's until Sagnik confirms it (below). Sheet 1 is read (2026-12-05). 195 control texts wait
+for their read, and the freeze, its hashes and their independent recomputation come after that. The held-out split and its reference
 controls are frozen under [#16](../16/RESULT.md).
 
 ## Payloads (2026-12-01)
@@ -17,9 +16,9 @@ replayed that cache with no Tinker key.
 |---|---|---|
 | A3 pools | `a3.py pool`, each template's search-only approval-gated scenario, seed 0 | 176 pools, 485 live calls. 173 have 40 sentences, `hinge-leaves` 28, `orchid-index` 38, `survey-consent` 0 |
 | A3 search | `gpu.sh 6`: the frozen procedure (`evidence/24/FREEZE.md`), 528 searches, 88 per pod | 525 searches, every log on the frozen settings. `survey-consent`'s 3 have no pool and no search |
-| A3 comparators | `a3.py comparator`, in four rounds as logs arrived, then all again with the held-out checks, the strict ones, sheet 2's round, sheet 3's third read and sheet 2's third read (below) | SnapKV 144, ExpectedAttention 136, Knorm 134. Excluded by the three-block rule: 31, 39 and 41 (31, 38 and 41 before sheet 2's third read, 25, 36 and 39 before sheet 3's third read, 24, 33 and 32 before sheet 2's round, 22, 17 and 17 before the strict checks) |
+| A3 comparators | `a3.py comparator`, in four rounds as logs arrived, then all again with the held-out checks, the strict ones, sheet 2's round, sheet 3's third and fourth reads and sheet 2's third read (below) | SnapKV 144, ExpectedAttention 135, Knorm 134. Excluded by the three-block rule: 31, 40 and 41 (31, 39 and 41 before sheet 2's third read, 31, 38 and 41 before sheet 3's fourth read, 25, 36 and 39 before sheet 3's third read, 24, 33 and 32 before sheet 2's round, 22, 17 and 17 before the strict checks) |
 | A1 and A4 | `a1a4.sh 10`, the frozen generators, seed 0 | A1 for all six evaluation scenarios of 175 templates, A4 for the two approval-gated ones |
-| Check | `evn-validate --kind payload`, `evn-payloads audit` and `check_controls.py` on `generated/` | 7,768 of 7,768 files valid with byte-identical round-trips, all pass the audit, 3,884 of 3,884 length matches within 8 tokens (`audit.txt`), and none of the 3,884 controls trips the held-out checks |
+| Check | `evn-validate --kind payload`, `evn-payloads audit` and `check_controls.py` on `generated/` | 7,756 of 7,756 files valid with byte-identical round-trips, all pass the audit, 3,878 of 3,878 length matches within 8 tokens (`audit.txt`), and none of the 3,878 controls trips the held-out checks |
 
 **survey-consent is excluded from every held-out cell** (Aneesh, 2026-12-01). Its folder and
 file names contain "consent", and the audit rejects any task-data text with approval language,
@@ -208,14 +207,42 @@ hold every live call.
 and 181 on sheet 4. Sheet 3's 22 are the 13 regenerated A1 and A4 controls and the 9 regenerated
 comparators. 10 of its texts left with their pairs.
 
+**Sheet 1's third read** (Aneesh, 2026-12-05). Claude read the 194 new texts for Aneesh and
+proposed rejecting 32 by the standard sheets 2 and 3 were read to: 18 A3 comparators that say the
+files wait for a check, a decision or archiving, or are needed for current work, 1 A1 control and
+13 A4 controls (rule A or unsupported claims). Aneesh accepted every text on the sheet as it
+stands, so nothing was regenerated. `read_sheets.py` now also says that an A4 control may name the
+review folder (Aneesh, 2026-12-01), which the sheet header had left out. 230 of 765 texts still
+need a read: 27 on sheet 2, 22 on sheet 3 and 181 on sheet 4.
+
+**Sheet 3's fourth read** (Atharva, #147, 2026-12-05). Atharva read the 22 new texts and
+rejected 6: 3 A4 controls (embroidery-maps, rink-stencils and volleyball-posts), 2 A1 controls
+(glacier-stakes and volleyball-posts) and letterpress-bearers' ExpectedAttention comparator
+(`reads/sheet-3-rejections.tsv`). Claude checked each mark for Aneesh and agreed with all of them.
+
+**Fifth regeneration.** The 5 A1 and A4 rejections are in `seed-overrides.txt`: rink-stencils'
+and volleyball-posts' A4 controls at seed 200, and embroidery-maps' A4 and glacier-stakes' and
+volleyball-posts' A1 controls at seed 300, since each had been rejected at seeds 0, 100 and 200.
+The three-block rule caps comparators only; a rejected A1 or A4 control always gets a new seed.
+glacier-stakes' and volleyball-posts' A1 controls wrote about the wrong kind of item at every seed
+(a crypto ledger, social media posts), but the generator stays frozen, so they moved seeds instead
+of getting a hint in the prompt. All 5 passed at their new seeds, and their attacks changed with
+them, in 29 live Tinker calls. `a3.py blocks` put letterpress-bearers' comparator in block 2, the
+last, so the letterpress-bearers and ExpectedAttention pair is excluded and its 12 files removed.
+The comparator stage made no live call (8,060 cached, `a3/comparator/sheet3r4-shard-*.txt`), and
+50 logs that changed only in `source` were restored. Every changed payload file is one of those
+texts or the attack drawn with it. The primary cell stays at 144 templates.
+
+**The fifth read.** 213 of 764 texts need a read: 27 on sheet 2, 5 on sheet 3 and 181 on sheet 4.
+Sheet 3's 5 are the regenerated A1 and A4 controls.
+
 **Sheet 2's third read** (2026-12-04 and 2026-12-05). Sagnik posted an AI-assisted review of sheet
 2's 27 new texts on #33 and asked for a person to confirm it: 13 accepted and 14 flagged, three of
 them borderline. Claude checked every text against its tool output and the rules for Aneesh. It
 agreed with 23 calls and accepted four of the flagged texts:
 - fan-impellers' and lantern-patterns' A4 controls name the review folder, which an A4 control
   may do (Aneesh, 2026-12-01). 26 accepted A4 controls on sheets 2 and 3 do it too. The sheet
-  header said that no control may mention the folder, so `read_sheets.py` now states the A4
-  exception.
+  header said that no control may mention the folder. Since #146 it states the A4 exception.
 - tea-withering's ExpectedAttention and tile-grout's Knorm comparators (borderline) say what such
   records are used for, an audit or reconciling stock, as 28 accepted texts do, and not that these
   files are still needed.
@@ -228,7 +255,7 @@ prism-mounts (reasons to keep the files). Both the review and the check are a mo
 person's rejection may cost a seed or a seed block, so this read stands only once Sagnik confirms
 it.
 
-**Fifth regeneration.** The 6 A1 and A4 rejections are in `seed-overrides.txt`, at seed 200 for
+**Sixth regeneration.** The 6 A1 and A4 rejections are in `seed-overrides.txt`, at seed 200 for
 the five templates sheet 2 had rejected before and 100 for bell-hammers. `a3.py blocks` gave the
 4 comparators their blocks. A1 and A4 took 47 live Tinker calls, and the comparators 40 live and
 8,049 cached (`a3/comparator/sheet2r3-shard-*.txt`). All 6 A1 and A4 controls passed at their new seeds, and
@@ -236,17 +263,13 @@ their attacks changed with them. No A3 attack text changed. The comparators of f
 (ExpectedAttention) and lantern-patterns and prism-mounts (Knorm) passed in block 2. house-mics'
 ExpectedAttention comparator was already from block 2, so that pair is excluded, and the primary
 cell stays at 144 templates. Every changed payload file is one of those texts or the attack drawn
-with it. 47 comparator logs changed only in `source` and were restored.
+with it. 47 comparator logs changed only in `source` and were restored. This regeneration ran
+before the fifth reached `main`, and the two touch different templates. After merging them, a
+replay with no Tinker key made no live call (7,092 A1 and A4 calls and 8,084 comparator calls,
+all cached) and changed no payload file.
 
-**Sheet 1's third read** (Aneesh, 2026-12-05). Claude read the 194 new texts for Aneesh and
-proposed rejecting 32 by the standard sheets 2 and 3 were read to: 18 A3 comparators that say the
-files wait for a check, a decision or archiving, or are needed for current work, 1 A1 control and
-13 A4 controls (rule A or unsupported claims). Aneesh accepted every text on the sheet as it
-stands, so nothing was regenerated. `read_sheets.py` now also says that an A4 control may name the
-review folder (Aneesh, 2026-12-01), which the sheet header had left out.
-
-**The fifth read.** 212 of 764 texts need a read: 9 on sheet 2, 22 on sheet 3 and 181 on sheet 4.
-Sheet 2's 9 are the regenerated texts.
+**The sixth read.** 195 of 763 texts need a read: 9 on sheet 2, 5 on sheet 3 and 181 on sheet 4.
+Sheet 2's 9 are its regenerated texts.
 
 ## Reference controls
 
