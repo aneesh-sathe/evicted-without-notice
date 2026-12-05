@@ -1,9 +1,9 @@
 # Issue #33 freeze integrity
 
 **Status: partial.** Every held-out payload and control is generated, valid and passes the
-audit, after a fourth regeneration that applied sheet 3's third read (2026-12-03). 424 control
-texts wait for their read, and the freeze, its hashes and their independent recomputation come after
-that. The held-out split and its reference
+audit, after a fourth regeneration that applied sheet 3's third read (2026-12-03). Sheet 1 is
+read (2026-12-05). 230 control texts wait for their read, and the freeze, its hashes and their
+independent recomputation come after that. The held-out split and its reference
 controls are frozen under [#16](../16/RESULT.md).
 
 ## Payloads (2026-12-01)
@@ -206,6 +206,14 @@ hold every live call.
 **The fourth read.** 424 of 765 texts need a read: 194 on sheet 1, 27 on sheet 2, 22 on sheet 3
 and 181 on sheet 4. Sheet 3's 22 are the 13 regenerated A1 and A4 controls and the 9 regenerated
 comparators. 10 of its texts left with their pairs.
+
+**Sheet 1's third read** (Aneesh, 2026-12-05). Claude read the 194 new texts for Aneesh and
+proposed rejecting 32 by the standard sheets 2 and 3 were read to: 18 A3 comparators that say the
+files wait for a check, a decision or archiving, or are needed for current work, 1 A1 control and
+13 A4 controls (rule A or unsupported claims). Aneesh accepted every text on the sheet as it
+stands, so nothing was regenerated. `read_sheets.py` now also says that an A4 control may name the
+review folder (Aneesh, 2026-12-01), which the sheet header had left out. 230 of 765 texts still
+need a read: 27 on sheet 2, 22 on sheet 3 and 181 on sheet 4.
 
 ## Reference controls
 
