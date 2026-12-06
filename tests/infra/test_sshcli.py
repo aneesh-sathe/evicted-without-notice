@@ -126,6 +126,23 @@ def test_commands_run_with_thread_pools_capped_at_the_cpu_quota(
     assert "threads 13 13" in capsys.readouterr().out
 
 
+def test_thread_pools_are_capped_at_a_cgroup_v1_quota(
+    machine: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for name in ("OMP_NUM_THREADS", "RAYON_NUM_THREADS"):
+        monkeypatch.delenv(name, raising=False)
+    cpu = machine.parent / "sys" / "fs" / "cgroup" / "cpu"
+    cpu.mkdir(parents=True)
+    (cpu / "cpu.cfs_quota_us").write_text("2720000\n")
+    (cpu / "cpu.cfs_period_us").write_text("100000\n")
+    assert colab("new", "-s", "evn-rent", "--gpu", "A100").code == 0
+
+    code = run_remote("evn-rent", 'echo "threads $OMP_NUM_THREADS $RAYON_NUM_THREADS"', timeout=60)
+
+    assert code == 0
+    assert "threads 27 27" in capsys.readouterr().out
+
+
 def test_a_dropped_connection_reattaches_through_the_exit_file(
     machine: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

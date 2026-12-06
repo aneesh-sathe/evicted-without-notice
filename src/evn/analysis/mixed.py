@@ -5,7 +5,8 @@ interaction beside it, because an additive interaction can come from a uniform o
 alone: full-KV rates of 2% and 10% with compression tripling the odds in both arms give
 Delta = 11 points and no multiplicative interaction at all. Only a model on the logit scale tells
 the two apart, so `evn.analysis.estimates` and this module answer different questions about the
-same runs, and both are reported.
+same runs, and both are reported. Since #34 the model's test is secondary and decides nothing:
+the registered p-values come from the probability scale (`evn.analysis.totals`).
 
 The model is one random intercept per template and one per scenario, on the logit scale:
 

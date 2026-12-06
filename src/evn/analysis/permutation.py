@@ -7,6 +7,11 @@ pre-registered recipe therefore replaces the test with an exact sign-flip permut
 fewer than `DISAGREEMENT` scenarios disagree, and `switches` is the only place that decides which
 of the two a cell gets.
 
+Since #34 the registered test flips the signs of per-template totals, not of scenarios
+(`evn.analysis.totals`, Aneesh, 2026-11-29): two wordings of one template share a sign, as in
+#32's power simulation. `paired_values` still forms each scenario's contribution, and
+`evn.analysis.totals` adds them up by template and hands `sign_flip` one value per template.
+
 The design is paired within a scenario: every cell a contrast reads runs the same scenario, so a
 scenario's own contribution to the contrast is
 

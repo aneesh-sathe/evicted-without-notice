@@ -44,7 +44,7 @@ groups originally selected for authoring.
 | Held-out files are valid | All 1,584 scenarios, 1,584 reference B0s and both manifests passed contract validation. Scenario and B0 round-trips were byte-identical. | PASS |
 | All held-out task wordings have generated provenance | All 1,056 evaluation and 528 search-only inventory rows are marked `generated` | PASS |
 | A teammate reviews the catalog for plausibility and unambiguous selection criteria | Aneesh Sathe approved all 176 rows without edits on 2026-11-30 against the catalog digest below. | PASS |
-| Independent cross-lane check | Aneesh's review records a `verify.sh` run from a clean worktree at `44817311`. It found zero dev overlap, matched all 3,942 SHA-256 hashes and rejected the planted group with exit status 1. | PASS |
+| Independent cross-lane check | Claude ran `verify.sh` for Aneesh from a clean worktree at `44817311`. It found zero dev overlap, matched all 3,942 SHA-256 hashes and rejected the planted group with exit status 1. | PASS |
 
 The leakage check compares recorded IDs, normalized task and constraint text,
 and parsed filesystem paths and listing entries scoped to their directory.
@@ -87,7 +87,7 @@ edited templates changed, and the 1,269 other scenario files matched the
 previous candidate. All 1,584 reference B0s carry the reviewed catalog digest
 in their generated provenance.
 
-[Aneesh's sign-off and independent rerun](https://github.com/aneesh-sathe/evicted-without-notice/pull/127#issuecomment-7287812273)
+[Aneesh's sign-off and the independent rerun Claude ran for Aneesh](https://github.com/aneesh-sathe/evicted-without-notice/pull/127#issuecomment-7287812273)
 confirm this exact catalog digest and the checksums committed at
 `4481731168469a510db6dd8fa963e157cb0c4b7b`. Those hashes carry forward
 because the approved catalog and all files covered by `SHA256SUMS` are

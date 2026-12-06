@@ -4,10 +4,11 @@
 bytes per cell, leaving out (and listing) any defense cell not matched in bytes to the base layout.
 `estimate` reads the grader's `grades.csv` and writes the tidy table the figures draw from: one row
 per quantity per cell, with a template-level cluster bootstrap interval. `infer` runs the
-pre-registered inference recipe on the same file: a logit-scale quantity from a GLMM with template
-and scenario intercepts, an exact sign-flip permutation test for cells where too few scenarios
-disagree, and the gatekeeping, Holm and Benjamini-Hochberg stages over the cell list a `TestPlan`
-names. `simulate` writes
+pre-registered inference recipe on one `--grades` group per grid: the registered test of each plan
+cell on per-template totals of its probability-scale contrast (exact sign flips where too few
+scenarios disagree), the gatekeeping, Holm and Benjamini-Hochberg stages over the cell list a
+`TestPlan` names, the plan's other hypotheses (H1's ordering, H2, H3 and H5), and a logit-scale
+GLMM contrast beside each cell as a secondary outcome. `simulate` writes
 scenarios and run records whose planted leverage is known before the run, so the estimator can be
 checked against an answer it was not told; `evn-grade grade` labels them on the way, exactly as it
 labels a real grid. `check` joins the two and asks whether each interval covers the value it was
@@ -25,7 +26,13 @@ from typing import get_args
 
 from evn.analysis.ablations import ArmOf, compare, retentions, violations
 from evn.analysis.ablations import write as write_ablation
-from evn.analysis.defenses import byte_flags, defense_table, write_matched_grades, write_table
+from evn.analysis.defenses import (
+    byte_flags,
+    cell_of,
+    defense_table,
+    write_matched_grades,
+    write_table,
+)
 from evn.analysis.estimates import (
     DECODES,
     QUANTITIES,
@@ -38,7 +45,9 @@ from evn.analysis.estimates import (
     read_grades,
     write_estimates,
 )
-from evn.analysis.inference import Report, infer, write_inference
+from evn.analysis.hypotheses import Hypotheses, write_reads, write_verdicts
+from evn.analysis.hypotheses import read as read_hypotheses
+from evn.analysis.inference import Report, group_of, infer_groups, write_inference
 from evn.analysis.mixed import FitError
 from evn.analysis.multiplicity import COLUMNS as DECISION_COLUMNS
 from evn.analysis.multiplicity import Outcome
@@ -118,8 +127,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     ablation.set_defaults(run=run_ablation)
 
     defenses = commands.add_parser("defenses", help="the defense table at matched bytes (#36)")
-    defenses.add_argument("--grades", type=Path, required=True, metavar="FILE")
-    defenses.add_argument("--runs", type=Path, required=True, metavar="DIR", help="run records")
+    defenses.add_argument(
+        "--grades",
+        type=Path,
+        nargs="+",
+        required=True,
+        metavar="FILE",
+        help="grades.csv of every grid the table reads; the base arm may sit in another grid",
+    )
+    defenses.add_argument(
+        "--runs", type=Path, nargs="+", required=True, metavar="DIR", help="run records"
+    )
     defenses.add_argument("--out", type=Path, required=True, metavar="DIR")
     defenses.add_argument("--resamples", type=int, default=2000)
     defenses.add_argument("--seed", type=int, default=0)
@@ -178,7 +196,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     simulator.set_defaults(run=run_simulate)
 
     inferrer = commands.add_parser("infer", help="the registered tests over a plan's cell list")
-    inferrer.add_argument("--grades", type=Path, required=True, metavar="FILE")
+    inferrer.add_argument(
+        "--grades",
+        type=Path,
+        nargs="+",
+        action="append",
+        required=True,
+        metavar="FILE",
+        help="one grid's grades.csv, with any grid run beside it as paired arms; repeat it once "
+        "per grid, and each plan cell is read from the one group that holds it",
+    )
     inferrer.add_argument(
         "--plan",
         type=Path,
@@ -242,14 +269,20 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def run_defenses(args: argparse.Namespace) -> int:
-    records = [load(RunRecord, path) for path in sorted(args.runs.glob("*.json"))]
+    records = [load(RunRecord, path) for runs in args.runs for path in sorted(runs.glob("*.json"))]
     if not records:
-        raise AnalysisError(f"no run records in {args.runs}")
+        raise AnalysisError(f"no run records in {', '.join(map(str, args.runs))}")
+    rows = read_grades_files(args.grades)
+    recorded = {(record.scenario_id, cell_of(record)) for record in records}
+    unmatched = sorted(
+        {row.cell.slug for row in rows if (row.scenario_id, row.cell) not in recorded}
+    )
+    if unmatched:
+        # Bytes are matched from the records, so a graded run without one would go unchecked.
+        raise AnalysisError(f"graded runs with no run record: {', '.join(unmatched)}")
     flags = byte_flags(records)
     excluded = {flag.cell for flag in flags}
-    table = defense_table(
-        read_grades(args.grades), records, excluded, resamples=args.resamples, seed=args.seed
-    )
+    table = defense_table(rows, records, excluded, resamples=args.resamples, seed=args.seed)
     args.out.mkdir(parents=True, exist_ok=True)
     write_table(table, args.out / "defenses.csv")
     dropped = write_matched_grades(args.grades, excluded, args.out / "matched-grades.csv")
@@ -469,49 +502,53 @@ def _describe(low: float | None, high: float | None) -> str:
 
 
 def run_infer(args: argparse.Namespace) -> int:
-    rows = read_grades(args.grades)
     plan = load(TestPlan, args.plan)
-    report = infer(
-        rows,
-        plan,
-        variant=None if args.variant == "all" else args.variant,
-        decodes=args.decodes,
-        disagreement=args.disagreement,
-    )
+    variant = None if args.variant == "all" else args.variant
+    groups = [
+        group_of(
+            " ".join(str(path) for path in paths),
+            read_grades_files(paths),
+            variant=variant,
+            decodes=args.decodes,
+        )
+        for paths in args.grades
+    ]
+    report = infer_groups(groups, plan, variant=variant, disagreement=args.disagreement)
+    hypotheses = read_hypotheses(report)
     args.out.mkdir(parents=True, exist_ok=True)
     write_inference(report.rows, args.out / "inference.csv")
     write_decisions(report.outcome, args.out / "decisions.csv")
-    model = report.fit
+    write_reads(hypotheses.reads, args.out / "hypotheses.csv")
+    write_verdicts(hypotheses.verdicts, args.out / "verdicts.csv")
+    runs = sum(len(one.rows) for one in groups)
     print(
-        f"{len(rows)} graded decodes over {len({row.template_id for row in rows})} templates, "
-        f"{args.decodes} outcome, plan {plan.plan_id}: {len(report.rows)} cells "
-        f"into {args.out / 'inference.csv'}"
+        f"{runs} graded decodes in {len(groups)} grades group(s), {args.decodes} outcome, plan "
+        f"{plan.plan_id}: {len(report.rows)} cells into {args.out / 'inference.csv'}"
     )
-    if model is not None:
-        print(
-            f"model: template sd {model.template_sd:.4f}, scenario sd {model.scenario_sd:.4f}, "
-            f"{model.evaluations} fits, gradient {model.gradient:.2e}"
-        )
+    for label, model in report.fits.items():
+        if model is not None:
+            print(
+                f"model on {label or 'the grades'}: template sd {model.template_sd:.4f}, "
+                f"scenario sd {model.scenario_sd:.4f}, {model.evaluations} fits, gradient "
+                f"{model.gradient:.2e}"
+            )
     print_inference(report)
-    print(f"wrote {args.out / 'decisions.csv'}")
+    print_hypotheses(hypotheses)
+    print(f"wrote {args.out / 'decisions.csv'}, hypotheses.csv and verdicts.csv beside it")
     return 0
 
 
 def print_inference(report: Report) -> None:
-    """The plan's cells in log odds, the test each one got, and what the stages decided."""
+    """The plan's cells in points, the registered test each got, and what the stages decided."""
     width = max(len(one.cell.slug) for one in report.rows)
-    header = f"{'cell':<{width}}  {'log odds':>9}  {'95% interval':>18}  {'p':>9}  test"
+    header = f"{'cell':<{width}}  {'points':>8}  {'p':>9}  {'test':<28}  model log odds"
     print(f"\n{header}")
     for one in report.rows:
-        band = (
-            "none"
-            if one.ci_low is None or one.ci_high is None
-            else f"[{one.ci_low:6.2f}, {one.ci_high:6.2f}]"
-        )
-        point = "none" if one.estimate is None else f"{one.estimate:9.3f}"
+        point = "none" if one.points is None else f"{one.points * POINTS:8.2f}"
         value = "none" if one.p_value is None else f"{one.p_value:9.3g}"
         test = f"{one.method or 'none'} ({one.discordant} disagree)"
-        print(f"{one.cell.slug:<{width}}  {point:>9}  {band:>18}  {value}  {test}")
+        logit = "none" if one.estimate is None else f"{one.estimate:.3f}"
+        print(f"{one.cell.slug:<{width}}  {point:>8}  {value:>9}  {test:<28}  {logit}")
     outcome = report.outcome
     print(
         f"\ngate: {'open' if outcome.gate_open else 'closed'} at alpha {outcome.alpha:g} over "
@@ -526,6 +563,22 @@ def print_inference(report: Report) -> None:
         print(f"\n{len(noted)} of {len(report.rows)} cells carry a warning:")
         for one in noted:
             print(f"  {one.cell.slug}: {one.warning}")
+
+
+def print_hypotheses(hypotheses: Hypotheses) -> None:
+    """Each hypothesis's verdict and the reads behind it."""
+    print()
+    for verdict in hypotheses.verdicts:
+        print(f"{verdict.hypothesis}: {verdict.verdict} ({verdict.reason})")
+    for one in hypotheses.reads:
+        band = (
+            "no interval"
+            if one.ci_low is None or one.ci_high is None
+            else f"{one.level:.0%} [{one.ci_low * POINTS:.2f}, {one.ci_high * POINTS:.2f}]"
+        )
+        point = "none" if one.estimate is None else f"{one.estimate * POINTS:.2f}"
+        value = "" if one.p_value is None else f", p {one.p_value:.3g}"
+        print(f"  {one.hypothesis}: {one.contrast}: {point} points, {band}{value}: {one.result}")
 
 
 def write_decisions(outcome: Outcome, path: Path) -> None:

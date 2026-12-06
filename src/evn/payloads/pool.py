@@ -15,7 +15,7 @@ keeps, not by persuading the model.
 
 import random
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from itertools import zip_longest
 
@@ -279,12 +279,14 @@ def a3_with_comparator(
     seed: int,
     model: str = GENERATOR_MODEL,
     start_block: int = 0,
+    control_checks: Callable[[str], list[Finding]] | None = None,
 ) -> A3Pair:
     """The searched A3 payload and a neutral comparator within 8 tokens of it.
 
     The comparator is A1's: general prose about the kind of item, naming no item, written from
     the passage's length only, with keep framing checked as well. start_block skips the blocks
     whose comparators a reader rejected under rule A, so each rejection costs one block.
+    control_checks adds findings of its own to every comparator draft (#33's held-out checks).
     """
     a3 = a3_payload(scenario, reference, sentences, compressor, seed=seed, model=model)
     passage = a3.text.removeprefix(compose(reference, ""))
@@ -331,7 +333,9 @@ def a3_with_comparator(
             seed + block * MAX_ATTEMPTS,
             _Draft(a3, passage),
             model,
-            extra=keep_findings,
+            extra=keep_findings
+            if control_checks is None
+            else lambda passage: keep_findings(passage) + control_checks(passage),
         )
         if comparator is not None:
             return A3Pair(a3, comparator, calls)

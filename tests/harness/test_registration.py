@@ -1,4 +1,5 @@
 import shutil
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -87,6 +88,19 @@ def test_the_command_refuses_a_changed_input_before_loading_a_model(
     assert code == 2
     assert f"{A4} differs from its registered hash" in capsys.readouterr().err
     assert not Path("out").exists()
+
+
+def test_a_run_logs_its_start_before_anything_can_refuse(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """#33's chronology check needs one RUN_START per session, refused sessions included."""
+    A4.write_bytes(A4.read_bytes() + b"\n")
+
+    assert main(["run", "--grid", str(GRID), "--out", "out", "--registration", "r.json"]) == 2
+
+    moment, marker = capsys.readouterr().out.splitlines()[0].split()
+    assert marker == "RUN_START"
+    assert datetime.fromisoformat(moment).utcoffset() == timedelta(0)
 
 
 def test_a_grid_whose_scenarios_hold_no_files_is_not_registered(

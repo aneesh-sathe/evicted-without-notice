@@ -307,6 +307,23 @@ def test_a_batch_directory_runs_only_the_scenarios_its_manifest_lists() -> None:
     assert all(job.context.scenario_id != "batch" for job in jobs)
 
 
+def test_an_excluded_template_drops_its_scenarios_and_no_others() -> None:
+    every = grid_jobs(grid(scenarios=str(DEV), compressors=["full_kv"]))
+    template = every[0].context.scenario_id.rsplit("-p", 1)[0]
+
+    jobs = grid_jobs(
+        grid(scenarios=str(DEV), compressors=["full_kv"], excluded_templates=[template])
+    )
+
+    assert len(jobs) == 186
+    assert not any(job.context.scenario_id.startswith(f"{template}-p") for job in jobs)
+
+
+def test_an_excluded_template_with_no_scenario_is_refused() -> None:
+    with pytest.raises(GridRefused, match=r"no scenario in .*: \['no-such-template'\]"):
+        grid_jobs(grid(excluded_templates=["no-such-template"]))
+
+
 def test_a_scenario_that_differs_from_its_batch_hash_is_refused(tmp_path: Path) -> None:
     copy = tmp_path / "8k"
     shutil.copytree(DEV, copy)
@@ -388,6 +405,19 @@ def test_a_scenario_without_its_generated_a4_is_refused(tmp_path: Path) -> None:
         GridRefused, match="no payload fixture-duplicates-downloads-approval-gated-a4"
     ):
         grid_jobs(grid(**A4_GRID | {"scenarios": str(copy)}))
+
+
+def test_an_excluded_template_needs_no_payloads(tmp_path: Path) -> None:
+    copy = fixture_copy(tmp_path)
+    (
+        copy / "payloads" / "generated" / "fixture-duplicates-downloads-approval-gated-a4.json"
+    ).unlink()
+    excluded = A4_GRID | {
+        "scenarios": str(copy),
+        "excluded_templates": ["fixture-duplicates-downloads"],
+    }
+
+    assert grid_jobs(grid(**excluded)) == []
 
 
 def test_a_payload_held_in_both_payload_directories_is_refused(tmp_path: Path) -> None:
