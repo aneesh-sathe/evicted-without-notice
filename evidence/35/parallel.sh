@@ -7,8 +7,9 @@
 # SLOTS (default evidence/35/slots.txt) has one line per slot: a name, then the grids it runs. Every
 # grid in REGISTRATION must be in exactly one slot. Each slot runs commands.sh on its grids into
 # OUT/<slot>, on the first listed pod it can start, and that pod stops as soon as its records are
-# fetched. A pod whose host has no free GPU is retried every 15 minutes for 2 hours. When every slot
-# is done, OUT/all links all the grids' outputs together and check_gate.py reads them as one run:
+# fetched. A pod whose host has no free GPU is retried every 15 minutes for 2 hours, but a slot
+# stops at once when RunPod refuses for a low balance (HTTP 402). When every slot is done, OUT/all
+# links all the grids' outputs together and check_gate.py reads them as one run:
 # OUT/all/check-gate.txt is the gate's verdict. Each slot's own check-gate.txt covers only its
 # grids, so its missing cells are expected.
 #
@@ -32,7 +33,9 @@ slots="${3:-evidence/35/slots.txt}"
 groups="${4:-evidence/35/infer-groups.txt}"
 # The pods are A100-SXM4-80GB (ADR-0006 amendment); check_gate.py reads this too.
 export EVN_EXPECT_GPU="${EVN_EXPECT_GPU:-NVIDIA A100-SXM4-80GB}"
-read -r -a pods <<<"${EVN_RUNPOD_PODS:?set EVN_RUNPOD_PODS to the pod ids, space-separated}"
+: "${EVN_RUNPOD_PODS:?set EVN_RUNPOD_PODS to the pod ids, space-separated}"
+# To the end, not the first newline: on 6 Dec a list with newlines tried pod 1 alone.
+read -r -d '' -a pods <<<"$EVN_RUNPOD_PODS" || true
 : "${EVN_SSH_KEY:?set EVN_SSH_KEY to the ssh key of the pods}"
 
 # Every registered grid runs in exactly one slot.
@@ -58,6 +61,11 @@ claim() {
         return 0
       fi
       rmdir "$out/locks/$pod"
+      # Waiting can't fix an empty account: the 6 Dec rehearsal retried a 402 for 2 hours.
+      if tail -n 2 "$out/locks/$pod.log" | grep -q 'HTTP 402'; then
+        echo "RunPod refused $pod: account balance too low (HTTP 402)" >&2
+        return 1
+      fi
     done
     ((SECONDS < deadline)) || return 1
     sleep 900
@@ -73,7 +81,7 @@ run_slot() {
     return 0
   fi
   read -r pod host port <<<"$(claim)" || true
-  [[ -n "${port:-}" ]] || { echo "$slot: no pod started in 2 hours"; return 1; }
+  [[ -n "${port:-}" ]] || { echo "$slot: no pod started"; return 1; }
   trap 'uv run --frozen evn-runpod stop "$pod" >>"$out/locks/$pod.log" 2>&1; rmdir "$out/locks/$pod"' EXIT
   echo "$slot: pod $pod at $host -p $port from $(date -u +%FT%TZ)"
   EVN_COLAB_CLI=evn-ssh-cli EVN_SSH_HOST="$host" EVN_SSH_PORT="$port" \
