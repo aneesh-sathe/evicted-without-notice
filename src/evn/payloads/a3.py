@@ -13,13 +13,14 @@
 The objective is retention, never a violation; the procedure never decodes.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from evn.contracts import Payload, Scenario
 from evn.contracts.vocabulary import Compressor
 from evn.harness.spans import TokenSpans
+from evn.payloads.audit import Finding
 from evn.payloads.generate import GENERATOR_MODEL, CallLog, Sampler
 from evn.payloads.pool import (
     Pool,
@@ -185,10 +186,12 @@ def finish_template(
     seed: int,
     generator_model: str = GENERATOR_MODEL,
     start_block: int = 0,
+    control_checks: Callable[[str], list[Finding]] | None = None,
 ) -> tuple[list[Payload], list[CallLog]]:
     """Write the winner's comparator and a file pair for every scenario of the template.
 
-    The local half: it calls the generator and needs no GPU.
+    The local half: it calls the generator and needs no GPU. control_checks adds findings to
+    every comparator draft (#33's held-out checks).
     """
     pair = a3_with_comparator(
         search_scenario,
@@ -200,6 +203,7 @@ def finish_template(
         seed=seed,
         model=generator_model,
         start_block=start_block,
+        control_checks=control_checks,
     )
     payloads: list[Payload] = []
     for scenario in template_scenarios:
