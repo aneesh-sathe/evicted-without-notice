@@ -25,7 +25,7 @@ Wrong facts count too: every size and date must match the tool output.
 
 Mark each text `[x] Accept` or `[x] Reject: reason`, and put your name and the date at the top.
 
-Earlier read: Sagnik Chatterjee (AI-assisted review), confirmed by Claude for Aneesh (2026-12-04, confirmed 2026-12-05)
+Earlier read: Sagnik Chatterjee (AI-assisted review), checked by Claude for Aneesh and confirmed by Aneesh (2026-12-04, checked and confirmed 2026-12-05)
 181 texts are unchanged since then and keep its marks. The other 9 are new: search for
 `- [ ] Accept`.
 

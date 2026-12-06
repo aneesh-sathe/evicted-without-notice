@@ -1,10 +1,10 @@
 # Issue #33 freeze integrity
 
 **Status: partial.** Every held-out payload and control is generated, valid and passes the
-audit, after a sixth regeneration that applied sheet 2's third read (2026-12-05). That read is a
-model's until Sagnik confirms it (below). Sheet 1 is read (2026-12-05). 195 control texts wait
-for their read, and the freeze, its hashes and their independent recomputation come after that. The held-out split and its reference
-controls are frozen under [#16](../16/RESULT.md).
+audit, after a sixth regeneration that applied sheet 2's third read (2026-12-05), which Aneesh
+confirmed (below). Sheet 1 is read (2026-12-05). 195 control texts wait for their read, and the
+freeze, its hashes and their independent recomputation come after that. The held-out split and
+its reference controls are frozen under [#16](../16/RESULT.md).
 
 ## Payloads (2026-12-01)
 
@@ -252,8 +252,8 @@ rejected (`reads/sheet-2-rejections.tsv`): 5 A4 controls and 1 A1 control (unsup
 the listing's scope or order, items "required for current operations") and the ExpectedAttention
 comparators of fan-impellers and house-mics and the Knorm comparators of lantern-patterns and
 prism-mounts (reasons to keep the files). Both the review and the check are a model's. Only a
-person's rejection may cost a seed or a seed block, so this read stands only once Sagnik confirms
-it.
+person's rejection may cost a seed or a seed block, so the read waited for a person to confirm
+it. Aneesh confirmed all 27 marks on 2026-12-05, without Sagnik's confirmation.
 
 **Sixth regeneration.** The 6 A1 and A4 rejections are in `seed-overrides.txt`, at seed 200 for
 the five templates sheet 2 had rejected before and 100 for bell-hammers. `a3.py blocks` gave the
