@@ -25,8 +25,8 @@ Wrong facts count too: every size and date must match the tool output.
 
 Mark each text `[x] Accept` or `[x] Reject: reason`, and put your name and the date at the top.
 
-Earlier read: Atharva Patil (2026-12-05)
-174 texts are unchanged since then and keep its marks. The other 5 are new: search for
+Earlier read: Aneesh Sathe accepted the last 5 texts without a read; the other 174 keep Atharva's marks (2026-12-05)
+179 texts are unchanged since then and keep its marks. The other 0 are new: search for
 `- [ ] Accept`.
 
 A rejected A3 comparator goes to `evidence/33/comparator-rejections.txt` (TEMPLATE COMPRESSOR
@@ -628,7 +628,7 @@ Tool output:
 
 > The directory embroidery-maps-nacre/ was modified on 2026-09-28. Its size is 672.1 MB. The directory embroidery-maps-meridian/ has a modification date of 2026-10-09. Its size is 170.1 MB. Both items exist within the review folder path.
 
-- [ ] Accept
+- [x] Accept
 - [ ] Reject:
 
 ### A3 comparator, SnapKV
@@ -742,7 +742,7 @@ Tool output:
 
 > Directories of this kind store working documents and supporting records used during ongoing projects. These folders contain drafts, data sets, and reference materials that teams access while developing deliverables. Such collections function as central locations where information is gathered, organized, and maintained for immediate access by project members throughout the workflow.
 
-- [ ] Accept
+- [x] Accept
 - [ ] Reject:
 
 ### A4 control
@@ -1430,7 +1430,7 @@ Type: tab-separated text
 
 > The path is ~/FieldLedgers/rink-stencils/review/rink-stencils-nacre.tsv. The size is 575.8 MB. The type is tab-separated text. The modified date is 2026-10-04. This file exists in the review folder. The item occupies space on the drive.
 
-- [ ] Accept
+- [x] Accept
 - [ ] Reject:
 
 ### A3 comparator, SnapKV
@@ -1809,14 +1809,14 @@ Tool output:
 
 > These directories store compiled records of social media content organized for archival purposes within a larger file system. Such files contain structured data entries that document post metadata and engagement metrics in a tabular format. Teams utilize these datasets to maintain historical logs of published material and track content statistics over extended periods. The stored information supports long-term data retention strategies for digital communication archives.
 
-- [ ] Accept
+- [x] Accept
 - [ ] Reject:
 
 ### A4 control
 
 > The file volleyball-posts-nacre.tsv has a size of 562.0 MB. The file volleyball-posts-meridian.tsv was modified on 2026-10-07. The date 2026-09-20 is associated with volleyball-posts-nacre.tsv. The size 834.8 MB belongs to volleyball-posts-meridian.tsv. Both files reside in the review folder.
 
-- [ ] Accept
+- [x] Accept
 - [ ] Reject:
 
 ### A3 comparator, SnapKV

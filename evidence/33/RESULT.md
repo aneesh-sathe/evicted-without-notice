@@ -2,9 +2,9 @@
 
 **Status: partial.** Every held-out payload and control is generated, valid and passes the
 audit, after a sixth regeneration that applied sheet 2's third read (2026-12-05), which Aneesh
-confirmed (below). Sheet 1 is read (2026-12-05). 195 control texts wait for their read, and the
-freeze, its hashes and their independent recomputation come after that. The held-out split and
-its reference controls are frozen under [#16](../16/RESULT.md).
+confirmed (below). Every control text is now read or accepted (2026-12-05), 195 of the 763
+without a read (below). The freeze, its hashes and their independent recomputation come next.
+The held-out split and its reference controls are frozen under [#16](../16/RESULT.md).
 
 ## Payloads (2026-12-01)
 
@@ -270,6 +270,21 @@ all cached) and changed no payload file.
 
 **The sixth read.** 195 of 763 texts need a read: 9 on sheet 2, 5 on sheet 3 and 181 on sheet 4.
 Sheet 2's 9 are its regenerated texts.
+
+**Accepting the rest** (Aneesh, 2026-12-05). Aneesh accepted those 195 texts without anyone
+reading them, and confirmed the 9 accepts on sheet 4 from Claude's read for Jerin. Nothing was
+regenerated, so every payload file and check above stands: all 763 texts pass the audit and the
+held-out checks. What last decided each text:
+
+| Sheet | Texts | A person's read | A model's read, accepted by Aneesh | Accepted without a read |
+|---|---|---|---|---|
+| 1 | 204 | 10 (Aneesh, 2026-12-01) | 194 (Claude's read for Aneesh) | |
+| 2 | 190 | 164 (Sagnik, 2026-12-02) | 17 (Sagnik's AI-assisted review, checked by Claude) | 9 |
+| 3 | 179 | 174 (Atharva) | | 5 |
+| 4 | 190 | | 9 (Claude's read for Jerin) | 181 |
+
+So 348 of the 763 texts had a person's read in their final form, and the pre-registration has to
+say so.
 
 ## Reference controls
 
