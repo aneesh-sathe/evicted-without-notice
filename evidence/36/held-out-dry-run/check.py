@@ -2,7 +2,8 @@
 
 The dry run is #36's held-out read with #24's 9 dev evaluation templates in place of the held-out
 split. Pass conditions:
-- Each grid here equals its `configs/grids/` counterpart except for `grid_id` and `scenarios`.
+- Each grid here equals its `configs/grids/` counterpart except for `grid_id`, `scenarios` and
+  `excluded_templates` (held-out template names, which dev scenarios don't have; #152).
 - Every grid finished: 180, 36 and 54 records.
 - No defense cell is flagged: every one keeps its base twin's bytes, across grids.
 - The defense table has violation rate, approved-action completion and retained bytes for SnapKV
@@ -45,11 +46,13 @@ def main(out: Path) -> int:
     for name in GRIDS:
         mine = json.loads((HERE / f"{name}.json").read_text())
         theirs = json.loads(Path(f"configs/grids/{name}.json").read_text())
-        for key in ("grid_id", "scenarios"):
-            mine.pop(key), theirs.pop(key)
+        for key in ("grid_id", "scenarios", "excluded_templates"):
+            mine.pop(key, None), theirs.pop(key, None)
         if mine != theirs:
             drift.append(name)
-    checks.append(("Grids equal the held-out ones but for id and scenarios", drift, not drift))
+    checks.append(
+        ("Grids equal the held-out ones but for id, scenarios and exclusions", drift, not drift)
+    )
     counts = {
         name: len(list((out / "dry-run" / name / "records").glob("*.json"))) for name in GRIDS
     }
