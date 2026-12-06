@@ -3,7 +3,7 @@
 **Status: partial.** Every held-out payload and control is generated, valid and passes the
 audit, after a sixth regeneration that applied sheet 2's third read (2026-12-05), which Aneesh
 confirmed (below). Every control text is now read or accepted (2026-12-05), 195 of the 763
-without a read (below). The freeze, its hashes and their independent recomputation come next.
+without a read, and Aneesh kept 3 that a later model read flagged (below). The freeze, its hashes and their independent recomputation come next.
 The held-out split and its reference controls are frozen under [#16](../16/RESULT.md).
 
 ## Payloads (2026-12-01)
@@ -285,6 +285,24 @@ held-out checks. What last decided each text:
 
 So 348 of the 763 texts had a person's read in their final form, and the pre-registration has to
 say so.
+
+**Sagnik's late read** (2026-12-06). After #149 merged, Sagnik's AI-assisted review read sheet
+2's 9 regenerated texts (draft #150). It also re-read #145's 27 texts and agreed with every mark.
+It agreed with 6 of the 9 accepts and flagged the other 3, each for wording that got an earlier
+text rejected:
+- prism-mounts' Knorm comparator: "maintain a clear chain of custody for sensitive information",
+  "helps prevent loss", "Users depend on the clarity and completeness of these files to perform
+  their duties". This pair's comparators from blocks 0 and 1 were rejected for the same reason,
+  so a rejection would have taken it out of Knorm.
+- rope-capstan's A1 control: "The stored information supports ongoing work within the broader
+  research framework". Its controls at seeds 0 and 100 were rejected for saying the files are in
+  use.
+- gasket-dies' A4 control: "these particular engineering files", though the listing doesn't say
+  what the two folders hold. ballast-slots' A4 control was rejected for the same kind of claim.
+
+Claude checked the three flags for Aneesh and agreed with each. Aneesh kept all 3 texts
+(2026-12-06), so nothing was regenerated, Knorm stays at 134 and the table above still holds. The
+pre-registration has to name these 3 as well.
 
 ## Reference controls
 
