@@ -71,3 +71,25 @@ per-grid `estimate`. The grouped `infer` command still needs to be wired into
 3. Fill in the remaining hashes in the draft. Have a teammate cross-check the
    PDF's hashes and cell list against the tagged checkout, and commit the
    private AsPredicted PDF and its verification evidence.
+
+## Filing checks (2026-12-06)
+
+Claude ran these for Aneesh at main `2749936697235223da2b22dddfe4b2feb7062f48`. That checkout holds
+#33's freeze (`33c5d2ba`), #123's analysis code and plan, and the eight grid files with their
+`excluded_templates` (#152).
+
+- `check_cells.py` with the plan and all eight grids: 24 confirmatory cells match, and the
+  primary is A3, SnapKV, r = 0.25, assembled, system-only pinning. Without
+  `held-out-a3-snapkv.json` it exits 1 and lists the four plan-only cells. With a plan missing
+  the assembled A1 Knorm r = 0.5 cell it exits 1 and lists that runner-only cell.
+- `evn-grid register` with the eight grids and analysis commit `27499366` wrote
+  `registration.json`: 9,877 files, the eight grids and all 9,869 files under
+  `scenarios/held_out/8k`. `evn-validate --kind registration` passes, and the file's SHA-256 is
+  `c989b101c1860016e9d6ec8c8a5028250db422709296e91fcb3ced5d9a7f2ef8`.
+- `evidence/35/check_gate.py preflight registration.json configs/grids/held-out-*.json`: every
+  grid's inputs match the registration, and a changed generated payload stops `evn-grid run`
+  with exit 2 before the model loads.
+- The split and payload manifests verify in a clean clone (`evidence/33/RESULT.md`, Freeze).
+
+Still to do: a person files the draft on AsPredicted, and a teammate checks the PDF's hashes and
+cell list against this checkout. Then the PDF and that check get committed here.
