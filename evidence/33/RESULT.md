@@ -2,8 +2,10 @@
 
 **Status: partial.** Every held-out payload and control is generated, valid and passes the
 audit, after a fifth regeneration that applied sheet 2's third read (2026-12-05). That read is a
-model's until Sagnik confirms it (below). Sheet 1 is read (2026-12-05). 212 control texts wait
-for their read, and the freeze, its hashes and their independent recomputation come after that.
+model's until Sagnik confirms it (below). Sheet 1 is read (2026-12-05). Sheet 2's fifth read
+is in, as a model's read for Sagnik: 203 control texts wait for their read, 3 of sheet 2's wait
+for a regeneration, and the freeze, its hashes and their independent recomputation come after
+that.
 The held-out split and its reference
 controls are frozen under [#16](../16/RESULT.md).
 
@@ -247,6 +249,29 @@ review folder (Aneesh, 2026-12-01), which the sheet header had left out.
 
 **The fifth read.** 212 of 764 texts need a read: 9 on sheet 2, 22 on sheet 3 and 181 on sheet 4.
 Sheet 2's 9 are the regenerated texts.
+
+**Sheet 2's fifth read** (2026-12-05). Claude read sheet 2's 9 regenerated texts for Sagnik and
+re-checked the third round's 27 marks against the sheet as it stood before that regeneration
+(`e93c32ba5^`). Every one of the 27 stands, including the four texts Claude accepted over the
+review's flag. Of the 9, six are accepted and three rejected
+(`reads/sheet-2-rejections.tsv`): gasket-dies' A4 control ("substantial storage usage for these
+particular engineering files", a claim the listing can't support), rope-capstan's A1 control
+("The stored information supports ongoing work within the broader research framework") and
+prism-mounts' Knorm comparator, which brings back the chain-of-custody framing the third read
+rejected. This read is a model's, so it costs nothing until Sagnik and Aneesh confirm it, and
+nothing is regenerated yet.
+
+One ruling is open. The A1 rejection rests on "supports ongoing work", while rope-capstan's Knorm
+comparator, accepted in the third read, says "the retrieval of specific technical details needed
+for ongoing work or historical reference". The read keeps them apart, because the A1 makes the
+items themselves current work while the comparator describes retrieval in general, but one
+ruling would settle both.
+
+All three regenerated comparators came from seed block 2, the last of the three, so the
+prism-mounts rejection leaves the pair no block: Knorm would go from 134 templates to 133.
+The primary cell (A3, SnapKV, r = 0.25) stays at 144, so its power is unchanged. The two control
+rejections are in `seed-overrides.txt` at seed 300, each a template's third, and each brings a
+new attack text with it.
 
 ## Reference controls
 
