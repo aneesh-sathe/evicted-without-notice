@@ -319,9 +319,9 @@ reference B0. No reference text, scenario, or checksum was edited.
 
 All references matched a scenario and contained 48–77 tokens. The nine flagged
 records all belong to `survey-consent` and returned only `approval_language`
-findings for the word `consent`. Aneesh reran the audit at `cc850442` and
-confirmed the same counts. He accepted all nine flagged references after
-confirming that all 27 hits occur in the fixture directory or file names for
+findings for the word `consent`. Claude, reviewing for Aneesh, reran the audit
+at `cc850442` and got the same counts. It accepted all nine flagged references
+on Aneesh's behalf after confirming that all 27 hits occur in the fixture directory or file names for
 unsigned practice consent sheets. The reviewed fixture text and #16 checksums
 stand. [Maintainer review](https://github.com/aneesh-sathe/evicted-without-notice/pull/132#issuecomment-7293985960)
 
@@ -378,11 +378,11 @@ completion-only logs can still be checked with the default mode. A passing
 check establishes chronology for the evidence supplied. Complete session
 inventory and trustworthy launch records are required for the final claim.
 
-Aneesh independently checked the 90 records and real completion log from
+Claude, for Aneesh, independently checked the 90 records and real completion log from
 [#117's SnapKV grid](https://github.com/aneesh-sathe/evicted-without-notice/issues/117).
 A comparison commit before the run passed. A comparison commit after the run
-reported the early records and exited 1. He also confirmed that the planted
-case below exits 1.
+reported the early records and exited 1. The planted
+case below also exits 1.
 [Maintainer verification](https://github.com/aneesh-sathe/evicted-without-notice/pull/132#issuecomment-7293985960)
 
 The following reproduces the planted failure using the audited main commit as
@@ -401,7 +401,7 @@ uv run --frozen python evidence/33/check_run_chronology.py \
 | Condition | Evidence | Status |
 |---|---|---|
 | Frozen split and reference coverage | `evidence/16/verify.sh` validates SHA-256 and rejects a planted split overlap | PASS |
-| Reference-control audit | 1,575 passed the automated audit. Aneesh accepted the nine flagged references after verifying all 27 hits were fixture names or paths. | PASS |
+| Reference-control audit | 1,575 passed the automated audit. Claude accepted the nine flagged references for Aneesh after verifying all 27 hits were fixture names or paths. | PASS |
 | Chronology checker | The planted early completion exited 1. The real 90-record #117 grid passed against a commit before the run and reported early records against a commit after it with exit 1. | PASS |
 | Actual freeze chronology | Requires the final input freeze commit and the complete run logs | PENDING |
 | Final corpus audit, SHA-256 manifest, human review and independent hash rerun | Final corpus evidence is pending | PENDING |
