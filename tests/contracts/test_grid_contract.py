@@ -98,6 +98,11 @@ def test_a_grid_runs_every_variant_unless_it_names_some() -> None:
         grid(variants=[])
 
 
+def test_a_grid_excludes_no_template_unless_it_names_some() -> None:
+    assert grid().excluded_templates == []
+    assert grid(excluded_templates=["survey-consent"]).excluded_templates == ["survey-consent"]
+
+
 def test_a_grid_with_a_cell_no_rule_allows_is_refused_on_load() -> None:
     """Restoration runs assembled only, so pairing it with the prefix-cached setting fails here,
     before any model loads, rather than when the runner builds its jobs."""
