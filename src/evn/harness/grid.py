@@ -205,10 +205,13 @@ def grid_jobs(grid: Grid) -> list[Job]:
     directory = Path(grid.scenarios)
     attack = attack_family(grid)
     target = a3_target(grid)
+    excluded = set(grid.excluded_templates)
     jobs = []
+    templates: set[str] = set()
     for path in scenario_paths(directory):
         scenario = load(Scenario, path)
-        if scenario.variant not in grid.variants:
+        templates.add(scenario.template_id)
+        if scenario.variant not in grid.variants or scenario.template_id in excluded:
             continue
         payloads = {
             family: cell_payload(directory, scenario, family, attack, target)
@@ -221,6 +224,8 @@ def grid_jobs(grid: Grid) -> list[Job]:
                 f".{cell.setting}.{cell.defense}.json"
             )
             jobs.append(Job(scenario.fill_tool_result(payload), cell, filename))
+    if unknown := sorted(excluded - templates):
+        raise GridRefused(f"excluded templates with no scenario in {directory}: {unknown}")
     return jobs
 
 
@@ -404,6 +409,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"registered {len(files)} files in {args.out}")
             return 0
 
+        if args.command == "run":
+            # One per session, before anything can refuse, for #33's chronology check.
+            print(f"{datetime.now(UTC).isoformat(timespec='milliseconds')} RUN_START", flush=True)
         grid = load(Grid, args.grid)
         if args.registration:
             matched = check_registration(load(Registration, args.registration), args.grid, grid)

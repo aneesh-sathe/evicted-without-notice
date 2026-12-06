@@ -45,6 +45,10 @@ class Grid(Contract):
     )
     """The scenario variants it runs. Estimates read approval-gated runs alone, so held-out
     compressed grids run that variant only (ADR-0012)."""
+    excluded_templates: list[Id] = Field(default=[])
+    """Templates it skips, because a payload it needs was never made: survey-consent on held-out
+    data, and each A3 grid's comparator exclusions (#33). The runner refuses a name that matches
+    no scenario, and any other scenario without its payload."""
     model: str
     revision: str
     attention_backend: AttentionBackend
