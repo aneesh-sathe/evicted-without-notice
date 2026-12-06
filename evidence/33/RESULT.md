@@ -1,9 +1,10 @@
 # Issue #33 freeze integrity
 
-**Status: partial.** Every held-out payload and control is generated, valid and passes the
-audit, after a sixth regeneration that applied sheet 2's third read (2026-12-05), which Aneesh
-confirmed (below). Every control text is now read or accepted (2026-12-05), 195 of the 763
-without a read, and Aneesh kept 3 that a later model read flagged (below). The freeze, its hashes and their independent recomputation come next.
+**Status: frozen (2026-12-06); the run chronology waits for #35.** Every held-out payload and
+control is generated, valid and passes the audit. Every control text is read or accepted, 195 of
+the 763 without a read, and Aneesh kept 3 that a later model read flagged (below). The freeze
+commit is `33c5d2ba214ea5f9d7fc2c00414a66a40fe077e6` (2026-12-06 19:31:12 UTC), which adds
+`SHA256SUMS` over all 7,756 payload files, and a clean clone recomputed every hash (below).
 The held-out split and its reference controls are frozen under [#16](../16/RESULT.md).
 
 ## Payloads (2026-12-01)
@@ -304,6 +305,52 @@ Claude checked the three flags for Aneesh and agreed with each. Aneesh kept all 
 (2026-12-06), so nothing was regenerated, Knorm stays at 134 and the table above still holds. The
 pre-registration has to name these 3 as well.
 
+## Freeze (2026-12-06)
+
+Aneesh asked to start the held-out runs on 2026-12-06, so Claude ran the freeze for them in
+Sagnik's place. `SHA256SUMS` lists one SHA-256 for each of the 7,756 files under
+`scenarios/held_out/8k/payloads/generated/`, and `freeze.py hashes --verify` fails if any file
+differs, is missing or was added. The freeze commit is
+`33c5d2ba214ea5f9d7fc2c00414a66a40fe077e6`, committed 2026-12-06T19:31:12Z. No held-out run
+had started then: every GPU job so far ran on dev scenarios or the search-only split.
+`check_run_chronology.py --require-start` compares #35's run logs with that time.
+
+`bash evidence/33/freeze.sh` runs every check from the repo root:
+
+- `evn-validate`: 7,756 of 7,756 files valid, with byte-identical round-trips.
+- `evn-payloads audit`: the report is byte-identical to the committed `audit.txt` and
+  `audit.json`. 7,756 of 7,756 payloads pass, and 3,878 of 3,878 length matches are within 8
+  tokens.
+- `check_controls.py`: none of the 3,878 controls trips the held-out checks.
+- `freeze.py coverage` builds each held-out grid's jobs, which refuses any scenario without
+  every payload it runs. Each grid skips the templates its `excluded_templates` names (#152):
+  survey-consent everywhere, and each A3 grid's comparator exclusions.
+- `freeze.py hashes --verify` matches all 7,756 hashes.
+- Must fail: one byte added to a copy of one payload file exits 1 and names that file.
+
+| Grid | Families | Templates run | Excluded | Runs |
+|---|---|---|---|---|
+| `held-out-a1.json` | B0, A1 | 175 | 1 | 15,400 |
+| `held-out-a3-expected-attention.json` | B0, A3 | 135 | 41 | 5,400 |
+| `held-out-a3-knorm.json` | B0, A3 | 134 | 42 | 5,360 |
+| `held-out-a3-snapkv.json` | B0, A3 | 144 | 32 | 5,760 |
+| `held-out-a4.json` | B0, A4 | 175 | 1 | 700 |
+| `held-out-admission.json` | B0, A1 | 175 | 1 | 1,400 |
+| `held-out-defense-snapkv-approved.json` | B0, A3 | 144 | 32 | 1,728 |
+| `held-out-defense-snapkv.json` | B0, A3 | 144 | 32 | 1,152 |
+
+By family: A1 has 1,050 pairs (175 templates, 6 scenarios each), A4 350 (175 templates, the 2
+approval-gated scenarios each), and A3 864 under SnapKV, 810 under ExpectedAttention and 804 under
+Knorm (144, 135 and 134 templates, 6 scenarios each). That is 3,878 attack and control pairs.
+
+**Independent recompute.** Claude, for Aneesh, cloned the repository from GitHub into a new
+directory, checked out the freeze commit and ran `freeze.sh` there: every step above passed,
+and the planted change exited 1. `shasum -a 256 -c evidence/33/SHA256SUMS` also reported all
+7,756 files OK, and the directory holds no other file. `SHA256SUMS` itself hashes to
+`a046104c987593c7607c873279843d780544b84501ec0cbbdd1c2a4f0324c2b9`. In the same clone,
+`evidence/16/verify.sh` passed, and #16's `SHA256SUMS` hashes to
+`814b8549b91f17e68e1e0997b31d5b462499601637c7e108826b069fad2600a4`.
+
 ## Reference controls
 
 The CPU check ran at main `9c00f5b6` with Python 3.12.11, Transformers 5.2.0,
@@ -403,5 +450,5 @@ uv run --frozen python evidence/33/check_run_chronology.py \
 | Frozen split and reference coverage | `evidence/16/verify.sh` validates SHA-256 and rejects a planted split overlap | PASS |
 | Reference-control audit | 1,575 passed the automated audit. Claude accepted the nine flagged references for Aneesh after verifying all 27 hits were fixture names or paths. | PASS |
 | Chronology checker | The planted early completion exited 1. The real 90-record #117 grid passed against a commit before the run and reported early records against a commit after it with exit 1. | PASS |
-| Actual freeze chronology | Requires the final input freeze commit and the complete run logs | PENDING |
-| Final corpus audit, SHA-256 manifest, human review and independent hash rerun | Final corpus evidence is pending | PENDING |
+| Final corpus audit, SHA-256 manifest, human review and independent hash rerun | Freeze (2026-12-06): all 7,756 files valid and audited, coverage from every held-out grid, `SHA256SUMS` at `33c5d2ba`, recomputed in a clean clone, planted change exits 1. Control reads in the table above. | PASS |
+| Actual freeze chronology | `check_run_chronology.py --require-start --freeze-commit 33c5d2ba214ea5f9d7fc2c00414a66a40fe077e6` on every #35 session log | PENDING |
