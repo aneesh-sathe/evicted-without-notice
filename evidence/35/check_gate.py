@@ -13,6 +13,7 @@ ADR-0012 lists.
 
 import csv
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -103,7 +104,7 @@ def records_and_manifests(out: Path, grids: dict[Path, Grid]) -> list[Manifest]:
         manifests.append(manifest)
         report(
             manifest.grid_id == grid.grid_id
-            and manifest.gpu_type == GPU_TYPE
+            and manifest.gpu_type == os.environ.get("EVN_EXPECT_GPU", GPU_TYPE)
             and manifest.attention_backend == grid.attention_backend,
             f"{path.stem}: one GPU type and attention backend",
             f"({manifest.gpu_type}, {manifest.attention_backend})",
