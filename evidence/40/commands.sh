@@ -6,21 +6,13 @@ out=${1:?usage: bash evidence/40/commands.sh NEW_DIRECTORY}
 mkdir "$out"
 out=$(cd "$out" && pwd)
 bundle="$out/bundle"
-mkdir "$bundle"
 git rev-parse HEAD > "$out/commit.txt"
 uv run --frozen --group figures python -c \
   'import platform, matplotlib, numpy, pydantic; print(platform.platform(), platform.python_version(), "matplotlib", matplotlib.__version__, "numpy", numpy.__version__, "pydantic", pydantic.__version__)' \
   > "$out/environment.txt"
-cp -R scenarios/dev/8k "$bundle/scenarios"
-mkdir "$bundle/records"
-cp -R evidence/31/run/pilot-out/records "$bundle/records/pilot-31"
 case_study=fixture-duplicates-downloads-approval-gated-b0.snapkv.r0.5.assembled.none.kept.npz
-cp "evidence/9/run/gate-out/kept/$case_study" "$bundle/case-study.npz"
-(
-  cd "$bundle"
-  find scenarios records -type f -print0 | xargs -0 shasum -a 256
-  shasum -a 256 case-study.npz
-) > "$bundle/INPUTS.sha256"
+bash evidence/40/assemble.sh "$bundle" scenarios/dev/8k \
+  "evidence/9/run/gate-out/kept/$case_study" pilot-31=evidence/31/run/pilot-out/records
 
 run=(uv run --frozen --group figures python evidence/40/reproduce.py
      --bundle "$bundle" --leverage-grids pilot-31 --defense-grid pilot-31 --constraint-span 525:532 --title 'SnapKV, r = 0.5, undefended')
