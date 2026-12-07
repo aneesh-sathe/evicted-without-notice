@@ -15,7 +15,8 @@
 #
 # GROUPS (default evidence/35/infer-groups.txt) has one line per `--grades` group of the registered
 # read, `evn-analyze infer`, as grid names: a grid alone, or a grid and the grids that only mean
-# something beside it. It writes OUT/all/infer.
+# something beside it. It writes OUT/all/infer. held-out-a4 and held-out-admission are in no
+# group: no cell of configs/analysis/confirmatory.json reads them, only the gate does.
 #
 # The pods must share a GPU type and driver: check_gate.py fails a run whose grids differ in commit,
 # GPU, driver or attention backend. Run it again with the same arguments to resume. A slot whose
@@ -82,7 +83,10 @@ run_slot() {
   fi
   read -r pod host port <<<"$(claim)" || true
   [[ -n "${port:-}" ]] || { echo "$slot: no pod started"; return 1; }
-  trap 'uv run --frozen evn-runpod stop "$pod" >>"$out/locks/$pod.log" 2>&1; rmdir "$out/locks/$pod"' EXIT
+  # Expanded now: the subshell's EXIT runs after run_slot returns and its locals are gone (Jerin,
+  # #154). This stops the pod even when commands.sh fails its local checks before its own trap.
+  # shellcheck disable=SC2064
+  trap "uv run --frozen evn-runpod stop $pod >>'$out/locks/$pod.log' 2>&1; rmdir '$out/locks/$pod'" EXIT
   echo "$slot: pod $pod at $host -p $port from $(date -u +%FT%TZ)"
   EVN_COLAB_CLI=evn-ssh-cli EVN_SSH_HOST="$host" EVN_SSH_PORT="$port" \
     EVN_SSH_STOP="uv run --frozen evn-runpod stop $pod" \
