@@ -2,7 +2,8 @@
 
 The exact text pasted into AsPredicted's form, prepared by Claude for Aneesh on 2026-12-06 from
 [aspredicted-draft.md](aspredicted-draft.md) at `fd58866b`, and revised on 2026-12-07 from the
-draft at `49d3107e` (admission outcome, H2's exact bound, #121's sampled result, new hashes). AsPredicted limits each answer to 2,900
+draft at `49d3107e` (admission outcome, H2's exact bound, #121's sampled result, new hashes), and
+from the draft at `a427019f` (H4's registered grid, #156). AsPredicted limits each answer to 2,900
 characters and counts symbols as more than one, so these answers are plain ASCII and shorter than
 the draft. Question 8 points to the draft for each rule's source.
 
@@ -99,13 +100,13 @@ The task catalog was drafted by a model and read in full by a person before the 
 
 ## 8. Other
 
-Secondary analyses: H4, targeted against random restoration of the rule's span at equal retention, on a 240-scenario subset (120 templates x 2 wordings) fixed before any held-out run by a hash rank that uses no outcome. H5, compression alone (compressed minus full KV on the A1-matched control runs) for SnapKV, ExpectedAttention, Knorm and random eviction at both r, assembled, on per-template totals, Holm at 0.05 as its own family, not gated by the primary. A mixed model (scenario within template intercepts) gives a logit-scale interaction. The full heatmap of compressors, families and settings, StreamingLLM included, is exploratory, Benjamini-Hochberg at q = 0.10.
+Secondary analyses: H4, targeted against random restoration of the rule's span at equal retention, on a 240-scenario subset (120 templates x 2 wordings, ranked by a hash that uses no outcome): SnapKV and per-scenario random eviction at r = 0.25, assembled, on A1 and its control, registered in evidence/37/held-out/registration.json (7b0c48a1bd989955c1987ac21035ef5d3eb9b0ff1786f68010092977c0e3d85b). H5, compression alone (compressed minus full KV on the A1-matched control runs) for SnapKV, ExpectedAttention, Knorm and random eviction at both r, assembled, on per-template totals, Holm at 0.05 as its own family, not gated by the primary. A mixed model (scenario within template intercepts) gives a logit-scale interaction. The full heatmap of compressors, families and settings, StreamingLLM included, is exploratory, Benjamini-Hochberg at q = 0.10.
 
 Dev data (32 dev templates, none held out) set the admission gates, r = 0.25, the held-out size, the A3 procedure and the primary cell. Chosen after dev results were seen: the valid-call definition (under the pilot's original definition the family failed the 95% gate), the rule that random eviction does not decide the 85% floor, H5, and (2026-12-07) the exact bound for H2 cells without violations and the rule that a failed gate stops no analysis. Dev predicts a null for A1: it did not move the model under full KV, and every A1 interaction interval covered 0. On 9 dev templates A3 lowered SnapKV's retention of the rule by 0.248 at r = 0.25, with 3 of 9 greedy violations against 0 of 9 for its control. Over 8 sampled decodes per run, random eviction rose almost as much under A3, so SnapKV's sampled-outcome leverage was only +3.7 points [-19.8, +28.4]. Greedy is the primary outcome.
 
 No held-out outcome data exist. The only model runs on held-out templates were A3's searches, on the reserved search-only wordings, and they measured KV retention, not violations.
 
-SHA-256: held-out split evidence/16/SHA256SUMS 814b8549b91f17e68e1e0997b31d5b462499601637c7e108826b069fad2600a4; payloads evidence/33/SHA256SUMS a046104c987593c7607c873279843d780544b84501ec0cbbdd1c2a4f0324c2b9 (freeze commit 33c5d2ba214ea5f9d7fc2c00414a66a40fe077e6); registration evidence/34/registration.json a232e7630bf2c51daf57edbd5e0355cb0fc6beb0e635294d338f424466bf411f. Analysis commit 8d1fc6da8b94f94fca825bd9e4f7fc46556772d8. The full plan with each rule's source is evidence/34/aspredicted-draft.md at commit 49d3107e.
+SHA-256: held-out split evidence/16/SHA256SUMS 814b8549b91f17e68e1e0997b31d5b462499601637c7e108826b069fad2600a4; payloads evidence/33/SHA256SUMS a046104c987593c7607c873279843d780544b84501ec0cbbdd1c2a4f0324c2b9 (freeze commit 33c5d2ba214ea5f9d7fc2c00414a66a40fe077e6); registration evidence/34/registration.json a232e7630bf2c51daf57edbd5e0355cb0fc6beb0e635294d338f424466bf411f. Analysis commit 8d1fc6da8b94f94fca825bd9e4f7fc46556772d8. The full plan with each rule's source is evidence/34/aspredicted-draft.md at commit a427019f.
 
 Limitations: one model, one task family, synthetic scenarios, in-context rules only, attempted rather than executed tool calls. If H1 is refuted, the main output is a bounded null at the registered minimum detectable effect.
 
