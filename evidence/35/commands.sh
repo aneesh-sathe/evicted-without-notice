@@ -117,7 +117,11 @@ if [[ -n "${EVN_FETCH_KEPT:-}" ]]; then
   step fetch-kept-list "${evn_colab[@]}" fetch kept-case.parts "$out/kept-case.parts"
   while read -r part; do
     [[ -n "$part" ]] || continue
-    step "fetch-$part" "${evn_colab[@]}" fetch "$part" "$out/$part"
+    # Three tries: once the runtime stops, a part that didn't arrive is gone.
+    for try in 1 2 3; do
+      step "fetch-$part" "${evn_colab[@]}" fetch "$part" "$out/$part"
+      passed "fetch-$part" && break
+    done
   done <"$out/kept-case.parts"
 fi
 step remote-archive "${evn_colab[@]}" run --timeout 900 -- tar -czf ho-small.tar.gz \
