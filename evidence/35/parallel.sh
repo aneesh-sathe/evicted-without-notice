@@ -113,7 +113,7 @@ run_slot() {
   echo "$slot: pod $pod at $host -p $port from $(date -u +%FT%TZ)"
   local driver="" try
   for try in 1 2 3 4 5 6 7 8 9 10; do
-    driver=$(ssh -i "$EVN_SSH_KEY" -p "$port" -o BatchMode=yes -o ConnectTimeout=20 \
+    driver=$(ssh -n -i "$EVN_SSH_KEY" -p "$port" -o BatchMode=yes -o ConnectTimeout=20 \
       -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=.colab/known_hosts "$host" \
       nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>>"$out/locks/$pod.log") &&
       [[ -n "$driver" ]] && break
@@ -167,7 +167,9 @@ while read -r slot grids; do
     continue
   fi
   # shellcheck disable=SC2086 # the grids are one word each
-  (run_slot "$slot" $grids) &
+  # </dev/null: the loop reads SLOTS on stdin, and anything in a slot that reads stdin (ssh) would
+  # take the remaining lines with it. The 8 Dec rehearsal lost its a4 slot that way.
+  (run_slot "$slot" $grids) </dev/null &
   pids+=("$!")
   sleep 60 # one slot at a time through the local checks' environment sync and the pod API
 done <"$slots"
