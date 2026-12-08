@@ -91,5 +91,23 @@ Claude ran these for Aneesh at main `2749936697235223da2b22dddfe4b2feb7062f48`. 
   with exit 2 before the model loads.
 - The split and payload manifests verify in a clean clone (`evidence/33/RESULT.md`, Freeze).
 
+## Re-registration (2026-12-07)
+
+Before filing, Aneesh had Claude settle three points the audit found (`aspredicted-filing.md`
+questions 5, 6 and 8): the admission gates now have a command, `evn-analyze admission`, and a
+stated outcome (a failed gate stops no analysis); an H2 cell with no violations in any arm is
+read on exact Clopper-Pearson bounds instead of as inconclusive; and Q8 now discloses #121's
+sampled-outcome result. The code change makes `8d1fc6da8b94f94fca825bd9e4f7fc46556772d8` the analysis commit.
+
+- `evn-grid register` with the same eight grids and that commit wrote a `registration.json` whose
+  9,877 file hashes equal the 2026-12-06 file's; only `analysis_commit` changed. `evn-validate
+  --kind registration` passes, and the file's SHA-256 is now `a232e7630bf2c51daf57edbd5e0355cb0fc6beb0e635294d338f424466bf411f`.
+- `check_cells.py`: 24 confirmatory cells match, primary unchanged. `check_gate.py preflight`:
+  every grid's inputs match, and the must-fail still stops `evn-grid run` with exit 2.
+- `analysis/commands.sh` rerun on the new code: 13 of 13 checks pass, and `inference.csv` and
+  `hypotheses.csv` from both reads equal the committed ones apart from file paths, since no dev
+  H2 cell is silent.
+- `evn-analyze admission` on #31's grades reproduces #31's gate numbers (`admission/`).
+
 Still to do: a person files the draft on AsPredicted, and a teammate checks the PDF's hashes and
 cell list against this checkout. Then the PDF and that check get committed here.

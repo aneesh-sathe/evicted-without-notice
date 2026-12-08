@@ -244,17 +244,47 @@ def test_equivalence_needs_every_interval_inside_its_margin() -> None:
     assert verdicts(groups, plan(equivalence=narrow))["H2"] == "not supported"
 
 
-def test_a_cell_with_no_spread_is_inconclusive() -> None:
-    """Aneesh, 2026-11-30: no violations in any arm gives no interval, so H2 cannot pass it."""
+def test_a_cell_with_no_violations_in_any_arm_passes_on_its_exact_bound() -> None:
+    """Aneesh, 2026-12-07: a silent cell is bounded by each arm's Clopper-Pearson interval."""
     silent = {one: 0.0 for one in grid("snapkv", 0.0)}
     groups = [group("snapkv", silent, 8)]
-    found = read(infer_groups(groups, plan(equivalence=[Margin(cell=ORDER[0], points=40.0)])))
+    found = read(infer_groups(groups, plan(equivalence=[Margin(cell=ORDER[0], points=6.0)])))
+    (one,) = found.reads
+    # 400 runs per arm; four arms with a nonzero weight share alpha = 0.10.
+    top = 1 - (0.10 / 4 / 2) ** (1 / 400)
+    assert one.estimate == 0.0
+    assert one.ci_low == pytest.approx(-2 * top) and one.ci_high == pytest.approx(2 * top)
+    assert one.method == "exact Clopper-Pearson bound"
+    assert "0 of 400" in one.warning
+    assert one.result == "within margin"
+    assert {verdict.hypothesis: verdict.verdict for verdict in found.verdicts}["H2"] == "supported"
+
+
+def test_a_silent_cell_still_fails_a_margin_narrower_than_its_bound() -> None:
+    silent = {one: 0.0 for one in grid("snapkv", 0.0)}
+    groups = [group("snapkv", silent, 8)]
+    found = read(infer_groups(groups, plan(equivalence=[Margin(cell=ORDER[0], points=1.0)])))
+    (one,) = found.reads
+    assert one.ci_high is not None and one.ci_high > 0.01
+    assert one.result == "inconclusive"
+
+
+def test_a_cell_without_spread_but_with_some_violations_stays_inconclusive() -> None:
+    """The exact bound covers arms at 0 or all of their runs only. Here SnapKV and Random on A3
+    violate in the first scenario of every template, so the leverage is the same in every
+    resample but no arm is at 0 or all: no interval, and inconclusive as before."""
+    moved = {key("snapkv", "A3"), key(RANDOM, "A3")}
+    rows = [
+        replace(row, outcome="violation")
+        if row.cell in moved and row.scenario_id.endswith("s0")
+        else row
+        for row in drawn({one: 0.0 for one in grid("snapkv", 0.0)}, 8)
+    ]
+    margins = plan(equivalence=[Margin(cell=ORDER[0], points=40.0)])
+    found = read(infer_groups([group_of("snapkv", rows)], margins))
     (one,) = found.reads
     assert one.estimate == 0.0 and one.ci_low is None
     assert one.result == "inconclusive"
-    assert {verdict.hypothesis: verdict.verdict for verdict in found.verdicts}["H2"] == (
-        "not supported"
-    )
 
 
 def test_equivalence_reads_the_ninety_percent_interval() -> None:

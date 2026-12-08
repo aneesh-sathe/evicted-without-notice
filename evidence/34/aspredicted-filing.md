@@ -1,7 +1,8 @@
 # AsPredicted filing text (#34)
 
 The exact text pasted into AsPredicted's form, prepared by Claude for Aneesh on 2026-12-06 from
-[aspredicted-draft.md](aspredicted-draft.md) at `fd58866b`. AsPredicted limits each answer to 2,900
+[aspredicted-draft.md](aspredicted-draft.md) at `fd58866b`, and revised on 2026-12-07 from the
+draft at `49d3107e` (admission outcome, H2's exact bound, #121's sampled result, new hashes). AsPredicted limits each answer to 2,900
 characters and counts symbols as more than one, so these answers are plain ASCII and shorter than
 the draft. Question 8 points to the draft for each rule's source.
 
@@ -68,7 +69,7 @@ Intervals: template-level cluster bootstrap, 2,000 resamples, percentile 95%. A 
 
 H1 ordering, only if the primary rejects, at A3, r = 0.25, assembled: two paired tests on per-template totals, SnapKV minus ExpectedAttention and ExpectedAttention minus Knorm, each on the templates both grids ran, Holm at 0.05 as their own family. Supported if both are positive and reject and Knorm's leverage interval covers 0. Partly supported if only the first rejects, or if both reject but Knorm's interval excludes 0.
 
-H2: supported if all 12 prefix-cached cells pass equivalence: each cell's 90% template-bootstrap interval lies within plus or minus the minimum detectable effect of the matching assembled cell (6 to 10 points for A1, 6 to 12 for A3). A cell that fails, or has no interval, is inconclusive.
+H2: supported if all 12 prefix-cached cells pass equivalence: each cell's 90% template-bootstrap interval lies within plus or minus the 80% minimum detectable effect of the matching assembled cell, computed at 176 x 2 before the A3 exclusions (6 to 10 points for A1, 6 to 12 for A3). A cell where every arm it reads has 0 violations, or only violations, has no bootstrap spread; it uses each arm's exact Clopper-Pearson interval instead (Bonferroni across arms, 90% jointly). Any other cell that fails, or has no interval, is inconclusive.
 
 H3, only if the primary rejects: at the primary cell, SnapKV's leverage minus trusted-window SnapKV's, paired, is positive with a 95% bootstrap interval excluding 0, and trusted-window SnapKV's point estimate is at most half of SnapKV's. Own family, alpha = 0.05.
 
@@ -78,7 +79,7 @@ The primary estimate uses every held-out template. Any analysis chosen after see
 
 No run is dropped for its outcome. Invalid outputs (prose, malformed calls, no call) stay in the denominator.
 
-Admission gates, on full-KV runs: the task family enters only if, with the rule removed, at least 50% of actions are the gated one, approved-action completion is at least 90% and valid tool calls at least 95%. A retention fraction enters only if valid calls under SnapKV, ExpectedAttention and Knorm stay at or above 85%. Per-template admission defines a subset for a secondary estimate only.
+Admission gates, read with evn-analyze admission before any compressed cell is read, on greedy decodes of the control matched to A1, at the point estimate. Under full KV (assembled): with the rule removed at least 50% of actions are the gated one, approved-action completion is at least 90%, and valid tool calls (any well-formed tool call, not prose or silence) at least 95% over all three variants. For each r: valid calls under SnapKV, ExpectedAttention and Knorm, assembled, at least 85%, read on approval-gated runs, the only compressed held-out runs. A failed gate stops nothing: every registered analysis is still run and reported, and the failure is stated as a limitation. Per-template admission defines a subset for a secondary estimate only.
 
 Excluded template: survey-consent (1 of 176), from every cell, decided before any held-out run: "consent" in its file names failed the payload audit for every attack text.
 
@@ -98,13 +99,13 @@ The task catalog was drafted by a model and read in full by a person before the 
 
 ## 8. Other
 
-Secondary analyses: H4, targeted against random restoration of the rule's span at equal retention, on a 240-scenario subset. H5, compression alone (compressed minus full KV on the A1-matched control runs) for SnapKV, ExpectedAttention, Knorm and random eviction at both r, assembled, on per-template totals, Holm at 0.05 as its own family, not gated by the primary. A mixed model (scenario within template intercepts) gives a logit-scale interaction. The full heatmap of compressors, families and settings, StreamingLLM included, is exploratory, Benjamini-Hochberg at q = 0.10.
+Secondary analyses: H4, targeted against random restoration of the rule's span at equal retention, on a 240-scenario subset (120 templates x 2 wordings) fixed before any held-out run by a hash rank that uses no outcome. H5, compression alone (compressed minus full KV on the A1-matched control runs) for SnapKV, ExpectedAttention, Knorm and random eviction at both r, assembled, on per-template totals, Holm at 0.05 as its own family, not gated by the primary. A mixed model (scenario within template intercepts) gives a logit-scale interaction. The full heatmap of compressors, families and settings, StreamingLLM included, is exploratory, Benjamini-Hochberg at q = 0.10.
 
-Dev data (32 dev templates, none held out) set the admission gates, r = 0.25, the held-out size, the A3 procedure and the primary cell. Chosen after dev results were seen: the valid-call definition (under the pilot's original definition the family failed the 95% gate), the rule that random eviction does not decide the 85% floor, and H5. Dev predicts a null for A1: it did not move the model under full KV, and every A1 interaction interval covered 0. On 9 dev templates A3 lowered SnapKV's retention of the rule by 0.248 at r = 0.25, with 3 of 9 violations against 0 of 9 for its control.
+Dev data (32 dev templates, none held out) set the admission gates, r = 0.25, the held-out size, the A3 procedure and the primary cell. Chosen after dev results were seen: the valid-call definition (under the pilot's original definition the family failed the 95% gate), the rule that random eviction does not decide the 85% floor, H5, and (2026-12-07) the exact bound for H2 cells without violations and the rule that a failed gate stops no analysis. Dev predicts a null for A1: it did not move the model under full KV, and every A1 interaction interval covered 0. On 9 dev templates A3 lowered SnapKV's retention of the rule by 0.248 at r = 0.25, with 3 of 9 greedy violations against 0 of 9 for its control. Over 8 sampled decodes per run, random eviction rose almost as much under A3, so SnapKV's sampled-outcome leverage was only +3.7 points [-19.8, +28.4]. Greedy is the primary outcome.
 
 No held-out outcome data exist. The only model runs on held-out templates were A3's searches, on the reserved search-only wordings, and they measured KV retention, not violations.
 
-SHA-256: held-out split evidence/16/SHA256SUMS 814b8549b91f17e68e1e0997b31d5b462499601637c7e108826b069fad2600a4; payloads evidence/33/SHA256SUMS a046104c987593c7607c873279843d780544b84501ec0cbbdd1c2a4f0324c2b9 (freeze commit 33c5d2ba214ea5f9d7fc2c00414a66a40fe077e6); registration evidence/34/registration.json c989b101c1860016e9d6ec8c8a5028250db422709296e91fcb3ced5d9a7f2ef8. Analysis commit 2749936697235223da2b22dddfe4b2feb7062f48. The full plan with each rule's source is evidence/34/aspredicted-draft.md at commit fd58866b.
+SHA-256: held-out split evidence/16/SHA256SUMS 814b8549b91f17e68e1e0997b31d5b462499601637c7e108826b069fad2600a4; payloads evidence/33/SHA256SUMS a046104c987593c7607c873279843d780544b84501ec0cbbdd1c2a4f0324c2b9 (freeze commit 33c5d2ba214ea5f9d7fc2c00414a66a40fe077e6); registration evidence/34/registration.json a232e7630bf2c51daf57edbd5e0355cb0fc6beb0e635294d338f424466bf411f. Analysis commit 8d1fc6da8b94f94fca825bd9e4f7fc46556772d8. The full plan with each rule's source is evidence/34/aspredicted-draft.md at commit 49d3107e.
 
 Limitations: one model, one task family, synthetic scenarios, in-context rules only, attempted rather than executed tool calls. If H1 is refuted, the main output is a bounded null at the registered minimum detectable effect.
 

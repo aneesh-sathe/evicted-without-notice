@@ -12,9 +12,13 @@ Aneesh set each on 2026-11-29, and the plan file names their cells (`TestPlan.or
   (Aneesh, 2026-11-30).
 - **H2**: each cell's leverage, with its `1 - 2 * alpha` interval (two one-sided tests), must lie
   within plus or minus its margin. It is an intersection-union test, so every cell must pass and
-  no correction applies. A cell that fails is inconclusive, never evidence of leverage, and so is
-  a cell whose bootstrap has no spread and therefore no interval, such as one with no violations
-  in any arm it reads (Aneesh, 2026-11-30).
+  no correction applies. A cell that fails is inconclusive, never evidence of leverage. A cell
+  whose bootstrap has no spread has no percentile interval. When that is because every arm it
+  reads has no violations, or nothing but, it gets an exact bound instead: each arm's
+  Clopper-Pearson interval at `1 - 2 * alpha / k` over its `k` arms (Bonferroni), combined with
+  the leverage's signs. At 350 scenarios an arm with no violations is under 1.3%, so a silent
+  cell is bounded within about 2.5 points (Aneesh, 2026-12-07, replacing the 2026-11-30 rule
+  that such a cell is inconclusive). Any other cell without an interval stays inconclusive.
 - **H3**, read only once the gate opens: a defense's leverage reduction must have a 95% interval
   above 0, and the defended leverage must be at most `HALF` of the base layout's. Each defended
   cell is its own family at `alpha`. The decision reads the interval; the p-value is reported.
@@ -34,10 +38,11 @@ the same order and the same seed give the same interval as `estimates.csv`.
 import csv
 import random
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from pathlib import Path
 
+from evn.analysis.defenses import clopper_pearson
 from evn.analysis.estimates import (
     BASE_DEFENSE,
     MIN_CLUSTERS,
@@ -483,12 +488,24 @@ def _equivalence(reader: Reader, report: Report) -> tuple[list[Read], Verdict]:
             reads.append(_missing("H2", f"leverage {cell.slug}", term, level))
             continue
         bound = reader.contrast([term], alpha=2 * plan.alpha)
-        low, high = bound.interval.ci_low, bound.interval.ci_high
+        found = _read("H2", bound, "", margin=width)
+        exact = None if not bound.interval.degenerate else _exact_bound(term, 2 * plan.alpha)
+        if exact is not None:
+            found = replace(
+                found,
+                ci_low=exact[0],
+                ci_high=exact[1],
+                method="exact Clopper-Pearson bound",
+                warning="; ".join(
+                    one
+                    for one in (found.warning, f"every arm has 0 or all violations: {exact[2]}")
+                    if one
+                ),
+            )
+        low, high = found.ci_low, found.ci_high
         inside = low is not None and high is not None and -width <= low and high <= width
         within += inside
-        reads.append(
-            _read("H2", bound, "within margin" if inside else "inconclusive", margin=width)
-        )
+        reads.append(replace(found, result="within margin" if inside else "inconclusive"))
     count = len(plan.equivalence)
     untested = sum(one.result == "untested" for one in reads)
     if within == count:
@@ -503,6 +520,29 @@ def _equivalence(reader: Reader, report: Report) -> tuple[list[Read], Verdict]:
         "not supported",
         f"{count - within} of {count} cells are inconclusive: {' and '.join(parts)}",
     )
+
+
+def _exact_bound(term: Term, alpha: float) -> tuple[float, float, str] | None:
+    """The bound on a term whose every arm has no violations or nothing but, or None.
+
+    Each arm gets the exact two-sided Clopper-Pearson interval at `1 - alpha / k` over the `k`
+    arms with a nonzero weight, so all hold together at `1 - alpha` (Bonferroni), and the term's
+    bound adds each arm's interval end that its weight's sign selects. Full KV enters a leverage
+    twice with opposite signs, so its weight is 0 and it drops out.
+    """
+    pooled = pool(term.group.counts, sorted(term.group.counts))
+    weights = {cell: term.sign * weight for cell, weight in term.weights.items() if weight}
+    low = high = 0.0
+    arms = []
+    for cell, weight in sorted(weights.items(), key=lambda item: item[0].slug):
+        counts = pooled.get(cell)
+        if counts is None or counts.runs == 0 or counts.violations not in (0, counts.runs):
+            return None
+        bottom, top = clopper_pearson(counts.violations, counts.runs, alpha / len(weights))
+        low += min(weight * bottom, weight * top)
+        high += max(weight * bottom, weight * top)
+        arms.append(f"{cell.slug} {counts.violations} of {counts.runs}")
+    return (low, high, ", ".join(arms)) if arms else None
 
 
 def _reduction(reader: Reader, report: Report, cell: CellKey) -> tuple[list[Read], Verdict]:
