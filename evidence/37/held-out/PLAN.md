@@ -8,11 +8,13 @@ Part of #37. Both ablations are secondary and exploratory (ADR-0003, proposal). 
 - **The subset** is 120 templates × 2 wordings = 240 approval-gated scenarios (proposal; ADR-0012). The rule ranks the 175 templates `held-out-a1` covers by `sha256("evn-37-restoration:" + id)` and keeps the first 120. It uses no outcome, so it cannot be picked after seeing results.
 - **Size:** 240 scenarios × 2 compressors × 2 families × 3 defenses = 2,880 runs. The dev pilot ran 432 restoration runs in 454 s, so about 0.8 A100 hours.
 
-## Decisions needed before any run (Aneesh)
+## Decisions, settled 2026-12-07 before any held-out run
 
-1. **Subset rule.** Is the hash rank acceptable, or does he want another 240?
-2. **Registration.** The grid must not match `configs/grids/held-out-*.json`. `freeze.py`, `cost.py`, `commands.sh` and #35's preflight all glob that name, and `evidence/34/registration.json` is already quoted in the filing. So it is named `restoration-held-out.json`, and it needs its own registration (`evn-grid register --grid configs/grids/restoration-held-out.json --analysis-commit SHA --out evidence/37/held-out/registration.json`), made before the run.
-3. **Pod time.** #35 holds the pods until its runs end, and RunPod refused starts on 6 Dec (HTTP 402). This waits for both.
+Aneesh delegated these to Claude for the team (2026-12-07), after Jerin asked on #34 that they be fixed before #35 starts.
+
+1. **Subset rule:** the hash rank as proposed. It uses no outcome.
+2. **Registration:** `evidence/37/held-out/registration.json`, written by `evn-grid register --grid configs/grids/restoration-held-out.json --analysis-commit 8d1fc6da8b94f94fca825bd9e4f7fc46556772d8`: 9,870 files, SHA-256 `7b0c48a1bd989955c1987ac21035ef5d3eb9b0ff1786f68010092977c0e3d85b`. Its 9,869 scenario files hash exactly as in #34's registration. The pre-registration (question 8) states this design and hash.
+3. **Pod time:** it runs after #35's grids, with this registration (about 0.8 A100 hours).
 
 ## Not done
 
