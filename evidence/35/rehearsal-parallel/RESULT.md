@@ -23,8 +23,8 @@
 
 ## What it found
 
-- **A slot could swallow the slots after it (fixed in `6a0e8e7f`).** The launch loop reads SLOTS on stdin, and each background slot inherited it. The first slot's `ssh` (the driver check) read the rest of the file, so the first attempt never launched its A4 slot (`run/first-attempt-stage2.log`). The stand-in test had missed it because its fake `ssh` read no input. Each slot now runs with stdin from `/dev/null`, `ssh` gets `-n`, and the stand-in with an input-reading `ssh` launches every slot.
-- **A stopped pod may not restart for hours.** Both rehearsal pods were refused for over an hour ("not enough free GPUs on the host machine", `run/pod-*.log`), because a stopped pod restarts only on its own host. A1 waited 75 minutes for a pod, and A4 gave up after 2 hours. On a resume, a pod created 2 hours earlier started at once. For the held-out run: list more pods than slots, and create fresh pods right before each stage if the listed ones won't start.
+- **A slot could swallow the slots after it (fixed in `6a0e8e7f`).** The launch loop reads SLOTS on stdin, and each background slot inherited it. The first slot's `ssh` (the driver check) read the rest of the file, so the first attempt never launched its A4 slot (`run/first-attempt-stage2.txt`). The stand-in test had missed it because its fake `ssh` read no input. Each slot now runs with stdin from `/dev/null`, `ssh` gets `-n`, and the stand-in with an input-reading `ssh` launches every slot.
+- **A stopped pod may not restart for hours.** Both rehearsal pods were refused for over an hour ("not enough free GPUs on the host machine", `run/pod-*.txt`), because a stopped pod restarts only on its own host. A1 waited 75 minutes for a pod, and A4 gave up after 2 hours. On a resume, a pod created 2 hours earlier started at once. For the held-out run: list more pods than slots, and create fresh pods right before each stage if the listed ones won't start.
 
 ## Cost
 
