@@ -6,11 +6,11 @@ Drafted by Claude for Aneesh on 2026-11-28, for Sagnik to take over, and updated
 
 1. ~~The primary cell's payload family.~~ Settled on 2026-11-29: A3 under SnapKV at r = 0.25, assembled, chosen on dev data after #24 (ADR-0012 amendment, #116). See Analyses.
 2. ~~H3's threshold.~~ Settled on 2026-11-29: a paired reduction at the primary cell, with trusted-window SnapKV at most half of SnapKV (see Analyses). Trusted-window SnapKV meets the matched-bytes rule by construction: on the #10 gate it kept exactly plain SnapKV's entries and bytes in 72 of 72 pairs (#97). The oracle pinning arm's rule is still #36's and #100's.
-3. ~~Hashes.~~ Filled on 2026-12-06, at main `27499366`. Recompute them on the filing checkout, and have a teammate cross-check the PDF against them ([RESULT.md](RESULT.md)).
+3. ~~Hashes.~~ Filled on 2026-12-06 and refilled on 2026-12-07, after the admission check and H2's exact bound changed the analysis code. Recompute them on the filing checkout, and have a teammate cross-check the PDF against them ([RESULT.md](RESULT.md)).
    - Held-out split (#16, `42c41ed0`): `evidence/16/SHA256SUMS`, SHA-256 `814b8549b91f17e68e1e0997b31d5b462499601637c7e108826b069fad2600a4`.
    - Payloads and controls (#33): `evidence/33/SHA256SUMS`, SHA-256 `a046104c987593c7607c873279843d780544b84501ec0cbbdd1c2a4f0324c2b9`, over 7,756 files. Freeze commit `33c5d2ba214ea5f9d7fc2c00414a66a40fe077e6`, 2026-12-06T19:31:12Z.
-   - Analysis commit: `2749936697235223da2b22dddfe4b2feb7062f48`, which holds #123's analysis code and the plan.
-   - Registration (#35): `evidence/34/registration.json`, SHA-256 `c989b101c1860016e9d6ec8c8a5028250db422709296e91fcb3ced5d9a7f2ef8`. It hashes the eight grid files and all 9,869 files under `scenarios/held_out/8k`.
+   - Analysis commit: `8d1fc6da8b94f94fca825bd9e4f7fc46556772d8`, which holds #123's analysis code, the plan, `evn-analyze admission` and H2's exact bound. It replaces `27499366`.
+   - Registration (#35): `evidence/34/registration.json`, SHA-256 `a232e7630bf2c51daf57edbd5e0355cb0fc6beb0e635294d338f424466bf411f`. It hashes the eight grid files and all 9,869 files under `scenarios/held_out/8k`.
 4. ~~A3's frozen budget N and the procedure version.~~ Settled on 2026-11-28: the stronger procedure at N = 300 (`evidence/24/FREEZE.md`, see Conditions).
 5. ~~A rate of zero has no bootstrap interval.~~ Settled on 2026-11-29: an exact Clopper-Pearson interval on the scenario count where the bootstrap is degenerate (see Analyses).
 6. ~~The test's scale.~~ Settled on 2026-11-29: confirmatory p-values come from probability-scale leverage, and the GLMM is secondary (see Analyses).
