@@ -84,7 +84,9 @@ for grid in "${grids[@]}"; do
 done
 for grid in "${grids[@]}"; do
   name=$(basename "$grid" .json)
-  step "remote-$name" "${evn_colab[@]}" run --timeout 86400 --sync "ho/$name" "$out/sync/$name" \
+  # 48 hours: the A1 grid is 15,400 runs, about 21 hours at the 4.9 seconds a run the 19 Nov
+  # rehearsal measured and 29 at cost.py's 6.7, so a 24-hour limit could stop it mid-grid.
+  step "remote-$name" "${evn_colab[@]}" run --timeout 172800 --sync "ho/$name" "$out/sync/$name" \
     --sync-seconds 120 -- uv run --frozen --group gpu evn-grid run --grid "$grid" --out "ho/$name" \
     --sync --registration "$registration"
   passed "remote-$name" || exit 1
@@ -104,6 +106,24 @@ step remote-freeze "${evn_colab[@]}" run --timeout 1800 -- bash -c \
      [[ -d "$run/kept" ]] || continue
      (cd "$run" && sha256sum kept/*.kept.npz >kept-sha256.txt && du -sh kept >kept-size.txt)
    done'
+# EVN_FETCH_KEPT names remote globs of kept-index logs to bring home (#158): the case-study figure
+# needs one, and every log is gone once the runtime stops. They travel in 100 MB parts, since one
+# download is cut off after 300 seconds, and are checked against kept-sha256.txt once local.
+if [[ -n "${EVN_FETCH_KEPT:-}" ]]; then
+  step remote-kept "${evn_colab[@]}" run --timeout 1800 -- bash -c \
+    'shopt -s nullglob; set -- '"$EVN_FETCH_KEPT"'; rm -f kept-case.part-*; echo $# >kept-case.count
+     if (($#)); then tar -cf - "$@" | split -b 100m - kept-case.part-; fi
+     for part in kept-case.part-*; do echo "$part"; done >kept-case.parts'
+  step fetch-kept-list "${evn_colab[@]}" fetch kept-case.parts "$out/kept-case.parts"
+  while read -r part; do
+    [[ -n "$part" ]] || continue
+    # Three tries: once the runtime stops, a part that didn't arrive is gone.
+    for try in 1 2 3; do
+      step "fetch-$part" "${evn_colab[@]}" fetch "$part" "$out/$part"
+      passed "fetch-$part" && break
+    done
+  done <"$out/kept-case.parts"
+fi
 step remote-archive "${evn_colab[@]}" run --timeout 900 -- tar -czf ho-small.tar.gz \
   --exclude='ho/*/kept' --exclude='ho/*/sync' ho
 step fetch "${evn_colab[@]}" fetch ho-small.tar.gz "$out/ho-small.tar.gz"
@@ -115,6 +135,18 @@ step sessions-after "${colab[@]}" sessions
 step usage-after "${colab[@]}" usage
 
 tar -xzf "$out/ho-small.tar.gz" -C "$out" && rm "$out/ho-small.tar.gz"
+if [[ -s "$out/kept-case.parts" ]]; then
+  # The parts join into one tar; each log must match the hash the runtime wrote for it.
+  step kept-case bash -c 'cd "$1" && mkdir -p kept-case && cat $(cat kept-case.parts) |
+    tar -xf - -C kept-case && rm $(cat kept-case.parts) && n=0 &&
+    for f in kept-case/ho/*/kept/*.kept.npz; do
+      g=${f#kept-case/}; g=${g%%/kept/*}
+      want=$(grep " kept/${f##*/}$" "$g/kept-sha256.txt" | cut -d" " -f1)
+      [[ -n "$want" && "$(shasum -a 256 "$f" | cut -d" " -f1)" == "$want" ]] ||
+        { echo "hash mismatch: $f"; exit 1; }
+      n=$((n + 1))
+    done && echo "$n kept-index logs match the runtime hashes"' _ "$out"
+fi
 for grid in "${grids[@]}"; do
   name=$(basename "$grid" .json)
   step "grade-$name" uv run --frozen evn-grade grade --scenarios "$(jq -r .scenarios "$grid")" \
