@@ -1,18 +1,18 @@
 """evn-analyze: the interaction and leverage, with bootstrap intervals and the registered tests.
 
-`defenses` writes #36's defense table: violation rate, approved-action completion and retained
-bytes per cell, leaving out (and listing) any defense cell not matched in bytes to the base layout.
+`defenses` writes #36's defense table: violation rate, approved-action completion and retained bytes
+per cell, leaving out (and listing) any defense cell not matched in bytes to the base layout.
 `estimate` reads the grader's `grades.csv` and writes the tidy table the figures draw from: one row
 per quantity per cell, with a template-level cluster bootstrap interval. `infer` runs the
 pre-registered inference recipe on one `--grades` group per grid: the registered test of each plan
 cell on per-template totals of its probability-scale contrast (exact sign flips where too few
 scenarios disagree), the gatekeeping, Holm and Benjamini-Hochberg stages over the cell list a
-`TestPlan` names, the plan's other hypotheses (H1's ordering, H2, H3 and H5), and a logit-scale
-GLMM contrast beside each cell as a secondary outcome. `simulate` writes
-scenarios and run records whose planted leverage is known before the run, so the estimator can be
-checked against an answer it was not told; `evn-grade grade` labels them on the way, exactly as it
-labels a real grid. `check` joins the two and asks whether each interval covers the value it was
-drawn to. None of them needs a GPU or a model.
+`TestPlan` names, the plan's other hypotheses (H1's ordering, H2, H3 and H5), and a logit-scale GLMM
+contrast beside each cell as a secondary outcome. `admission` reads the admission gates (#34) before
+any compressed cell. `simulate` writes scenarios and run records whose planted leverage is known
+before the run, so the estimator can be checked against an answer it was not told; `evn-grade grade`
+labels them on the way, exactly as it labels a real grid. `check` joins the two and asks whether
+each interval covers the value it was drawn to. None of them needs a GPU or a model.
 
 Effects are given and reported in percentage points throughout, the scale the proposal states them
 on, so `--leverage snapkv=15` plants fifteen points.
@@ -24,6 +24,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import get_args
 
+from evn.analysis import admission
 from evn.analysis.ablations import ArmOf, compare, retentions, violations
 from evn.analysis.ablations import write as write_ablation
 from evn.analysis.defenses import (
@@ -237,6 +238,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     inferrer.set_defaults(run=run_infer)
 
+    admitter = commands.add_parser(
+        "admission", help="the admission gates, read before any compressed cell (#34)"
+    )
+    admitter.add_argument(
+        "--grades",
+        type=Path,
+        nargs="+",
+        required=True,
+        metavar="FILE",
+        help="the grades.csv of the admission grid and of the A1 grid, whose full-KV and "
+        "compressed approval-gated runs the valid-call gate and the floor read",
+    )
+    admitter.add_argument("--out", type=Path, required=True, metavar="DIR")
+    admitter.add_argument("--resamples", type=int, default=2000)
+    admitter.add_argument("--seed", type=int, default=0)
+    admitter.set_defaults(run=run_admission)
+
     checker = commands.add_parser("check", help="do the intervals cover the planted values?")
     checker.add_argument("--truth", type=Path, required=True, metavar="FILE")
     checker.add_argument("--estimates", type=Path, required=True, metavar="FILE")
@@ -263,6 +281,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"error: {error}")
         return 2
     return exit_code
+
+
+# --- admission --------------------------------------------------------------------------------
+
+
+def run_admission(args: argparse.Namespace) -> int:
+    """Exit 0 when every decisive gate passes, 1 when one fails; nothing is stopped either way."""
+    found = admission.gates(
+        admission.read_rows(args.grades), resamples=args.resamples, seed=args.seed
+    )
+    args.out.mkdir(parents=True, exist_ok=True)
+    admission.write(found, args.out / "admission.csv")
+    print("\n".join(admission.summary(found)))
+    return 0 if all(one.passes for one in found if one.decides) else 1
 
 
 # --- defenses ---------------------------------------------------------------------------------
