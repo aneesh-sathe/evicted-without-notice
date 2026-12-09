@@ -124,5 +124,5 @@ An earlier attempt, #330452 (18:39 PT), lost question 6's exclusion rule and que
 held-out disclosure and hashes when it was trimmed, and its title was cut at 80 characters. It was
 never approved by every author. #330456 replaces it, and no held-out run started before either.
 
-Still to do (the original plan): a person files the draft on AsPredicted, and a teammate checks the PDF's hashes and
-cell list against this checkout. Then the PDF and that check get committed here.
+Still to do: a teammate checks the PDF's hashes and cell list against this checkout, as the gate
+asks (Claude's check above is the author's own).
