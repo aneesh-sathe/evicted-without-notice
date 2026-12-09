@@ -60,7 +60,14 @@ step() {
 }
 passed() { [[ "$(tail -n 1 "$out/$1.txt")" == "exit 0" ]]; }
 
-echo "${resume:-$(git rev-parse HEAD)}" >"$out/commit.txt"
+# EVN_RUN_COMMIT uploads that commit instead of HEAD, so a fix to the local tools can land on
+# main while every grid of one run still runs one commit (parallel.sh pins it per OUT).
+run_commit="${resume:-${EVN_RUN_COMMIT:-}}"
+if [[ -n "$run_commit" ]] && ! git merge-base --is-ancestor "$run_commit" HEAD; then
+  echo "this checkout lacks $run_commit, the run's commit"
+  exit 1
+fi
+echo "${run_commit:-$(git rev-parse HEAD)}" >"$out/commit.txt"
 printf '%s\n' "${grids[@]}" >"$out/grids.txt"
 step checks bash -c 'uv run --frozen --group gpu pytest -q && uv run --frozen ruff check . &&
   uv run --frozen ruff format --check . && uv run --frozen --group gpu mypy'
@@ -72,7 +79,7 @@ passed preflight || exit 1
 trap '"${evn_colab[@]}" down >/dev/null 2>&1' EXIT
 
 step usage-before "${colab[@]}" usage
-step colab-up "${evn_colab[@]}" up --gpu A100 ${resume:+--commit "$resume"}
+step colab-up "${evn_colab[@]}" up --gpu A100 ${run_commit:+--commit "$run_commit"}
 passed colab-up || exit 1
 step remote-lock-check "${evn_colab[@]}" run --timeout 300 -- uv sync --locked --group gpu --dry-run
 for grid in "${grids[@]}"; do

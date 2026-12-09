@@ -205,3 +205,28 @@ def test_the_cli_refuses_to_run_without_a_host(
 
     assert result.code == 1
     assert "EVN_SSH_HOST" in result.output
+
+
+def test_down_leaves_a_session_on_another_machine_alone(
+    machine: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two slots of the held-out runner share `.colab/` but rent different pods. On 9 Dec, one
+    slot's `down` saw the other's session listed at its own host, released it, and that slot's
+    grid stopped mid-run with exit 75. Each session must be listed at its own machine."""
+    other_stop, mine_stop = tmp_path / "other-stopped", tmp_path / "mine-stopped"
+    monkeypatch.setenv("EVN_SSH_HOST", "evn@other")
+    monkeypatch.setenv("EVN_SSH_STOP", f"touch {other_stop}")
+    assert colab("new", "-s", "evn-other", "--gpu", "A100").code == 0
+
+    monkeypatch.setenv("EVN_SSH_HOST", "evn@mine")
+    monkeypatch.setenv("EVN_SSH_STOP", f"touch {mine_stop}")
+    assert colab("new", "-s", "evn-mine", "--gpu", "A100").code == 0
+    assert {(one.name, one.endpoint) for one in sessions() or []} == {
+        ("evn-other", "evn@other:22"),
+        ("evn-mine", "evn@mine:22"),
+    }
+
+    down("evn-mine")
+    assert mine_stop.exists()
+    assert not other_stop.exists()
+    assert [one.name for one in sessions() or []] == ["evn-other"]

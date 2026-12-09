@@ -136,12 +136,12 @@ def shim(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FakePods:
 def test_new_starts_the_pod_and_uses_its_endpoint_and_stop_stops_it(shim: FakePods) -> None:
     assert sshcli.new("evn-rent") == 0
     assert sshcli.address() == ("root@203.0.113.7", "40122")
-    assert sshcli.open_sessions() == ["evn-rent"]
+    assert sshcli.open_sessions() == {"evn-rent": "root@203.0.113.7:40122"}
 
     assert sshcli.stop("evn-rent") == 0
     assert shim.actions() == ["start", "stop"]
     assert shim.status == "EXITED"
-    assert sshcli.open_sessions() == []
+    assert sshcli.open_sessions() == {}
 
 
 def test_a_failed_stop_says_to_stop_the_pod_by_hand(

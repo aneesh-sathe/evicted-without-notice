@@ -71,6 +71,12 @@ if [[ "$listed" != "$registered" ]]; then
   exit 1
 fi
 mkdir -p "$out/locks"
+# One commit for every grid of the run (check_gate.py requires it): the first invocation pins
+# HEAD in OUT/run-commit.txt, and every slot uploads that commit, even after a later fix to the
+# local tools lands (9 Dec: the evn-ssh-cli session fix came after stage 1 had run).
+[[ -s "$out/run-commit.txt" ]] || git rev-parse HEAD >"$out/run-commit.txt"
+export EVN_RUN_COMMIT
+EVN_RUN_COMMIT=$(cat "$out/run-commit.txt")
 
 # Print "POD HOST PORT" for the first free pod that starts, or fail after 2 hours.
 claim() {
