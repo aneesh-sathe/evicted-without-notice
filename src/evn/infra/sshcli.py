@@ -25,6 +25,7 @@ EXIT trap's `down` ends GPU billing (`evn.infra.runpod`). Sessions are recorded 
 root and ignored by git.
 """
 
+import fcntl
 import os
 import shlex
 import subprocess
@@ -143,13 +144,33 @@ def remote(path: str) -> str:
     return f"{target()[0]}:{path}"
 
 
-def open_sessions() -> list[str]:
-    return STATE.read_text().split() if STATE.exists() else []
+def open_sessions() -> dict[str, str]:
+    """Each open session and the machine it runs on, `user@host:port`.
+
+    Several runner slots share `.colab/` while renting different pods, so a session is listed at
+    its own machine, not at the caller's. On 9 Dec one slot's `down` found the other slot's
+    session listed at its own host, released it, and stopped that slot's grid mid-run.
+    """
+    if not STATE.exists():
+        return {}
+    found = {}
+    for line in STATE.read_text().splitlines():
+        name, _, endpoint = line.partition(" ")
+        if name:
+            found[name] = endpoint or "?"
+    return found
 
 
-def record(names: list[str]) -> None:
+def update(name: str, endpoint: str | None) -> None:
+    """Add or drop one session, holding a lock so concurrent slots don't overwrite each other."""
     STATE.parent.mkdir(parents=True, exist_ok=True)
-    STATE.write_text("".join(f"{name}\n" for name in names))
+    with (STATE.parent / "ssh-sessions.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        found = open_sessions()
+        found.pop(name, None)
+        if endpoint is not None:
+            found[name] = endpoint
+        STATE.write_text("".join(f"{one} {where}\n" for one, where in found.items()))
 
 
 def local(command: str) -> int:
@@ -181,7 +202,7 @@ def new(name: str) -> int:
     if ssh(PREPARE) != 0:
         print("evn-ssh-cli: /content is not writable on the machine", flush=True)
         return 1
-    record([*(one for one in open_sessions() if one != name), name])
+    update(name, ":".join(address()))
     print(f"[colab] Session '{name}' READY.", flush=True)
     return 0
 
@@ -200,7 +221,7 @@ def download(source: str, destination: str) -> int:
 
 
 def stop(name: str) -> int:
-    record([one for one in open_sessions() if one != name])
+    update(name, None)
     if pod := os.environ.get("EVN_RUNPOD_POD"):
         try:
             status = runpod.stop(pod)
@@ -219,10 +240,10 @@ def stop(name: str) -> int:
 
 
 def sessions() -> int:
-    names = open_sessions()
-    for name in names:
-        print(f"[{name}] {target()[0]} | Hardware: GPU | Shape: Standard | Variant: GPU")
-    if not names:
+    found = open_sessions()
+    for name, endpoint in found.items():
+        print(f"[{name}] {endpoint} | Hardware: GPU | Shape: Standard | Variant: GPU")
+    if not found:
         print(NO_SESSIONS)
     return 0
 
