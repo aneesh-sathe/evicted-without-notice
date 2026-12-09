@@ -109,5 +109,20 @@ sampled-outcome result. The code change makes `8d1fc6da8b94f94fca825bd9e4f7fc465
   H2 cell is silent.
 - `evn-analyze admission` on #31's grades reproduces #31's gate numbers (`admission/`).
 
-Still to do: a person files the draft on AsPredicted, and a teammate checks the PDF's hashes and
-cell list against this checkout. Then the PDF and that check get committed here.
+## Filed (2026-12-08)
+
+Aneesh filed the pre-registration on AsPredicted as **#330456**, with all four authors, pre-registered on
+2026/12/08 18:47 (PT), that is 2026-12-09T02:47Z. Its authors are anonymised for blind review, and the
+record is private until the team makes it public. The PDF is `aspredicted.pdf` (SHA-256 `8c9ac467a3fcf9daf3689c0f18c6cbcda61f697426d0260aee8c667202f72143`),
+also at https://aspredicted.org/fu3bi3.pdf.
+
+Claude checked its text for Aneesh against `aspredicted-filing.md` on `main` (`276d46fa`). After
+normalising the PDF's ligatures, all eight answers match word for word, including the registration
+hash `a232e763...` and the plan commit `a427019f`.
+
+An earlier attempt, #330452 (18:39 PT), lost question 6's exclusion rule and question 8's
+held-out disclosure and hashes when it was trimmed, and its title was cut at 80 characters. It was
+never approved by every author. #330456 replaces it, and no held-out run started before either.
+
+Still to do: a teammate checks the PDF's hashes and cell list against this checkout, as the gate
+asks (Claude's check above is the author's own).
