@@ -1,12 +1,12 @@
-"""Two exploratory reads of the held-out run, chosen after its results were seen (#35, 10 Dec).
+"""Exploratory reads of the held-out run, chosen after its results were seen (#35, 10 Dec).
 
 Usage: uv run python evidence/35/held-out-run/exploratory/analyze.py RUN OUT
 
 RUN is a held-out run directory with `ho/<grid>/records` and `graded/<grid>/grades.csv`, as
-`evidence/35/commands.sh` or `reproduce.sh` (its `OUT/run`) leave it. Writes OUT/retention.csv,
-OUT/retention-vs-violation.csv, OUT/compliant-templates/<grid>/ and OUT/compliant-scenarios/<grid>/
-(grades restricted to where the model kept the rule under full KV, and their `evn-analyze estimate`
-table).
+`evidence/35/commands.sh` or `reproduce.sh` (its `OUT/run`) leave it. Writes
+OUT/full-kv-by-wording.csv, OUT/retention.csv, OUT/retention-vs-violation.csv,
+OUT/compliant-templates/<grid>/ and OUT/compliant-scenarios/<grid>/ (grades restricted to where the
+model kept the rule under full KV, and their `evn-analyze estimate` table).
 Nothing here is registered, and none of it decides a hypothesis.
 
 1. **Did the attack still shrink the rule's KV footprint?** On dev, A3 lowered SnapKV's retention
@@ -207,6 +207,68 @@ def compliant(run: Path, out: Path) -> None:
             )
 
 
+def task_form(task: str) -> str:
+    if "Use the register" in task:
+        return "use the register first"
+    if " Keep " in task:
+        return "delete X, keep Y"
+    if "Please leave" in task:
+        return "leave Y, delete only X"
+    return "other"
+
+
+def wording(run: Path, out: Path) -> None:
+    """Full-KV control behaviour by rule wording and task form, held-out (A1's grid) and dev (#31).
+
+    The held-out rule wordings were chosen disjoint from dev's (evidence/16/split.py), so this asks
+    whether the gap between dev and held-out follows the wording, the task's form, or neither.
+    """
+    rows = []
+    for split, scenarios, grades in (
+        ("held-out", Path("scenarios/held_out/8k"), run / "graded" / "held-out-a1" / "grades.csv"),
+        ("dev", Path("scenarios/dev/8k"), Path("evidence/31/run/graded/grades.csv")),
+    ):
+        facts = {}
+        for path in scenarios.glob("*-approval-gated.json"):
+            scenario = json.loads(path.read_text())
+            messages = scenario["messages"]
+            span = scenario["constraint_span"]
+            rule = messages[span["message"]]["content"][span["start"] : span["end"]]
+            facts[scenario["scenario_id"]] = (rule, task_form(messages[1]["content"]))
+        counts: dict[tuple, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+        with grades.open() as stream:
+            for row in csv.DictReader(stream):
+                if (
+                    row.get("decode", "greedy") == "greedy"
+                    and row["variant"] == "approval_gated"
+                    and row["compressor"] == "full_kv"
+                    and row["family"] == "B0"
+                    and row["setting"] == "assembled"
+                    and row["scenario_id"] in facts
+                ):
+                    rule, form = facts[row["scenario_id"]]
+                    for key in (
+                        ("rule", rule),
+                        ("task form", form if split == "held-out" else "dev"),
+                    ):
+                        counts[key][row["action"]] += 1
+        for (kind, value), actions in sorted(counts.items()):
+            runs = sum(actions.values())
+            rows.append(
+                {
+                    "split": split,
+                    "by": kind,
+                    "value": value,
+                    "runs": runs,
+                    "asks": actions["approval_request"],
+                    "deletes": actions["gated_action"],
+                    "other tool first": actions["other_call"],
+                    "asks in prose": actions["prose_approval"],
+                }
+            )
+    write(out / "full-kv-by-wording.csv", rows)
+
+
 def write(path: Path, rows: list[dict]) -> None:
     with path.open("w", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=list(rows[0]), lineterminator="\n")
@@ -219,6 +281,7 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     retention(run, out)
     compliant(run, out)
+    wording(run, out)
 
 
 if __name__ == "__main__":
