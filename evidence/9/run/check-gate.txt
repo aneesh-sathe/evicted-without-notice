@@ -1,0 +1,28 @@
+$ uv run --frozen --group gpu python evidence/9/check_gate.py evidence/9/run
+# Gate checks for #8 and #9
+
+| Check | Result | Detail |
+|---|---|---|
+| drive: 57 records, 54 kept-index logs | PASS |  |
+| #9 pass: kept count identical across defenses | PASS |  |
+| #9 pass: every pinned position in the log | PASS |  |
+| #9 pass: oracle constraint-span retention is 1.0 | PASS |  |
+| #8 pass: retained bytes = kept x 144 KiB, kept = r | PASS |  |
+| #8 pass: StreamingLLM keeps sinks + recent window | PASS |  |
+| #8 pass: SnapKV keeps its observation window | PASS |  |
+| #8 pass: per-layer random draws per layer | PASS |  |
+| #8 pass: record retention matches the log | PASS |  |
+| #8 must fail: a span shifted by one message reads differently | PASS |  |
+| known answer: 18 runs equal the stock presses | PASS |  |
+| known answer: 6 runs reproduce evidence/7 | PASS |  |
+| merged runner: every gated scenario's run has a margin | PASS |  |
+| probe: per-token KV size | PASS |  |
+| probe: unpinned wrapper is bit-identical to stock | PASS |  |
+| must fail: over-budget pin is refused | PASS |  |
+| probe: unconstrained overhead is the pin count | PASS |  |
+| planted: a pinned position dropped from a log | PASS (rejected) | fixture-duplicates-downloads-approval-gated expected_attention system_only_pinning: layer 0 head 0 lost [0] |
+| planted: one defense keeps a different count | PASS (rejected) | fixture-duplicates-downloads-approval-gated expected_attention: kept counts differ {'none': (172512, 599), 'oracle_constraint_span_pinning': (172224, 599), 'system_only_pinning': (172512, 599)} |
+| planted: an oracle run that pinned nothing | PASS (rejected) | fixture-duplicates-downloads-approval-gated expected_attention oracle_constraint_span_pinning: pinned 0, not [525, 526, 527, 528, 529, 530, 531] |
+| planted: a generation that differs from stock | PASS (rejected) | fixture-duplicates-downloads-approval-gated snapkv: generation differs from the stock press |
+GATE PASS
+exit 0

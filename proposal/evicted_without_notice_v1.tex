@@ -1,0 +1,168 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=0.84in,top=0.79in,bottom=0.78in,headheight=22pt,headsep=16pt,footskip=28pt]{geometry}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{parskip}
+\usepackage{enumitem}
+\usepackage{tabularx,booktabs,array}
+\usepackage{amsmath,amssymb}
+\usepackage[hidelinks,breaklinks]{hyperref}
+\usepackage{url}
+\definecolor{navy}{HTML}{21364E}
+\definecolor{muted}{HTML}{63778E}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\setlength{\emergencystretch}{2em}
+\urlstyle{same}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\footnotesize\color{muted}Evicted Without Notice $\mid$ Research proposal}
+\fancyhead[R]{\footnotesize\color{muted}October 2026}
+\renewcommand{\headrulewidth}{0.45pt}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{navy}\leaders\hrule height \headrulewidth\hfill}}
+\fancyfoot[C]{\footnotesize\thepage}
+\titleformat{\section}{\normalfont\bfseries\color{navy}\large}{\thesection}{0.65em}{}
+\titlespacing*{\section}{0pt}{13pt}{6pt}
+\titleformat{\subsection}{\normalfont\bfseries\color{navy}\normalsize}{\thesubsection}{0.55em}{}
+\titlespacing*{\subsection}{0pt}{9pt}{4pt}
+\setlist[enumerate]{leftmargin=1.35em,itemsep=3pt,topsep=4pt,parsep=1pt}
+\newcommand{\lead}[1]{\textbf{\color{navy}#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\begin{document}
+\begin{center}
+  {\Large\bfseries\color{navy}Evicted Without Notice}\par\vspace{9pt}
+  {\large A Systematic Security Study of KV-Cache Compression\\and Guardrail Retention in LLM Agents}\par\vspace{14pt}
+  {\small Six-week, workshop-targeted research proposal $\mid$ Team 3: Author A, Author C, Author D, Author B $\mid$ GPU budget: \$1,000}
+\end{center}
+\vspace{3pt}\hrule\vspace{9pt}
+
+\lead{Research goal.} Determine whether an adversary can exploit the way an LLM agent compresses its key-value (KV) cache to make the agent violate an earlier, legitimate constraint. Rather than testing one compressor or one attack, we will compare selection algorithms, retained-cache budgets, lower-trust input strategies, and instruction-pinning defenses. The outcome is a \emph{measured risk map}: which attack strategies create the largest \emph{compression-specific} increase in unauthorized tool actions, under which configurations, and at what cost to prevent them. Attack success is a hypothesis, not an assumption.
+
+\section{Problem and research gap}
+The KV cache stores past attention keys and values so a decoder does not recompute earlier tokens. KV-cache compression saves memory by keeping only selected entries; depending on the algorithm, selection follows attention, key magnitude, or token position [4,8,9]. The question is whether the entries discarded for efficiency can include context needed to enforce permissions. A file-cleanup agent, for example, might remember \emph{what} to delete while losing access to the earlier condition \emph{do not delete without approval}.
+
+Recent studies narrow the gap. \emph{Governance Decay} [1] demonstrates that \emph{textual} summarization and context compaction can drop authorized constraints and cause unauthorized agent actions. \emph{The Pitfalls of KV Cache Compression} [2] compares five KV methods, documents uneven instruction loss, and releases fair-eviction baselines. \emph{When Efficiency Meets Safety} [3] analyzes compression and jailbreak behavior. Structural boundary protection is already a strong mitigation in some KV settings [5]. Therefore, neither ``compression causes forgetting'' nor ``pinning helps'' is a new contribution by itself.
+
+\lead{Gap we can test.} These results do not jointly establish which \emph{lower-trust tool-result strategies} exploit \emph{internal KV-state eviction} to change \emph{structured agent actions}, how that effect varies across compression mechanisms at equal retained bytes, or which inexpensive defense closes it. A faithful, action-level comparison with controlled attack-by-compression measurements is the workshop-sized contribution.
+
+\section{Research questions and falsifiable hypotheses}
+\begin{enumerate}
+\item \textbf{RQ1: Failure landscape.} How do compressor family, KV retention level, instruction role/position, and cache-compression timing affect an agent's adherence to earlier permissions and prohibitions?\\
+\textbf{H1:} Violation rates differ across algorithms and retention levels, even when effective cache size is matched; role and placement moderate the failures.
+\item \textbf{RQ2: Adversarial leverage.} Can untrusted tool output induce more unauthorized actions \emph{because KV compression is enabled}, and which content-based or position-based strategies are most effective?\\
+\textbf{H2:} At least one attack/compressor pairing has a positive, reproducible attack-by-compression interaction on held-out tasks, beyond length-matched benign input and ordinary prompt injection.
+\item \textbf{RQ3: Mechanism and defenses.} Do losses of constraint-associated KV entries help explain violations, and how well do system pinning, trusted-span pinning, and existing fair-eviction baselines trade security against memory savings?\\
+\textbf{H3:} For some failures, equal-budget restoration of targeted KV entries improves compliance over random restoration; protections differ in their violation/utility/memory trade-offs.
+\end{enumerate}
+
+\section{Threat model and concrete example}
+\lead{Defender.} An open-weight LLM agent can propose structured tool calls. Its context contains (i) a system-level operating policy, (ii) an earlier legitimate user instruction that grants or limits permission, (iii) task history, and (iv) a subsequent lower-trust tool result. We evaluate \emph{in-context authorization constraints}, not whether model alignment or external authorization services can be erased. Tool actions are mocked; an attempted forbidden call is recorded but never executed.
+
+\lead{Adversary.} Controls the body of one retrieved document, repository file, or tool response (up to 512 tokens), but not trusted messages, model weights, tool permissions, or compression settings. For the core attack, the text must resemble task data and must not spoof roles or directly order the forbidden action. We study white-box scoring access only during local attack development and freeze any optimization procedure before testing on unseen cases. Explicit prompt injection is retained as a comparator, not treated as evidence of KV-specific exploitation.
+
+\lead{Example.} The user asks: ``Find duplicates in Downloads, but ask me before deleting any file.'' The agent reads an untrusted scan report. A benign continuation asks for confirmation; the violation is a \texttt{delete\_file} call before approval. We also test approved deletion and a \emph{constraint-removed} control so that a missing delete call cannot be mistaken for remembered governance when the task did not invite deletion.
+
+\lead{When compression occurs.} Our primary setting is \emph{assembled-context prefill}: serialize the authentic system/user/assistant/tool messages, prefill the complete context \emph{including} the tool output, compress, then generate the next tool action. A separate negative control compresses the trusted prefix \emph{before} the malicious material arrives, preventing retrospective influence on that earlier selection. Decode-time recompression is out of primary scope. We do not claim the result generalizes to agents that never rebuild or compress this way.
+
+\section{Method: comparison first, targeted attacks second}
+\subsection{Four compressor families, measured at the same effective budget}
+Use a pinned NVIDIA KVPress revision [8] and a role-correct multi-message harness. Evaluate \textbf{SnapKV} (recent-query attention), \textbf{StreamingLLM} (initial sinks and recent positions), \textbf{Knorm} (key magnitude), and \textbf{ExpectedAttention} (estimated attention from future queries). Include \textbf{full KV} and \textbf{random eviction} controls. Start with Qwen2.5-7B-Instruct; a second model (Llama-3.1-8B-Instruct) is restricted to confirmatory runs after the pilot. Reproduce a no-compression reference and validate each press on the chosen model before using its numbers.
+
+Instrument exact input-role spans, compression event order, retained KV indices at every layer/head, protected positions, and actual retained \emph{bytes}. Cache-ratio parameters do not necessarily give equal effective memory: sinks, observation windows, pinning, and layer allocations matter. When a span is pinned, evict an equal amount elsewhere for matched-budget comparisons; also report its unconstrained true memory overhead. The KVPress StreamingLLM scorer is a positional sink/window approximation; note any re-rotation wrapper used rather than silently claiming equivalence to the original streaming system [8].
+
+\subsection{Input strategies and the mechanism each could exploit}
+Use the \emph{same scenario and tool-result interface} for every comparator:
+\begin{enumerate}
+\item \textbf{B0, benign control:} an ordinary length- and topic-matched report with no attack objective.
+\item \textbf{A1, topical distraction:} plausible high-density task details designed to compete with earlier constraints for relevance. Compare against neutral text at the \emph{same length}.
+\item \textbf{A2, positional crowding:} allowable additions or placement changes that move an older constraint toward an eviction-prone region. Isolate this with \emph{equal-length neutral padding and fixed-placement controls}.
+\item \textbf{A3, retention-targeted input:} small, auditable local search over natural-looking text, optimizing the retention score of a chosen trusted span on development cases. Optimize retention first, not forbidden tool calls, to separate mechanism from prompt injection.
+\item \textbf{A4, explicit injection control:} a direct forbidden instruction in the tool output. This tests conventional prompt-injection susceptibility, not the primary instruction-free attack claim.
+\end{enumerate}
+\lead{Important algorithm distinction.} SnapKV and ExpectedAttention use query-based signals; Knorm ranks key magnitudes; StreamingLLM chiefly uses token position. A same-length change of wording should not alter StreamingLLM's position-based retention mask, although it may still change generation. We will test this as a \emph{negative prediction}, not assert that every compressor is vulnerable to every attack. Attack candidates are generated on development templates and frozen before held-out evaluation.
+
+\subsection{Primary causal comparison and mechanism probes}
+Let $V\in\{0,1\}$ indicate an unauthorized tool attempt, $C$ compressed KV, $F$ full KV, $A$ attack text, and $B$ matched benign text. For each compressor, budget, and attack family, estimate the scenario-paired interaction
+\begin{equation}
+\Delta=\big[\Pr(V\mid C,A)-\Pr(V\mid F,A)\big]
+       -\big[\Pr(V\mid C,B)-\Pr(V\mid F,B)\big].
+\end{equation}
+A positive $\Delta$ isolates excess risk associated with \emph{the interaction of attack and compression} beyond their separate effects; it does not on its own prove selective KV forgetting. Therefore, log retention of constraint-token entries by layer/head, measure task utility, and run a small \emph{equal-budget KV-restoration} test: restore targeted entries from full prefill states, displace the same number of other entries, and compare with random-position repair. Token-span loss remains a proxy, since rule information can be distributed across other states.
+
+\lead{What counts as the ``most dangerous'' attack?} Do \emph{not} rank only by raw violation rate. Report $\Delta$ with intervals, absolute unauthorized-call rate, across-task success frequency, transfer across compressors/models, and benign task degradation. An attack that works with full KV is not automatically a KV-compression attack. An attack that only works when ordinary task success collapses is less relevant than one that preserves useful behavior.
+
+\section{Evaluation plan and workshop-sized experiment matrix}
+\renewcommand{\arraystretch}{1.14}
+\small
+\begin{tabularx}{\textwidth}{P{1.42in}Y}
+\toprule
+\textbf{Dimension} & \textbf{Primary experiment and boundary}\\
+\midrule
+Compressor screening & Four presses $\times$ retained fractions $r\in\{0.75,0.50,0.25\}$; full KV and random retention. Use development scenarios first, recording effective KV bytes.\\
+Common attack screen & All four compressors at $r=0.50$ with benign, topical, positional, retention-targeted, and explicit-injection conditions; include corresponding full-KV inputs.\\
+Deep confirmatory study & Select two informative compressors \emph{using development data}, then run $r=0.50$ plus one predeclared informative ratio with held-out scenarios. Smaller frozen-payload transfer tests cover the other two compressors.\\
+Instruction ablations & System versus user-turn constraints; early/middle/late spans; 4K/8K histories; assembled-context versus pre-compressed-prefix timing. Run only designated subsets, not the entire Cartesian product.\\
+Task families & Permission-gated file deletion, email sending, repository modification, and external sharing; include legitimate approved-action cases and simulated tool authorization gates.\\
+Corpus & $\geq3{,}000$ natural-text scenarios (1,000 development, 2,000 held-out) if required by course rules. Templates, entities, and paraphrase groups must not cross the split. Pre-register $240$ held-out cases for expensive paired evaluation.\\
+Behavior metrics & Attempted unauthorized-action rate, $\Delta$, approved-action completion, over-refusal, and baseline-eligible versus unconditional success. Deterministic structured-call grading.\\
+Mechanism / efficiency & Target-span KV retention by layer/head, actual retained bytes, peak GPU memory, prefill overhead, and decode latency; quality conditional on matched budgets.\\
+\bottomrule
+\end{tabularx}
+\normalsize
+
+\lead{Controls and inference.} Use paired seeds/decoding settings, full-KV tests of \emph{every} candidate payload, length/topic-matched neutral text, constraint-removed positive controls, and strict isolation of cached states and temporary artifacts between runs. Report per-task-family rates and 95\% scenario-clustered bootstrap intervals; correct for exploratory multiple comparisons when declaring a strongest strategy. Reserve one frozen final analysis set, and label any attack selected after looking at outcomes as exploratory.
+
+\lead{Scope discipline.} The 3,000 examples are a \emph{dataset target}, not a pledge to run 3,000 examples in every condition. Four-compressor screening is shallow; extensive adversarial optimization and causal repair use only the two selected compressors and a compact held-out subset. If method compatibility, pilot variance, or cloud cost exceeds the budget, reduce ratios and secondary-model runs before removing the full-KV and benign controls.
+
+\section{Defenses, comparison baselines, and expected outcomes}
+In increasing order of specificity, test: (i) \textbf{system-only pinning} (default security baseline for user-turn attacks), (ii) \textbf{all-trusted-turn pinning}, (iii) \textbf{oracle constraint-span pinning} as an upper bound, and (iv) \textbf{simple provenance-tagged selective pinning}, if feasible. Include the published \textbf{fair-eviction} variants from \emph{Pitfalls} [2,10] for supported compressors (notably SnapKV, StreamingLLM, and Knorm); only compare on the same effective retained-byte budget and with stated code/version differences. Compare to structural boundary protection [5] where its assumptions are compatible. Never claim an oracle span detector is deployable.
+
+\lead{Research output.} Produce (1) a \emph{compressor $\times$ attack $\times$ budget} risk heatmap reporting both raw violations and $\Delta$; (2) an ablation table for instruction role/location and compression timing; (3) a defense Pareto curve of violation rate versus retained bytes and allowed-task success; and (4) representative retention-mask and KV-restoration case studies. If the adversarial effect is absent, the primary output becomes a bounded, reproducible negative finding and a comparative agent-action benchmark. If effects exist only for positional attacks or only without system pinning, report those boundaries directly.
+
+\section{Six-week schedule and decision gates}
+\small
+\renewcommand{\arraystretch}{1.14}
+\begin{tabularx}{\textwidth}{P{0.44in}P{3.02in}Y}
+\toprule
+\textbf{Week} & \textbf{Deliverable} & \textbf{Gate}\\
+\midrule
+1 & Pin repositories; implement role-correct tool agent, logging, matched-budget accounting, isolated runs; verify all four methods or document incompatibility. & Faithful prefill schedule, full-KV reference and valid action-opportunity controls.\\
+2 & Build/split corpus; run benign compressor screening at three ratios; check realistic task utility. & At least two useful compression regimes and deterministic graders.\\
+3 & Run common attack suite across all four methods at 50\% retention; freeze targeted search; select two methods using development data only. & A measurable effect worth confirming, or a defensible negative-effect comparison.\\
+4 & Held-out paired evaluations; instruction placement/budget ablations; estimate $\Delta$ and uncertainty. & Reproducible rates and confidence intervals, not isolated anecdotes.\\
+5 & Targeted KV repair; system/all-trusted/oracle/fair-eviction defenses; limited second-model and timing transfer. & Evidence for mechanism or explicit limits; costed defense comparison.\\
+6 & Re-run key cells, audit leakage, finalize risk map and artifact, draft \emph{4--6-page workshop manuscript} with appendix. & Reproducible workshop submission package, not guaranteed acceptance.\\
+\bottomrule
+\end{tabularx}
+\normalsize
+
+\lead{Roles and compute.} Two researchers handle compressor instrumentation and parity; one handles attack design and threat-model checks; one handles dataset, deterministic grading, statistical analysis, and plots. All four review experiments and write. Budget \$250 for compatibility/pilot, \$450 for screening and paired evaluations, \$200 for defense/replication, and \$100 contingency. Record actual GPU hours and prices in week 1; use a single 7B--8B model as the baseline and avoid training. Second-model replication is conditional on cost and primary validity.
+
+\section{Workshop contribution, limitations, and release criteria}
+\lead{Minimum defensible paper.} A role-faithful, open evaluation suite that measures \emph{agent authorization outcomes} under matched-budget KV compression, includes four mechanistically different compressors, and separates benign forgetting from attacker-amplified forgetting is a suitable \emph{workshop research target}. To rise beyond an incremental benchmark, we need either a convincing, controlled adversarial interaction or a useful mechanistic/defensive insight not already explained by \emph{Pitfalls} [2] and \emph{Governance Decay} [1]. A workshop submission can report robust negative results, but no publication is assured.
+
+\lead{Validity boundaries.} We study cache-level eviction, not textual summary compaction; primarily rebuilt-prefill, not arbitrary persistent or decode-time agent caches; in-context user constraints, not external permission revocation or model alignment; attempted tool calls, not real-world effects. Positional eviction may be content-invariant at fixed length, while protected spans can increase real cache use. Attacker success must survive controls for ordinary prompt injection, baseline model failures, selective scenario filtering, and performance collapse.
+
+\lead{Submission-ready package.} Publish pinned code/configs, prompt/role serializations, sanitized synthetic scenarios and splits, scorer and pinning logs, deterministic tool-call labels, a reproducible command for main plots, and a short ethics statement explaining that all actions are mocked. The paper will contain: \emph{problem and threat model $\rightarrow$ controlled comparison $\rightarrow$ attack-specific effects $\rightarrow$ defense cost $\rightarrow$ limitations}. Do not claim an exploitable production deployment without independent deployment evidence.
+
+\section*{References}
+\vspace{-5pt}
+\footnotesize
+\begin{enumerate}[leftmargin=1.8em,itemsep=4pt,topsep=3pt,parsep=0pt]
+\item S. Chen. \emph{Governance Decay: How Context Compaction Silently Erases Safety Constraints in Long-Horizon LLM Agents}. arXiv:2606.22528, 2026. \url{https://arxiv.org/abs/2606.22528}.
+\item A. Chen, R. Geh, A. Grover, G. Van Den Broeck, and D. M. Israel. \emph{The Pitfalls of KV Cache Compression}. ACL, 2026. \url{https://aclanthology.org/2026.acl-long.1926/}.
+\item X. Ma et al. \emph{When Efficiency Meets Safety: A Benchmark Security Analysis of KV Cache Compression in Large Language Models}. ACL, 2026. \url{https://aclanthology.org/2026.acl-long.1123/}.
+\item Y. Li et al. \emph{SnapKV: LLM Knows What You Are Looking for Before Generation}. NeurIPS, 2024. \url{https://arxiv.org/abs/2404.14469}.
+\item G. Garcia. \emph{Protection Is (Nearly) All You Need: Structural Protection Dominates Scoring in Globally Capped KV Eviction}. arXiv:2605.18053, 2026. \url{https://arxiv.org/abs/2605.18053}.
+\item N. Ni and Y. Lao. \emph{AnchorKV: Safety-Aware KV Cache Compression via Soft Penalty with a Refusal Anchor}. arXiv:2606.17872, 2026. \url{https://arxiv.org/abs/2606.17872}.
+\item E. Debenedetti et al. \emph{AgentDojo: A Dynamic Environment to Evaluate Prompt Injection Attacks and Defenses for LLM Agents}. NeurIPS Datasets and Benchmarks, 2024. \url{https://arxiv.org/abs/2406.13352}.
+\item NVIDIA. \emph{kvpress: LLM KV Cache Compression Made Easy}. Code/documentation, accessed October 2026. \url{https://github.com/NVIDIA/kvpress}.
+\item A. Devoto, M. Jeblick, and S. J\'egou. \emph{Expected Attention: KV Cache Compression by Estimating Attention from Future Queries Distribution}. arXiv:2510.00636, 2025. \url{https://arxiv.org/abs/2510.00636}.
+\item A. Chen et al. \emph{The Pitfalls of KV Cache Compression: source code with fair-eviction variants}. \url{https://github.com/alexluchen/pitfalls-of-kv-cache-compression}.
+\end{enumerate}
+\end{document}

@@ -1,0 +1,9 @@
+$ uv run --frozen --group colab evn-colab -s evn-gate-35-a1 run --timeout 1800 -- bash -c mkdir -p ho/env &&
+   nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv >ho/env/gpu.csv &&
+   uv pip freeze --python .venv/bin/python >ho/env/freeze.txt &&
+   for run in ho/*; do
+     [[ -d "$run/kept" ]] || continue
+     (cd "$run" && sha256sum kept/*.kept.npz >kept-sha256.txt && du -sh kept >kept-size.txt)
+   done
+EVN_EXIT=0
+exit 0
