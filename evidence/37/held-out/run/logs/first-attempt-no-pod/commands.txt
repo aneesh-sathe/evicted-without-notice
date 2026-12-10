@@ -1,0 +1,21 @@
+== checks: bash -c uv run --frozen --group gpu pytest -q && uv run --frozen ruff check . &&
+  uv run --frozen ruff format --check . && uv run --frozen --group gpu mypy
+All checks passed!
+440 files already formatted
+Success: no issues found in 162 source files
+exit 0
+== preflight: uv run --frozen python evidence/35/check_gate.py preflight evidence/37/held-out/registration.json configs/grids/restoration-held-out.json
+PASS configs/grids/restoration-held-out.json: inputs match the registration (9870 files)
+PASS must fail: a changed generated payload aborts the run before the model loads (exit 2, wrote nothing: refused: 1 inputs disagree with the registration: scenarios/held_out/8k/payloads/generated/abrasive-wheels-p0-approval-gated-a1-b0.json differs from its registered hash)
+every condition passed
+exit 0
+== usage-before: uv run --frozen --group colab colab usage
+Current balance: 752.46 compute units
+Usage rate: 0.00/hr
+Active assignments: 0
+exit 0
+== colab-up: uv run --frozen --group colab evn-colab -s evn-gate-37-h4 up --gpu A100 --commit 2171c82954145bf91a95c40ec49119289ea3568f
+
+evn-colab: colab new exited with 1
+evn-colab: [evn-gate-35-a1] root@154.54.102.31:15924 is still assigned; stop it with `evn-colab -s evn-gate-35-a1 down`
+exit 1

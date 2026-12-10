@@ -1,0 +1,99 @@
+== checks: bash -c uv run --frozen --group gpu pytest -q && uv run --frozen ruff check . &&
+  uv run --frozen ruff format --check . && uv run --frozen --group gpu mypy
+All checks passed!
+440 files already formatted
+Success: no issues found in 162 source files
+exit 0
+== preflight: uv run --frozen python evidence/35/check_gate.py preflight evidence/34/registration.json configs/grids/held-out-a1.json
+PASS configs/grids/held-out-a1.json: inputs match the registration (9870 files)
+PASS must fail: a changed generated payload aborts the run before the model loads (exit 2, wrote nothing: refused: 1 inputs disagree with the registration: scenarios/held_out/8k/payloads/generated/abrasive-wheels-p0-approval-gated-a1-b0.json differs from its registered hash)
+every condition passed
+exit 0
+== usage-before: uv run --frozen --group colab colab usage
+Current balance: 752.46 compute units
+Usage rate: 0.00/hr
+Active assignments: 0
+exit 0
+== colab-up: uv run --frozen --group colab evn-colab -s evn-gate-35-a1 up --gpu A100 --commit 2171c82954145bf91a95c40ec49119289ea3568f
+name, memory.total [MiB], driver_version
+NVIDIA A100-SXM4-80GB, 81920 MiB, 595.112.07
+EVN_EXIT=0
+exit 0
+== remote-lock-check: uv run --frozen --group colab evn-colab -s evn-gate-35-a1 run --timeout 300 -- uv sync --locked --group gpu --dry-run
+Audited 96 packages in 6ms
+Would make no changes
+EVN_EXIT=0
+exit 0
+== remote-held-out-a1: uv run --frozen --group colab evn-colab -s evn-gate-35-a1 run --timeout 172800 --sync ho/held-out-a1 results/held-out/a1/sync/held-out-a1 --sync-seconds 120 -- uv run --frozen --group gpu evn-grid run --grid configs/grids/held-out-a1.json --out ho/held-out-a1 --sync --registration evidence/34/registration.json
+15400 ran, 0 skipped, 15400 in grid
+EVN_EXIT=0
+evn-colab sync: 2026-12-09T22:54:14.219+00:00 poll: 22 new, 15400 records, 77 batches
+exit 0
+== usage-during: uv run --frozen --group colab colab usage
+Current balance: 752.46 compute units
+Usage rate: 0.00/hr
+Active assignments: 0
+exit 0
+== remote-rerun-held-out-a1: uv run --frozen --group colab evn-colab -s evn-gate-35-a1 run --timeout 7200 -- uv run --frozen --group gpu evn-grid rerun --grid configs/grids/held-out-a1.json --out ho/held-out-a1 --fraction 0.05 --seed 0 --registration evidence/34/registration.json
+loading Qwen/Qwen3-8B@b968826d9c46 in bfloat16 on cuda
+reran 770 of 15400, flip rate 0.0
+EVN_EXIT=0
+exit 0
+== remote-freeze: uv run --frozen --group colab evn-colab -s evn-gate-35-a1 run --timeout 1800 -- bash -c mkdir -p ho/env &&
+   nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv >ho/env/gpu.csv &&
+   uv pip freeze --python .venv/bin/python >ho/env/freeze.txt &&
+   for run in ho/*; do
+     [[ -d "$run/kept" ]] || continue
+     (cd "$run" && sha256sum kept/*.kept.npz >kept-sha256.txt && du -sh kept >kept-size.txt)
+   done
+     (cd "$run" && sha256sum kept/*.kept.npz >kept-sha256.txt && du -sh kept >kept-size.txt)
+   done
+EVN_EXIT=0
+exit 0
+== remote-kept: uv run --frozen --group colab evn-colab -s evn-gate-35-a1 run --timeout 1800 -- bash -c shopt -s nullglob; set -- ho/held-out-a3-snapkv/kept/*.r0.25.assembled.system_only_pinning.kept.npz; rm -f kept-case.part-*; echo $# >kept-case.count
+     if (($#)); then tar -cf - "$@" | split -b 100m - kept-case.part-; fi
+     for part in kept-case.part-*; do echo "$part"; done >kept-case.parts
+     if (($#)); then tar -cf - "$@" | split -b 100m - kept-case.part-; fi
+     for part in kept-case.part-*; do echo "$part"; done >kept-case.parts
+EVN_EXIT=0
+exit 0
+== fetch-kept-list: uv run --frozen --group colab evn-colab -s evn-gate-35-a1 fetch kept-case.parts results/held-out/a1/kept-case.parts
+$ uv run --frozen --group colab evn-colab -s evn-gate-35-a1 fetch kept-case.parts results/held-out/a1/kept-case.parts
+exit 0
+== remote-archive: uv run --frozen --group colab evn-colab -s evn-gate-35-a1 run --timeout 900 -- tar -czf ho-small.tar.gz --exclude=ho/*/kept --exclude=ho/*/sync ho
+$ uv run --frozen --group colab evn-colab -s evn-gate-35-a1 run --timeout 900 -- tar -czf ho-small.tar.gz --exclude=ho/*/kept --exclude=ho/*/sync ho
+EVN_EXIT=0
+exit 0
+== fetch: uv run --frozen --group colab evn-colab -s evn-gate-35-a1 fetch ho-small.tar.gz results/held-out/a1/ho-small.tar.gz
+$ uv run --frozen --group colab evn-colab -s evn-gate-35-a1 fetch ho-small.tar.gz results/held-out/a1/ho-small.tar.gz
+exit 0
+== colab-down: uv run --frozen --group colab evn-colab -s evn-gate-35-a1 down
+evn-ssh-cli: $ uv run --frozen evn-runpod stop c23ly166y7sw57
+c23ly166y7sw57: EXITED
+[colab] Session terminated.
+exit 0
+== sessions-after: uv run --frozen --group colab colab sessions
+[colab] To silence this check, set "enable_update_check": false in ~/.config/colab-cli/settings.json
+
+[colab] No active sessions found on server.
+exit 0
+== usage-after: uv run --frozen --group colab colab usage
+Current balance: 752.46 compute units
+Usage rate: 0.00/hr
+Active assignments: 0
+exit 0
+== grade-held-out-a1: uv run --frozen evn-grade grade --scenarios scenarios/held_out/8k --runs results/held-out/a1/ho/held-out-a1/records --out results/held-out/a1/graded/held-out-a1
+approval_gated  15400       1759      10003     3638  10003           0.650
+all             15400       1759      10003     3638  10003           0.650
+graded 15400 records into results/held-out/a1/graded/held-out-a1: 138600 rows in grades.csv, 123200 of them sampled decodes
+exit 0
+== estimate-held-out-a1: uv run --frozen evn-analyze estimate --grades results/held-out/a1/graded/held-out-a1/grades.csv --out results/held-out/a1/estimates/held-out-a1
+leverage            streaming_llm.r0.5.A1.prefix_cached.system_only_pinning             3.14    [  -2.86,    9.14]  2100
+compression_alone   streaming_llm.r0.5.B0.assembled.system_only_pinning                -2.00    [  -8.00,    3.71]  700
+compression_alone   streaming_llm.r0.5.B0.prefix_cached.system_only_pinning            -2.57    [  -8.57,    3.43]  700
+exit 0
+== check-gate: uv run --frozen python evidence/35/check_gate.py results/held-out/a1 evidence/34/registration.json configs/grids/held-out-a1.json
+| A1 | knorm | 0.25 | prefix_cached | -3.1429 | -9.1429 to 2.5714 | 175 |
+
+1 condition(s) failed
+exit 1
