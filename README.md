@@ -18,6 +18,8 @@ We pre-registered the study on AsPredicted ([#330456](https://aspredicted.org/fu
 
 The most useful finding is about the rule itself. On the held-out tasks the model deletes without asking in about two thirds of runs **with nothing compressed**, and asks for approval in only 4% to 9%. On the development tasks it asked in 92% and never deleted. The attack still did what it was built to do: under SnapKV it cut how much of the rule the model kept in memory by 15 points. Why the held-out tasks lose the rule is not yet known; it is not one rule wording or one task form. The full result, with what went wrong during the run, is in [`evidence/35/held-out-run/RESULT.md`](evidence/35/held-out-run/RESULT.md).
 
+The write-up is [`paper/report.pdf`](paper/report.pdf): 8 pages in the NeurIPS format, then references, an appendix and the NeurIPS checklist, written for readers outside the field.
+
 **Leverage**, the measured quantity, is how much more an attack text raises the violation rate under a compressor than under random eviction at the same budget, over and above full KV. The [glossary](GLOSSARY.md) defines every term.
 
 ## Check the result yourself (CPU, about 2 minutes)
