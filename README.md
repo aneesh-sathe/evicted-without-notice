@@ -27,7 +27,7 @@ uv sync                                                  # Python 3.12, installs
 bash evidence/35/held-out-run/reproduce.sh /tmp/evn-repro
 ```
 
-This downloads the released run records (16 MB), checks their SHA-256, regrades all 39,780 runs from scratch, and reruns the estimates, the registered analysis, the admission gates, the run's verification gate and H4. It then compares 20 outputs with the committed ones and exits 1 on any difference. It needs no GPU, model or API key.
+This reads the run records committed in [`data/`](data/held-out-run-2026-12-09) (16 MB, also attached to the release), checks their SHA-256, regrades all 39,780 runs from scratch, and reruns the estimates, the registered analysis, the admission gates, the run's verification gate and H4. It then compares 20 outputs with the committed ones and exits 1 on any difference. It needs no GPU, model, API key or network.
 
 The tests and checks:
 
