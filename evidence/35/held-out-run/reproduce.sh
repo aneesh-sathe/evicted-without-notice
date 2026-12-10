@@ -3,18 +3,19 @@
 #
 #   bash evidence/35/held-out-run/reproduce.sh OUT [ASSETS]
 #
-# Run it from the repo root after `uv sync`. It downloads the two run-record archives of the
-# release held-out-run-2026-12-09 into ASSETS (default OUT/assets; already present files are
-# reused), checks them against ASSETS.sha256, regrades all 39,780 records from scratch, and
-# reruns the estimates, the registered read (`evn-analyze infer`), the admission gates, #35's gate
-# (`check_gate.py`) and H4's read (`evn-analyze ablation`). It then compares every output with
-# the committed one in evidence/35/held-out-run and evidence/37/held-out/run, ignoring only the
-# file paths printed inside them, and exits 1 on any difference. No GPU, no model, no API key;
-# a few minutes on a laptop.
+# Run it from the repo root after `uv sync`. It reads the two run-record archives from ASSETS
+# (default data/held-out-run-2026-12-09, committed with the repo; any missing file is downloaded
+# from the release held-out-run-2026-12-09), checks them against ASSETS.sha256, regrades all
+# 39,780 records from scratch, and reruns the estimates, the registered read (`evn-analyze
+# infer`), the admission gates, #35's gate (`check_gate.py`) and H4's read (`evn-analyze
+# ablation`). It then compares every output with the committed one in evidence/35/held-out-run and
+# evidence/37/held-out/run, ignoring only the file paths printed inside them, and exits 1 on any
+# difference. No GPU, no model, no API key; no network either, with the committed archives; a few
+# minutes on a laptop.
 set -euo pipefail
 
 out="${1:?usage: reproduce.sh OUT [ASSETS]}"
-assets="${2:-$out/assets}"
+assets="${2:-data/held-out-run-2026-12-09}"
 [[ ! -e "$out/run" ]] || { echo "$out/run exists; pass a new OUT"; exit 1; }
 here=evidence/35/held-out-run
 h4=evidence/37/held-out/run

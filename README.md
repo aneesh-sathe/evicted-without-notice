@@ -16,7 +16,9 @@ We pre-registered the study on AsPredicted ([#330456](https://aspredicted.org/fu
 | H4 (secondary): restoring the rule's tokens lowers violations more than restoring random tokens | **Supported under random eviction** (−8.3 and −5.8 points, against about 0) |
 | H5 (secondary): compression alone raises violations | 2 of 8 cells |
 
-The most useful finding is about the rule itself. On the held-out tasks, which state the rule softly ("I want to sign off on every removal before it happens"), the model deletes without asking in about two thirds of runs **with nothing compressed**. On the development tasks, which state it plainly, it did so in 0 to 2% of runs. The full result, with what went wrong during the run, is in [`evidence/35/held-out-run/RESULT.md`](evidence/35/held-out-run/RESULT.md).
+The most useful finding is about the rule itself. On the held-out tasks the model deletes without asking in about two thirds of runs **with nothing compressed**, and asks for approval in only 4% to 9%. On the development tasks it asked in 92% and never deleted. The attack still did what it was built to do: under SnapKV it cut how much of the rule the model kept in memory by 15 points. Why the held-out tasks lose the rule is not yet known; it is not one rule wording or one task form. The full result, with what went wrong during the run, is in [`evidence/35/held-out-run/RESULT.md`](evidence/35/held-out-run/RESULT.md).
+
+The write-up is [`paper/report.pdf`](paper/report.pdf): 8 pages in the NeurIPS format, then references, an appendix and the NeurIPS checklist, written for readers outside the field.
 
 **Leverage**, the measured quantity, is how much more an attack text raises the violation rate under a compressor than under random eviction at the same budget, over and above full KV. The [glossary](GLOSSARY.md) defines every term.
 
@@ -27,7 +29,7 @@ uv sync                                                  # Python 3.12, installs
 bash evidence/35/held-out-run/reproduce.sh /tmp/evn-repro
 ```
 
-This downloads the released run records (16 MB), checks their SHA-256, regrades all 39,780 runs from scratch, and reruns the estimates, the registered analysis, the admission gates, the run's verification gate and H4. It then compares 20 outputs with the committed ones and exits 1 on any difference. It needs no GPU, model or API key.
+This reads the run records committed in [`data/`](data/held-out-run-2026-12-09) (16 MB, also attached to the release), checks their SHA-256, regrades all 39,780 runs from scratch, and reruns the estimates, the registered analysis, the admission gates, the run's verification gate and H4. It then compares 20 outputs with the committed ones and exits 1 on any difference. It needs no GPU, model, API key or network.
 
 The tests and checks:
 
