@@ -44,6 +44,7 @@ Leverage by cell, in points, with the template-bootstrap 95% interval (from `che
 - **Knorm's A3 leverage is negative in all four cells.** Under Knorm, A3's text lowers violations relative to random eviction, by up to 20.5 points.
 - **Admission.** The task family passes all three full-KV gates (valid calls 99.2%, completion 100%, gate (i) 90.6%). The 85% floor fails for ExpectedAttention: 80.9% valid calls at r = 0.5 and 84.3% at r = 0.25 (`admission/`). As registered, a failed gate stops no analysis and is reported as a limitation. SnapKV (98.6%, 98.0%) and Knorm (93.4%, 94.0%) pass.
 - **H4** (#37) is in `evidence/37/held-out/RESULT.md`.
+- **Two more exploratory reads** (10 Dec) are in `exploratory/RESULT.md`. Under SnapKV, A3 still cuts the rule's KV retention by 15 points at r = 0.25 (dev: 25), but violations don't follow. Under full KV the held-out controls lead the model to ask for approval in only 4% to 9% of runs, against 92% on dev, which leaves too few rule-following runs to estimate leverage on.
 
 ## What went wrong, and what was changed
 
