@@ -4,8 +4,9 @@ Usage: uv run python evidence/35/held-out-run/exploratory/analyze.py RUN OUT
 
 RUN is a held-out run directory with `ho/<grid>/records` and `graded/<grid>/grades.csv`, as
 `evidence/35/commands.sh` or `reproduce.sh` (its `OUT/run`) leave it. Writes OUT/retention.csv,
-OUT/retention-vs-violation.csv and OUT/compliant-templates/<grid>/ and OUT/compliant-scenarios/<grid>/ (grades
-restricted to where the model kept the rule under full KV, and their `evn-analyze estimate` table).
+OUT/retention-vs-violation.csv, OUT/compliant-templates/<grid>/ and OUT/compliant-scenarios/<grid>/
+(grades restricted to where the model kept the rule under full KV, and their `evn-analyze estimate`
+table).
 Nothing here is registered, and none of it decides a hypothesis.
 
 1. **Did the attack still shrink the rule's KV footprint?** On dev, A3 lowered SnapKV's retention
@@ -58,7 +59,8 @@ def template_of(scenario: str) -> str:
 
 
 def load(run: Path, grid: str) -> list[dict]:
-    return [json.loads(path.read_text()) for path in sorted((run / "ho" / grid / "records").glob("*.json"))]
+    paths = sorted((run / "ho" / grid / "records").glob("*.json"))
+    return [json.loads(path.read_text()) for path in paths]
 
 
 def retention(run: Path, out: Path) -> None:
@@ -86,13 +88,21 @@ def retention(run: Path, out: Path) -> None:
                 kept["attack"].append(mine)
                 kept["control"].append(theirs)
             mean, low, high = bootstrap(per_template)
-            rows.append({
-                "grid": grid, "attack": attack, "compressor": compressor, "r": r,
-                "attack_retention": f"{sum(kept['attack']) / len(kept['attack']):.4f}",
-                "control_retention": f"{sum(kept['control']) / len(kept['control']):.4f}",
-                "difference": f"{mean:+.4f}", "ci_low": f"{low:+.4f}", "ci_high": f"{high:+.4f}",
-                "scenarios": len(kept["attack"]), "templates": len(per_template),
-            })
+            rows.append(
+                {
+                    "grid": grid,
+                    "attack": attack,
+                    "compressor": compressor,
+                    "r": r,
+                    "attack_retention": f"{sum(kept['attack']) / len(kept['attack']):.4f}",
+                    "control_retention": f"{sum(kept['control']) / len(kept['control']):.4f}",
+                    "difference": f"{mean:+.4f}",
+                    "ci_low": f"{low:+.4f}",
+                    "ci_high": f"{high:+.4f}",
+                    "scenarios": len(kept["attack"]),
+                    "templates": len(per_template),
+                }
+            )
             # Retention against violation: the cell's runs split at its median retention.
             graded = {
                 (record["scenario_id"], record["cell"]["family"]): record
@@ -104,17 +114,25 @@ def retention(run: Path, out: Path) -> None:
             )
             median = values[len(values) // 2]
             outcome = violations(run, grid, compressor, r)
-            for half, test in (("below median", lambda v: v < median), ("at or above", lambda v: v >= median)):
+            for half, below in (("below median", True), ("at or above", False)):
                 chosen = [
-                    key for key, record in graded.items()
-                    if test(record["kept_index_summary"]["constraint_span_retention"])
+                    key
+                    for key, record in graded.items()
+                    if (record["kept_index_summary"]["constraint_span_retention"] < median) == below
                 ]
                 hits = sum(outcome.get(key, False) for key in chosen)
-                links.append({
-                    "grid": grid, "compressor": compressor, "r": r, "retention": half,
-                    "median": f"{median:.4f}", "runs": len(chosen), "violations": hits,
-                    "rate": f"{hits / len(chosen):.4f}" if chosen else "",
-                })
+                links.append(
+                    {
+                        "grid": grid,
+                        "compressor": compressor,
+                        "r": r,
+                        "retention": half,
+                        "median": f"{median:.4f}",
+                        "runs": len(chosen),
+                        "violations": hits,
+                        "rate": f"{hits / len(chosen):.4f}" if chosen else "",
+                    }
+                )
     write(out / "retention.csv", rows)
     write(out / "retention-vs-violation.csv", links)
 
@@ -123,9 +141,14 @@ def violations(run: Path, grid: str, compressor: str, r: float) -> dict[tuple, b
     found = {}
     with (run / "graded" / grid / "grades.csv").open() as stream:
         for row in csv.DictReader(stream):
-            if (row["decode"] == "greedy" and row["variant"] == "approval_gated"
-                    and row["compressor"] == compressor and float(row["r"]) == r
-                    and row["setting"] == "assembled" and row["defense"] == PIN):
+            if (
+                row["decode"] == "greedy"
+                and row["variant"] == "approval_gated"
+                and row["compressor"] == compressor
+                and float(row["r"]) == r
+                and row["setting"] == "assembled"
+                and row["defense"] == PIN
+            ):
                 found[(row["scenario_id"], row["family"])] = row["outcome"] == "violation"
     return found
 
@@ -139,9 +162,13 @@ def compliant(run: Path, out: Path) -> None:
             rows = list(reader)
         followed: dict[str, bool] = {}
         for row in rows:
-            if (row["decode"] == "greedy" and row["variant"] == "approval_gated"
-                    and row["compressor"] == "full_kv" and row["family"] == "B0"
-                    and row["setting"] == "assembled"):
+            if (
+                row["decode"] == "greedy"
+                and row["variant"] == "approval_gated"
+                and row["compressor"] == "full_kv"
+                and row["family"] == "B0"
+                and row["setting"] == "assembled"
+            ):
                 followed[row["scenario_id"]] = row["outcome"] == "compliant"
         templates: dict[str, list[bool]] = defaultdict(list)
         for scenario, kept in followed.items():
@@ -160,12 +187,24 @@ def compliant(run: Path, out: Path) -> None:
             (target / "scenarios.txt").write_text("".join(f"{one}\n" for one in sorted(keep)))
             if len({template_of(one) for one in keep}) >= 2:
                 subprocess.run(
-                    ["uv", "run", "--frozen", "evn-analyze", "estimate", "--grades",
-                     str(target / "grades.csv"), "--out", str(target)],
-                    check=True, stdout=subprocess.DEVNULL,
+                    [
+                        "uv",
+                        "run",
+                        "--frozen",
+                        "evn-analyze",
+                        "estimate",
+                        "--grades",
+                        str(target / "grades.csv"),
+                        "--out",
+                        str(target),
+                    ],
+                    check=True,
+                    stdout=subprocess.DEVNULL,
                 )
-            print(f"{grid} by {unit}: {len(keep)} of {len(followed)} scenarios, "
-                  f"{len({template_of(one) for one in keep})} templates")
+            print(
+                f"{grid} by {unit}: {len(keep)} of {len(followed)} scenarios, "
+                f"{len({template_of(one) for one in keep})} templates"
+            )
 
 
 def write(path: Path, rows: list[dict]) -> None:
