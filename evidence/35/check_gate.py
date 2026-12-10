@@ -127,7 +127,14 @@ def leverage(out: Path, grids: dict[Path, Grid]) -> None:
     for path, grid in grids.items():
         target = a3_target(grid)
         for family, compressor, r, setting in CONFIRMATORY:
-            ran = family in grid.families and compressor in grid.compressors
+            # Only a grid with full KV beside the compressor can form its leverage. The defense
+            # grids also run SnapKV on A3 but carry no full-KV or Random arm, and mapping the
+            # cells to them failed four A3 SnapKV cells on the 9 Dec held-out run.
+            ran = (
+                family in grid.families
+                and compressor in grid.compressors
+                and "full_kv" in grid.compressors
+            )
             if ran and (family == "A1" or target == compressor):
                 covered[(family, compressor, r, setting)] = path.stem
     missing = [cell for cell in CONFIRMATORY if cell not in covered]
