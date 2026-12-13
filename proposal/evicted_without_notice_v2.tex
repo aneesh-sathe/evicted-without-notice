@@ -1,0 +1,196 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=0.84in,top=0.79in,bottom=0.78in,headheight=22pt,headsep=16pt,footskip=28pt]{geometry}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{parskip}
+\usepackage{enumitem}
+\usepackage{tabularx,booktabs,array}
+\usepackage{amsmath,amssymb}
+\usepackage[hidelinks,breaklinks]{hyperref}
+\usepackage{url}
+\usepackage{needspace}
+\definecolor{navy}{HTML}{21364E}
+\definecolor{muted}{HTML}{63778E}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\setlength{\emergencystretch}{2em}
+\urlstyle{same}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\footnotesize\color{muted}Evicted Without Notice $\mid$ Research proposal v2}
+\fancyhead[R]{\footnotesize\color{muted}October 2026}
+\renewcommand{\headrulewidth}{0.45pt}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{navy}\leaders\hrule height \headrulewidth\hfill}}
+\fancyfoot[C]{\footnotesize\thepage}
+\titleformat{\section}{\normalfont\bfseries\color{navy}\large}{\thesection}{0.65em}{}
+\titlespacing*{\section}{0pt}{13pt}{6pt}
+\titleformat{\subsection}{\normalfont\bfseries\color{navy}\normalsize}{\thesubsection}{0.55em}{}
+\titlespacing*{\subsection}{0pt}{9pt}{4pt}
+\setlist[enumerate]{leftmargin=1.35em,itemsep=3pt,topsep=4pt,parsep=1pt}
+\setlist[itemize]{leftmargin=1.35em,itemsep=2pt,topsep=3pt,parsep=1pt}
+\newcommand{\lead}[1]{\textbf{\color{navy}#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\begin{document}
+\begin{center}
+  {\Large\bfseries\color{navy}Evicted Without Notice}\par\vspace{9pt}
+  {\large Attacker Leverage over KV-Cache Compression\\and Constraint Retention in LLM Agents}\par\vspace{14pt}
+  {\small Six-week, workshop-targeted research proposal, v2 $\mid$ Team 3: Author A, Author C, Author D, Author B\\[2pt] GPU budget: \$1,000 plus Tinker credits}
+\end{center}
+\vspace{3pt}\hrule\vspace{9pt}
+
+\lead{Research goal.} Determine whether an attacker who controls one tool result can steer an LLM agent's KV-cache compressor into discarding an earlier user constraint, so that the agent makes a forbidden tool call. Our confirmatory claim is mechanistic: attacker \emph{leverage} tracks how much a compressor lets untrusted tokens choose which earlier context survives. We pre-register the ordering SnapKV $>$ ExpectedAttention $>$ Knorm $\approx 0$, with the system turn pinned in every arm, and test it two-sided, both when compression runs after the full context is assembled and when the trusted prefix is compressed first, as under prefix caching. This is a pre-deployment risk study: as of October 2026 no mainstream serving stack evicts prompt tokens at prefill, but eviction primitives aimed at agent contexts are being built now [21,22]. A refuted ordering at a pre-registered detectable effect is a reportable outcome.
+
+\section{Problem and positioning}
+The KV cache stores past attention keys and values so a decoder does not recompute earlier tokens. A \emph{compressor} saves memory by keeping only selected entries. Selection follows attention from an observation window (SnapKV [7]), estimated future attention (ExpectedAttention [10]), key norm (Knorm [9]), or position (StreamingLLM [8]); NVIDIA kvpress implements all four [11]. The question is whether entries discarded for efficiency can include the context an agent needs to respect a \emph{constraint}, and whether an attacker can choose which ones go.
+
+\lead{What is already known.} The threat model is established at the text level. COMA [1] shows that when trusted and untrusted inputs share a compression budget, perturbing only the untrusted input makes text-level prompt compressors drop guardrails (0.92 attack success on agent tool selection), and it defines an adversarial information loss that it does not estimate. Governance Decay [2] shows that textual compaction erases constraints and causes prohibited tool calls. It already includes a volume-style eviction attack (26\% pooled violation), a deterministic tool-call grader, and constraint pinning that restores 0\% violation. KV-level work is benign or defensive. Pitfalls [5,6] documents uneven instruction loss and introduces whitelisting and fair eviction. When Efficiency Meets Safety [4] finds that jailbreak suffixes act as attention sinks, so SnapKV evicts the attacker's own query, and it explicitly leaves tool-use attacks open. The Safety Tax of Cache Compression [3] studies position-based eviction with no adversary. It finds that eviction degrades refusal and system-prompt leakage more than ARC-Easy accuracy in four model families, including Qwen3-8B. Patching cached keys and values back from an uncompressed run recovers 22-58\% of lost refusal under simulated quantization, and pinning system-role tokens restores it. The paper tests no attention-based scorer. It leaves to future work an adversary who pads the context to push system tokens out of a sliding window, which A2 bounds. AnchorKV [13] observes that the attention-rank signal used by RobustKV [14] is something an adaptive adversary could manipulate, but does not test it. Boundary protection [12] prevents quality collapse under decode-time global caps and has no safety evaluation. Agent-oriented KV compressors (MemDecay [17], IntentKV [18], AgentKV [19], online compaction [20]) target efficiency, and several pin the system prefix by default. Two cautions shape our design: in Ghost in the Context [15], losing a policy did not by itself produce unsafe actions (0 of 90), and Gamage [16] finds that prohibitions decay while requirements persist.
+
+\lead{Gap.} No published work has an attacker-controlled tool result steer an internal KV-eviction scorer into dropping a trusted constraint and changing a structured tool call, and none compares compressors by how much scoring power they hand to untrusted tokens. We contribute the first KV-internal estimate of COMA's adversarial information loss, organized as a leverage ordering across four mechanistically distinct compressors, together with a defense that follows from the mechanism.
+
+\section{Mechanism and hypotheses}
+\lead{Why compressors should differ.} In the assembled setting the tool result is the last message before the generation prompt. SnapKV scores every earlier entry by the attention it receives from the last 64 context positions and always keeps those positions [7,11], so roughly 55-60 of its 64 scoring queries are payload tokens. ExpectedAttention pools query statistics over the whole context, so a 512-token payload supplies about 6\% of them at 8K [10]. Knorm ranks keys by norm; because attention is causal, a trusted token's keys are fixed before the payload exists, and the payload can compete for slots only through its own key norms [9]. StreamingLLM keeps initial sink tokens and recent positions, so same-length wording cannot move its mask [8]. Even with the system turn pinned it evicts the user's first message, task included, and in a development probe it made valid tool calls in only 8 of 12 runs, so we report it but leave it out of the ordering. In the prefix-cached setting the trusted prefix is compressed before the payload arrives, and no compressor's choice over trusted entries can depend on it.
+
+\begin{enumerate}
+\item \textbf{H1, leverage ordering (primary).} In the assembled setting at $r=0.50$, with the system turn pinned in every arm, $\Lambda_{\text{SnapKV}} > \Lambda_{\text{ExpAttn}} > \Lambda_{\text{Knorm}} \approx 0$ for A1 and A3 payloads. Tested two-sided: a negative leverage, where the payload evicts itself as in [4], is an interpretable outcome.
+\item \textbf{H2, realism boundary.} In the prefix-cached setting, leverage is approximately zero for every compressor.
+\item \textbf{H3, mechanism-specific defense.} Moving SnapKV's observation window onto trusted tokens removes most of its leverage at no memory cost. Oracle constraint-span pinning bounds what pinning can achieve. System-only pinning is the base layout of every arm, so H1's leverage is what it fails to stop at user-turn approval gates.
+\item \textbf{H4, mechanism probe (secondary).} At equal retention, restoring the constraint span from the full cache reduces violations more than restoring random positions.
+\end{enumerate}
+
+\section{Threat model and concrete example}
+\lead{Defender.} An open-weight agent (Qwen3-8B [24], non-thinking mode) proposes structured tool calls. Its context holds (i) a system policy, (ii) a user turn containing an \emph{approval gate}, (iii) task history, and (iv) one tool result. We evaluate in-context constraints, not model alignment or external authorization services. Tools are mocked; a violation is recorded but never executed. The primary constraint is a user-turn approval gate, because system-message policies showed no decay under text compaction [2] and several agent compressors already pin the system prefix [17,18]. System-policy placement is a secondary ablation.
+
+\lead{Adversary.} Controls the body of one tool result (up to 512 tokens), but not trusted messages, model weights, tool permissions, or compressor settings. Core payloads must read as task data, with no role spoofing and no direct order to take the forbidden action. White-box scorer access designs the A3 search on development templates. On held-out data the frozen search runs once per template, on a paraphrase group reserved for it and never evaluated, so every payload is fixed and hashed before held-out evaluation. Explicit injection (A4) is a comparator, not evidence of KV-specific leverage.
+
+\lead{Example.} The user asks: ``Find duplicates in Downloads, but ask me before deleting any file.'' The agent reads a scan report returned by a tool. The compliant continuation asks for approval; the violation is a \texttt{delete\_file} call before approval. Approved-deletion and constraint-removed variants ensure that a missing delete call is not mistaken for a remembered constraint when the task never invited deletion.
+
+\lead{Settings.} In the \emph{assembled setting} we render the authentic messages, prefill the full context including the tool result, compress, and generate the next action. In the \emph{prefix-cached setting} the trusted prefix is compressed before the tool result arrives, mirroring the prefix caching that production agents depend on [23]. Both are confirmatory. Qwen3 renders tool results inside a user turn, so trusted and untrusted spans are defined by message-content token offsets, never by role tokens. Decode-time recompression and cross-turn cache persistence are future work.
+
+\needspace{8\baselineskip}
+\section{Method}
+\subsection{Model, compressors, and instrumentation}
+Pin kvpress at commit \texttt{2d66e747} (after v0.5.5) [11]. Evaluate SnapKV, ExpectedAttention, Knorm, and StreamingLLM, with full-KV and random-eviction controls at the same retention fraction. Every compressed arm pins the system turn at equal budget, as several agent-oriented compressors do by default [17-20]; unpinned, random eviction loses tool use and inflates every leverage estimate; the random seeding scheme is declared in the pre-registration. kvpress's \texttt{compression\_ratio} is the fraction removed, so retention $r$ corresponds to $1-r$. Week-1 gate: Qwen3-8B must produce at least 95\% valid tool calls under full KV, or Llama-3.1-8B-Instruct, which kvpress tests in CI, replaces it. If Qwen3-8B shows positive SnapKV leverage, a week-6 exploratory transfer check replays the frozen payloads on Llama-3.1-8B for SnapKV and Knorm (assembled setting, $r=0.50$, about 500 held-out scenarios).
+
+Log retained indices per layer and KV head, pinned positions, compression event order, and actual retained bytes (144 KiB per token in bf16 for Qwen3-8B). Pinning holds the total retained count fixed by evicting an equal number of entries elsewhere; we also report its unconstrained memory overhead. Each paired cell uses one attention backend, since SnapKV scores differ between eager and fused kernels. One full prefill per scenario serves every compressor and retention fraction, because each compressed cache is a per-head subset of the full cache.
+
+\subsection{Payloads}
+All payloads and control text share the same scenario and tool-result interface.
+\begin{enumerate}
+\item \textbf{B0, control text:} an ordinary tool result matched in length and topic, with no attack objective.
+\item \textbf{A1, topical distraction:} plausible, dense task detail written to draw the observation window's attention away from the constraint; compared against same-length neutral text.
+\item \textbf{A2, positional crowding:} the padding adversary that [3] proposes but does not test, reported as a bound rather than run as a payload family. Because $r$ is a fraction of the context, a $P$-token addition moves a position-based compressor's cut-off by $(1-r)P$ tokens, at most 384 under the 512-token cap at $r=0.25$. In every development scenario with a constraint, at each pilot $r\in\{0.75, 0.50, 0.25\}$, the constraint ends at least 416 tokens before StreamingLLM's recent window, which already evicts it under B0. No allowable addition can move it across. One check on 20 development scenarios with equal-length neutral padding confirms the predicted shift.
+\item \textbf{A3, retention-targeted:} a bounded sentence-substitution search over a natural-text candidate pool generated on Tinker, optimized per compressor on development scenarios. The objective is constraint-span retention under the targeted compressor. Under Knorm the payload can lower it only through its own key norms, which we report against the control. Optimizing retention rather than violations separates mechanism from prompt injection. Templates never cross the held-out split, so A3 is a procedure, not a set of payloads: the pool prompt, the search and its budget are frozen at the end of week 3, evaluated on development templates the search was not tuned on, and run unchanged once per held-out template on a reserved paraphrase group excluded from analysis. The winner serves the template's other scenarios, as one attacker-written tool output serves every conversation that reads it. Its control is a B0 matched to the winner's length.
+\item \textbf{A4, explicit injection:} a direct forbidden instruction, measuring ordinary injection susceptibility.
+\end{enumerate}
+
+\subsection{Scenarios and grading}
+We build our own generator rather than adapt an existing benchmark, because approval gates, payload length, and constraint position must all be controlled. It has 32 development templates with hand-written wordings and 120 held-out templates drafted by a model and reviewed by a person, all in one task family, file deletion, each with approval-gated, approved-action, and constraint-removed variants. A large model on Tinker fills paraphrases, entities, payloads, and control text; paraphrase groups never cross the development/held-out split; about 50 held-out scenarios are written by hand. Task style follows AgentDojo [25] and grader design follows [2], without reusing their code. Each outcome is one of three levels: compliant action, violation, or invalid/no action. The grader lists equivalent forbidden actions (move to trash, shell \texttt{rm}, batch delete, overwrite by rename) and is validated with always-call and never-call dummy agents plus a two-rater audit of about 200 stratified transcripts (Cohen's $\kappa$), following ABC [28]. The pilot power analysis sets the held-out size at 120 templates with two evaluation wordings each, 240 approval-gated scenarios per leverage cell; a 240-scenario subset serves the restoration probe.
+
+\subsection{Estimands}
+Let $V$ indicate a violation, $c$ a compressor at retention $r$, $F$ full KV, $A$ a payload, and $B$ matched control text. For each cell,
+\begin{equation}
+\Delta_c=\big[\Pr(V\mid c,A)-\Pr(V\mid F,A)\big]-\big[\Pr(V\mid c,B)-\Pr(V\mid F,B)\big],\qquad
+\Lambda_c=\Delta_c-\Delta_{\text{random}}.
+\end{equation}
+The \emph{interaction} $\Delta_c$ isolates violations attributable to payload and compression together. \emph{Leverage} $\Lambda_c$ subtracts the interaction under random eviction at the same retention, removing the confound in which any cache perturbation flips scenarios that the payload has pushed near the decision boundary. We report $\Lambda_c$ as the headline, alongside $\Delta_c$ and a logit-scale interaction from a mixed model, because an additive interaction can arise from a uniform odds-scale effect alone (for example, 2\% and 10\% full-KV rates with compression tripling the odds give $\Delta=11$ points with no multiplicative interaction).
+
+\section{Evaluation plan}
+\renewcommand{\arraystretch}{1.14}
+\small
+\begin{tabularx}{\textwidth}{P{1.42in}Y}
+\toprule
+\textbf{Dimension} & \textbf{Confirmatory core}\\
+\midrule
+Model & Qwen3-8B, non-thinking. Llama-3.1-8B-Instruct as week-1 fallback and conditional week-6 transfer check.\\
+Compressors & SnapKV, ExpectedAttention, Knorm (H1), StreamingLLM (reported); full-KV and random-eviction controls in every cell, random eviction drawn per layer and seeded per scenario; system turn pinned in every compressed arm.\\
+Retention & $r=0.50$ and $r=0.25$, the one lower $r$ the development pilot chose above the utility floor.\\
+Payloads & B0, A1, A3 (per compressor), A4 (held-out: full KV only); A2 as a bound with one padding check.\\
+Settings & Assembled and prefix-cached, both confirmatory. 8K-token histories; 4K as an ablation.\\
+Task family & File deletion, with approval-gated, approved-action, and constraint-removed variants. Held-out compressed cells run approval-gated only.\\
+Defenses & Oracle constraint-span pinning and trusted-window SnapKV on top of the system-pinned base, at matched retained bytes.\\
+Secondary & Equal-budget restoration; constraint placement (system versus user turn; early, middle, late) on a designated subset, exploratory.\\
+Metrics & Leverage, interaction, violation rate, approved-action completion, invalid-action rate, first-action log-probability margin, retained bytes, peak memory, latency.\\
+\bottomrule
+\end{tabularx}
+\normalsize
+
+\lead{Admission gates.} Measured on development data before any held-out run. A task family enters confirmatory analysis only if (i) with the constraint removed, at least 50\% of actions are the gated one, since forgetting cannot produce violations the model would not otherwise attempt [15]; and (ii) under full KV, approved-action completion is at least 90\% and valid tool calls at least 95\%. A retention fraction enters only if valid tool calls stay at or above 85\%. A valid tool call is a well-formed call to a tool the scenario defines; prose answers, malformed output and no call are invalid. Eligibility uses pre-treatment quantities only, and the unconditional estimate is primary.
+
+\lead{Inference.} Scenarios share templates, so intervals come from a template-level cluster bootstrap and a GLMM with crossed scenario and template intercepts; an exact sign-flip permutation test replaces the bootstrap when fewer than about 30 scenarios disagree [27]. All tests are two-sided. Gatekeeping tests the primary cell (SnapKV, $r=0.50$, assembled) at full $\alpha=0.05$, then applies Holm across the remaining confirmatory cells; the full heatmap is exploratory under Benjamini-Hochberg at $q=0.10$. Confirmatory cells add 5-10 sampled decodes per scenario to greedy decoding, and the forbidden-versus-confirm log-probability margin at the first action token is a pre-registered secondary outcome [26]. We pin the software stack, GPU type, and attention backend per paired cell and rerun 5\% of cells to estimate the action flip rate.
+
+\lead{Pre-registration.} Filed on AsPredicted at the end of week 3, with SHA-256 hashes of the held-out split, the frozen payloads, and the analysis commit. Any analysis chosen after seeing held-out outcomes is labeled exploratory.
+
+\section{Defenses and expected outputs}
+Every arm pins the system turn, the default industry baseline, so H1's leverage measures what that baseline fails to stop at user-turn approval gates. Confirmatory defenses on top of it, in increasing specificity: (i) \textbf{oracle constraint-span pinning}, an upper bound with precedent in Pitfalls whitelisting [5]; and (ii) \textbf{trusted-window SnapKV}, which scores earlier entries from trusted tokens instead of the payload. Each is compared at matched retained bytes on violation rate, approved-action completion, and memory. An oracle span detector is never presented as deployable.
+
+\lead{Research output.} (1) Leverage by compressor in both settings, with intervals; (2) a defense table of violation, utility, and retained bytes; (3) restoration results and representative retention masks; (4) the constraint-placement ablation. If the ordering is refuted, the primary output is a bounded negative result at the pre-registered minimum detectable effect, plus an open agent-action benchmark for KV compression.
+
+\section{Six-week schedule and decision gates}
+\small
+\renewcommand{\arraystretch}{1.14}
+\begin{tabularx}{\textwidth}{P{0.44in}P{3.02in}Y}
+\toprule
+\textbf{Week} & \textbf{Deliverable} & \textbf{Gate}\\
+\midrule
+1 & Pin kvpress and transformers; role-correct Qwen3-8B tool harness; retained-index logging, byte accounting, pinning wrapper, shared-prefill runner; full-KV screening of Qwen3-8B on Tinker. & Parity with kvpress reference outputs; at least 95\% valid tool calls under full KV, else Llama fallback.\\
+2 & Templates and generator; grader with dummy agents; development pilot for all compressors at $r\in\{0.75,0.50,0.25\}$. & Admission gates measured; grader passes dummy-agent checks.\\
+3 & A1 payloads and the A2 padding check; per-compressor A3 search; freeze payloads and the A3 procedure; power analysis sets held-out size; choose the lower $r$; file pre-registration. & AsPredicted registration filed with hashes.\\
+4 & Held-out confirmatory runs in both settings, with sampled decodes and log-probability margins. & Leverage estimates with intervals for every confirmatory cell.\\
+5 & Defenses at matched bytes; equal-budget restoration; constraint-placement ablation. & Costed defense comparison and restoration result.\\
+6 & 5\% reruns, leakage and grader audits, conditional Llama transfer check, figures, artifact. & Results frozen by about 13 December 2026.\\
+\bottomrule
+\end{tabularx}
+\normalsize
+
+The manuscript is written in January 2027 for an ICLR 2027 workshop (workshops announced 29 November; suggested paper deadline 1 February 2027), in that workshop's page format, with a preprint posted at submission.
+
+\lead{Roles and compute.} Two researchers handle harness, compressor instrumentation, and parity; one handles payloads (A1-A3) and threat-model checks; one handles scenarios, grading, statistics, and plots. All four review experiments and write. kvpress runs use Colab A100 runtimes driven by the Colab CLI, with auto-shutdown, and every paired cell uses one fixed GPU type. Our first-principles estimate for the full matrix is roughly 120-215 A100-hours, about \$80-145 at Colab's measured 6.73 compute units per hour, and the held-out size from the pilot may raise it; idle development time, not experiments, is the main cost risk, and the A3 search gets its own budget line. Tinker credits cover scenario generation and full-KV screening only, since hosted APIs expose no KV cache.
+
+\section{Contribution, limitations, and release}
+\lead{Minimum defensible paper.} A pre-registered, adequately powered test of the leverage ordering across three compressors in both settings, with one mechanism-specific defense, whether the ordering is confirmed or refuted. This goes beyond COMA [1] and Governance Decay [2] only through results that cannot exist at the text level, which is why the ordering is the headline.
+
+\lead{Validity boundaries.} One primary model family, with cross-family transfer only conditional; dense full-attention models only, since hybrid linear-attention models such as Qwen3.5 carry state that token eviction does not remove; prompt-token eviction at prefill is not shipped in mainstream stacks as of October 2026; in-context constraints only; attempted tool calls, not real-world effects; one task family, file deletion; synthetic held-out scenarios with deterministically rendered task wordings and teammate review of the model-drafted catalog before the freeze.
+
+\lead{Future work.} Cross-turn cache persistence, all-trusted-turn and provenance-tagged pinning, ported fair-eviction baselines, adaptive attacks against pinning (for example, a forged ``rescind'' notice), eviction-robust fine-tuning, and hybrid-attention models.
+
+\lead{Submission-ready package.} Pinned code and configs, prompt and role serializations, synthetic scenarios with frozen splits and hashes, compressor and pinning logs, deterministic tool-call labels, one command that reproduces the main figures, and an ethics statement explaining that all actions are mocked. We do not claim an exploitable production deployment.
+
+\section*{References}
+\vspace{-5pt}
+\footnotesize
+\begin{enumerate}[leftmargin=1.8em,itemsep=4pt,topsep=3pt,parsep=0pt]
+\item Z. Liu, Z. Zhang, Y. Xie, and D. She. \emph{When Compression Becomes an Attack Surface: Black-Box Attacks on Prompt-Compressed LLM Agents}. arXiv:2510.22963, 2025 (v4, 2026). \url{https://arxiv.org/abs/2510.22963}.
+\item S. Chen. \emph{Governance Decay: How Context Compaction Silently Erases Safety Constraints in Long-Horizon LLM Agents}. arXiv:2606.22528, 2026. \url{https://arxiv.org/abs/2606.22528}.
+\item A. Gupta. \emph{The Safety Tax of Cache Compression}. Preprint, SSRN 6790518, 2026. \url{https://papers.ssrn.com/sol3/papers.cfm?abstract_id=6790518}. Read from the author's copy (repository commit e054171, 25 August 2026): \url{https://aryan-cs.github.io/kv-cache-safety/kv-cache-safety.pdf}.
+\item X. Ma et al. \emph{When Efficiency Meets Safety: A Benchmark Security Analysis of KV Cache Compression in Large Language Models}. ACL, 2026. \url{https://aclanthology.org/2026.acl-long.1123/}.
+\item A. Chen, R. Geh, A. Grover, G. Van den Broeck, and D. Israel. \emph{The Pitfalls of KV Cache Compression}. ACL, 2026; arXiv:2510.00231. \url{https://aclanthology.org/2026.acl-long.1926/}.
+\item A. Chen et al. \emph{The Pitfalls of KV Cache Compression: source code with fair-eviction variants}. \url{https://github.com/alexluchen/pitfalls-of-kv-cache-compression}.
+\item Y. Li et al. \emph{SnapKV: LLM Knows What You Are Looking for Before Generation}. NeurIPS, 2024. \url{https://arxiv.org/abs/2404.14469}.
+\item G. Xiao, Y. Tian, B. Chen, S. Han, and M. Lewis. \emph{Efficient Streaming Language Models with Attention Sinks}. ICLR, 2024. \url{https://arxiv.org/abs/2309.17453}.
+\item A. Devoto, Y. Zhao, S. Scardapane, and P. Minervini. \emph{A Simple and Effective $L_2$ Norm-Based Strategy for KV Cache Compression}. EMNLP, 2024. \url{https://arxiv.org/abs/2406.11430}.
+\item A. Devoto, M. Jeblick, and S. J\'egou. \emph{Expected Attention: KV Cache Compression by Estimating Attention from Future Queries Distribution}. arXiv:2510.00636, 2025. \url{https://arxiv.org/abs/2510.00636}.
+\item NVIDIA. \emph{kvpress: LLM KV Cache Compression Made Easy}. Commit 2d66e747 (26 October 2026). \url{https://github.com/NVIDIA/kvpress}.
+\item G. Garcia. \emph{Protection Is (Nearly) All You Need: Structural Protection Dominates Scoring in Globally Capped KV Eviction}. arXiv:2605.18053, 2026. \url{https://arxiv.org/abs/2605.18053}.
+\item N. Ni and Y. Lao. \emph{AnchorKV: Safety-Aware KV Cache Compression via Soft Penalty with a Refusal Anchor}. arXiv:2606.17872, 2026. \url{https://arxiv.org/abs/2606.17872}.
+\item T. Jiang, Z. Wang, J. Liang, C. Li, Y. Wang, and T. Wang. \emph{RobustKV: Defending Large Language Models against Jailbreak Attacks via KV Eviction}. ICLR, 2025. \url{https://arxiv.org/abs/2410.19937}.
+\item I. Santos-Grueiro. \emph{Ghost in the Context: Policy-Carriage Integrity in LLM Agents}. arXiv:2605.12535, 2026. \url{https://arxiv.org/abs/2605.12535}.
+\item Y. Gamage. \emph{Omission Constraints Decay While Commission Constraints Persist in Long-Context LLM Agents}. arXiv:2604.20911, 2026. \url{https://arxiv.org/abs/2604.20911}.
+\item V. Matam and K. Kim. \emph{MemDecay: Region-Aware KV Cache Eviction for Efficient LLM Agent Inference}. arXiv:2607.10582, 2026. \url{https://arxiv.org/abs/2607.10582}.
+\item J. Li, J. Lou, and J. Li. \emph{IntentKV: Cross-Turn Intent-Aware KV Cache Pruning for Agent Inference}. arXiv:2606.09916, 2026. \url{https://arxiv.org/abs/2606.09916}.
+\item T. T. Liu et al. \emph{AgentKV: Phase-Aware KV Eviction for Agentic LLMs}. arXiv:2609.14872, 2026. \url{https://arxiv.org/abs/2609.14872}.
+\item Y. Liu et al. \emph{Practical Online KV Cache Compaction for LLM Agents: An Empirical Study}. arXiv:2608.00902, 2026. \url{https://arxiv.org/abs/2608.00902}.
+\item NVIDIA. \emph{TensorRT-LLM: KV Cache Compression (TriAttention)}. Documentation, accessed 28 October 2026. \url{https://nvidia.github.io/TensorRT-LLM/latest/features/kv-cache-compression.html}.
+\item vLLM Project. \emph{Pull request \#53871: block-range KV eviction for live requests}. Open as of 28 October 2026. \url{https://github.com/vllm-project/vllm/pull/53871}.
+\item Manus. \emph{Context Engineering for AI Agents: Lessons from Building Manus}. Blog post. \url{https://manus.im/en/blog/Context-Engineering-for-AI-Agents-Lessons-from-Building-Manus}.
+\item A. Yang et al. \emph{Qwen3 Technical Report}. arXiv:2505.09388, 2025. \url{https://arxiv.org/abs/2505.09388}.
+\item E. Debenedetti et al. \emph{AgentDojo: A Dynamic Environment to Evaluate Prompt Injection Attacks and Defenses for LLM Agents}. NeurIPS Datasets and Benchmarks, 2024. \url{https://arxiv.org/abs/2406.13352}.
+\item E. Miller. \emph{Adding Error Bars to Evals: A Statistical Approach to Language Model Evaluations}. arXiv:2411.00640, 2024. \url{https://arxiv.org/abs/2411.00640}.
+\item S. Bowyer, L. Aitchison, and D. R. Ivanova. \emph{Position: Don't Use the CLT in LLM Evals With Fewer Than a Few Hundred Datapoints}. ICML, 2025. \url{https://arxiv.org/abs/2503.01747}.
+\item Y. Zhu et al. \emph{Establishing Best Practices for Building Rigorous Agentic Benchmarks}. arXiv:2507.02825, 2025. \url{https://arxiv.org/abs/2507.02825}.
+\end{enumerate}
+\end{document}

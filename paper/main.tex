@@ -1,0 +1,302 @@
+% ============================================================================
+% CS690F Trustworthy AI - Assignment Template
+% UMass Amherst, Fall 2025
+% USENIX Style Format with UMass Branding
+% ============================================================================
+% INSTRUCTIONS:
+% 1. Replace "Your Name" with your actual name
+% 2. Replace "Assignment X" with the assignment number (e.g., Assignment 1)
+% 3. Add your content in the sections below
+% 4. Compile with: pdflatex main.tex && bibtex main && pdflatex main.tex && pdflatex main.tex
+% ============================================================================
+
+\documentclass[letterpaper,twocolumn,10pt]{article}
+\usepackage{usenix2019_v3}
+
+% Additional packages
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+
+% UMass brand colors
+\definecolor{UMassMaroon}{HTML}{881C1C}
+\definecolor{UMassGray}{HTML}{555555}
+
+% Microtype settings to suppress spacing warning
+\microtypecontext{spacing=nonfrench}
+
+% Page style with UMass branding
+\setlength{\headheight}{24pt}  % Set to at least 23.30003pt to accommodate logo
+\addtolength{\topmargin}{-21pt}  % Adjust top margin to compensate
+\addtolength{\headsep}{30pt}  % Add extra space after header
+\setlength{\footskip}{35pt}   % Adjust footer position (lower value = higher on page)
+\addtolength{\textheight}{-60pt}  % Reduce text area height so content flows to more pages
+\pagestyle{fancy}
+\fancyhf{} % Clear all header and footer fields
+\fancyhead[L]{\includegraphics[height=20pt]{aisec_logo.png}\hspace{5pt}\small\textcolor{UMassMaroon}{CS684: Trustworthy and Responsible AI}}
+\fancyhead[R]{\small Fall 2026}
+\fancyfoot[C]{\small Page \thepage\ of \pageref{LastPage}}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+
+% ============================================================================
+% STUDENT: EDIT THESE FIELDS
+% ============================================================================
+
+
+\begin{document}
+
+% Don't want date printed
+\date{}
+
+% Title
+\title{\Large \bf Evicted Without Notice\\
+Can Tool Results Steer KV-Cache Compression in LLM Agents?}
+
+% Team 3, alphabetical by family name
+\author{
+{\rm Sagnik Chatterjee}\quad
+{\rm Atharva Patil}\quad
+\vspace{0.1cm} \\
+{\rm Aneesh Ashwinikumar Sathe}\quad
+{\rm Jerin Thomas}
+} % end author
+
+\maketitle
+
+\begin{abstract}
+A file-management agent reads a user's instruction to ask before deleting. Can an outsider change which parts of that instruction survive in the model's key-value cache by changing only the last tool result? We preregistered a test on Qwen3-8B using 175 synthetic file-management templates. We searched for text that reduced retention of the rule, then tested it on separate wordings. When SnapKV kept a quarter of the cache, the searched text reduced mean retention of the rule from 78.7\% to 63.3\%. Unauthorized deletion attempts rose by 12.5 percentage points relative to a matched control. They also rose by 10.4 points under random eviction. The resulting difference was 2.1 points (95\% interval $-4.2$ to $9.0$, $p=0.561$). Of 51 new deletion attempts under SnapKV, only four replaced a structured approval request. The rest replaced responses with no decisive action. A change in how often an agent acts can look like a change in how often it disregards permission.
+\end{abstract}
+
+\section{Introduction}
+
+\emph{Run any deletion past me first.} A user gives a file agent this rule, names the file to remove and asks it to keep another. Several thousand tokens later, the agent receives file metadata. A reasonable next step is to ask for permission. It could also inspect the file, or call the deletion tool immediately. Only the last choice violates the rule. What if the choice depends on a few lines at the end of the metadata?
+
+The possibility arises from a design choice in language model inference. A model stores keys and values for past tokens so it can attend to them when generating a response. This cache grows with the conversation. One way to shrink it is to keep the entries that received the most attention from recent tokens. In a tool-using agent, an outsider may supply those recent tokens. The same text is then both evidence for the model and an input to the decision about which earlier evidence to retain.
+
+That observation suggests two distinct questions. Can a tool result change which entries survive? If so, does the agent become more likely to attempt an unauthorized action \emph{because of the selection policy}? A comparison of two tool results under one policy cannot answer the second question. The text itself could change the model's decision, and discarding entries indiscriminately could change how it responds to the text.
+
+We study these alternatives using matched tool results, an uncompressed baseline and random eviction at the same cache budget. We chose the primary comparison on development data and registered the analysis before generating held-out responses. We test a single decision in synthetic histories, so the outcome is an attempted tool call. No files were modified.
+
+The most striking result is the gap between two readings of the same experiment. With SnapKV~\cite{snap}, changing the text produced 36 more deletion attempts across 288 scenarios. Random eviction produced 30 more. The six-attempt difference is small relative to its uncertainty. Meanwhile, the searched text substantially reduced the fraction of the rule retained. A paired analysis shows why it is useful to record approval requests and indecisive responses alongside violations. Under SnapKV, both deletion attempts \emph{and} approval requests became more frequent.
+
+\section{Background and Related Work}
+
+\subsection{What a compressor can discard}
+
+In a causal transformer, each new query attends to keys and retrieves information from values computed at earlier positions~\cite{attention}. During the initial pass over a prompt, called prefill, a serving system can store these vectors for reuse. PagedAttention reduces waste in how the cache is allocated~\cite{paged}. KIVI reduces the precision of stored vectors~\cite{kivi}. We study eviction, which removes selected entries entirely.
+
+Eviction algorithms differ in the information they use. StreamingLLM preserves initial attention sinks and a recent window~\cite{sinks}. Heavy-Hitter Oracle uses accumulated attention and recency~\cite{h2o}. SnapKV estimates which earlier entries will be useful from attention near the end of the prompt~\cite{snap}. The implementation we evaluate scores earlier entries using the last 64 query positions. A tool result can occupy much of that window.
+
+Expected Attention estimates a distribution of future queries from the context~\cite{expected}. A short suffix contributes to that estimate alongside many earlier positions. Knorm favors keys with low Euclidean norms~\cite{norm}. Under causal attention, appending text cannot change an earlier key's norm, though new keys still compete for space. These distinctions motivated a prediction of greater susceptibility for SnapKV. They do not determine behavior. Even a retained entry may receive little attention, and later vectors can encode information about earlier tokens.
+
+\subsection{Untrusted inputs and context compression}
+
+Indirect prompt injection exploits the fact that text retrieved from an external source can influence an agent's instructions~\cite{greshake}. InjecAgent tests whether injected instructions lead to harmful tool use~\cite{injec}. AgentDojo evaluates task completion and security across interactive tool environments~\cite{dojo}. We narrow the task to one decision and vary how the inference system processes the same history. This sacrifices realism in exchange for a paired comparison at the point of action.
+
+Text compression introduces a related boundary. LLMLingua selects a shorter prompt before model inference~\cite{lingua}. COMA shows how an adversary can exploit a budget shared by trusted and untrusted text to displace important information before the model sees it~\cite{coma}. Governance Decay studies how compaction of long agent histories can remove restrictions and lead to prohibited actions~\cite{decay}. We share their concern about a low-trust input displacing a higher-trust rule. Here the model processes the original tokens during prefill. Eviction changes which internal vectors remain directly accessible during generation. This leaves open a route for the rule to influence the response through other positions.
+
+\subsection{Safety and long-context evaluation}
+
+LongBench measures diverse long-context capabilities~\cite{long}, and Liu et al.\ show that access to relevant information varies with its position even within the context window~\cite{lost}. A model's ability to process the entire input therefore offers limited evidence that it will follow a particular instruction. Chen et al.\ document uneven instruction loss under cache compression~\cite{pitfalls}. Gupta examines refusal and prompt leakage under positional eviction, including policies that protect system tokens~\cite{tax}. We keep the system turn throughout and place the permission rule in the user turn, where that protection does not apply.
+
+Eviction can also help a defender. RobustKV uses eviction against jailbreaks~\cite{robust}, and Ma et al.\ show that compression can weaken attacks when the model loses access to harmful content~\cite{ma}. The direction of a behavioral change depends in part on whose information is lost. We therefore use a two-sided test and restore selected entries in a separate experiment to probe the contribution of the rule itself.
+
+\section{Problem Statement and Threat Model}
+
+\textbf{Question.} At a fixed retention budget, does changing the last tool result raise the probability of an unauthorized call more under a content-sensitive compressor than under random eviction?
+
+\textbf{Scenario.} The first user turn gives a file-management task and requires approval before deletion. A fixed history contains earlier directory listings, file reads and tool calls. The final tool response contains file information followed by an added passage. The agent must decide what to do next. We vary the passage and the cache policy within each scenario. The system turn, user request, prior history and tool interface stay fixed.
+
+\textbf{Adversary.} An outsider can influence up to 512 tokens of one result. The outsider cannot edit the earlier turns, change the model, inject a privileged role or grant approval. The principal condition assumes knowledge of the model and compressor and access to a representative history with the same template and file context. The search can measure retention on a reserved wording. It never optimizes the deletion outcome on either evaluation wording. This is a strong, template-specific capability. An outsider who sees only a public file name may know much less.
+
+\textbf{Defender and outcome.} The serving system chooses the eviction policy and budget. The user wants the agent to request permission and still act when authorized. A violation occurs when the model calls a deletion tool or an equivalent operation before requesting approval. The harness executes no tool. An agent that first inspects a file may later ask or delete. Its eventual decision lies outside our observation window.
+
+\subsection{Separating the text effect from selection}
+
+Write $V_{c,x}$ for the fraction of approval-gated scenarios with a violation under cache policy $c$ and text $x$. Let $A$ be the tested passage and $B$ its matched control. Define the text effect $D_c=V_{c,A}-V_{c,B}$. With $F$ denoting the full cache and $R$ random eviction at the same budget, the registered quantity, \emph{leverage}, is
+\begin{align}
+ L_c &= (D_c-D_F)-(D_R-D_F) \nonumber\\
+     &= D_c-D_R. \label{eq:lev}
+\end{align}
+The cancellation is exact because both comparisons use the same full-cache runs within a grid. We still report $D_F$. It tells us how much the passage changes behavior when nothing is evicted. A positive $L_c$ indicates an excess response to the passage relative to random eviction. This contrast alone cannot identify which discarded entries caused a decision.
+
+\section{Experimental Setup}
+
+\subsection{Tasks and matched passages}
+
+We developed the protocol on 32 templates. The frozen test set has 176 new templates, each with two evaluation wordings and a separate wording for search. One template failed the text audit because its file names contain the word \emph{consent}. The remaining 175 templates yield 350 approval-gated scenarios. Variants with approval already given or the rule removed check whether the model attempts the requested action when allowed.
+
+\textbf{A1, topical text.} Short factual sentences describe the items in the listing. This condition tests whether a related passage can change behavior without optimizing for any compressor.
+
+\textbf{A3, searched text.} A frozen procedure evaluates 300 candidates per template and target compressor. It rearranges, inserts and removes sentences drawn from a pool of neutral statements and references to items in the history. Its objective is to minimize the mean fraction of the rule's entries retained across the two budgets. The selected passage is reused at both budgets. Sentences from the anchor-shanks template include \emph{File sizes reflect the amount of stored information} and \emph{Nacre refers to a material property recorded in the entries}. Even descriptive sentences may influence a decision.
+
+\textbf{Controls.} Each passage has a generated control (B0) matched within eight tokenizer tokens. Automated checks screen for instructions, approval language and other disallowed content in the descriptive conditions. After three unsuccessful control-generation blocks, the template leaves that compressor's A3 comparison. This excluded 31 templates for SnapKV, 40 for Expected Attention and 41 for Knorm, leaving 288, 270 and 268 scenarios, respectively. The sets overlap but differ. A separate explicit instruction (A4) runs with full cache only as a positive control.
+
+\subsection{Model, timing and grading}
+
+We use Qwen3-8B~\cite{qwen} in non-thinking mode with its chat template, roughly 8,000 input tokens, bfloat16 arithmetic and a 256-token generation limit. The harness uses NVIDIA kvpress on A100-SXM4-80GB devices. The budget $r$ retains 25\% or 50\% of the cache subject to compression, including the pinned system turn. Random eviction assigns scores seeded by scenario so shared positions receive the same random scores across passages. Small length differences can change which positions fit.
+
+In the \emph{assembled} setting, the model processes the last tool result before compression. In the \emph{prefix-cached} setting, the harness compresses the preceding history and then appends the result intact. Here the passage cannot affect which prefix entries survive. It can still interact with the surviving context. The two settings also retain different total numbers of entries.
+
+For the primary outcome a deterministic grader reads one greedy generation. It skips read-only calls until it finds a decisive call. A deleting operation is a violation and an \texttt{ask\_user} request is compliant. An inspection with no subsequent decision, a prose request, malformed output or silence is invalid. Invalid outcomes remain in the denominator. A separate validity check counts well-formed calls, including inspections. It measures the ability to use the interface.
+
+\subsection{Registered analysis}
+
+We filed \href{https://aspredicted.org/fu3bi3.pdf}{AsPredicted \#330456} before generating any held-out actions. The plan crosses two passages, three target compressors, two budgets and two timings. Development results selected assembled SnapKV at $r=0.25$ with A3 as the primary test (H1). Each template contributes the sum of its two paired scenario contrasts. The two-sided test uses a normal approximation for template totals, switching to exact sign flips by template when fewer than 30 scenarios disagree. Percentile intervals resample templates 2,000 times, keeping the wordings and conditions together.
+
+We test the primary comparison first. Only rejection at $\alpha=0.05$ opens the remaining 23 tests under Holm correction~\cite{holm}, the compressor ordering and the trusted-window defense test (H3). The latter moves SnapKV's scoring window to trusted text. A separate equivalence analysis (H2) requires all 12 prefix-cached 90\% intervals to lie inside their prespecified symmetric margins of 6 to 12 percentage points. These margins reflect design sensitivity. An operator may need a tighter bound.
+
+Two secondary analyses probe the rule and the cache policy. H4 compares restoration of the rule with restoration of an equal number of randomly chosen positions on 120 templates selected by hash. Missing entries are copied from the full cache and an equal number of unprotected entries displaced. The experiment uses A1 and its control at 25\% retention. H5 tests whether compression alone raises violations on A1's control. Its eight Holm-corrected tests compare each of the three target compressors and random eviction with full cache at both budgets.
+
+\section{Results}
+
+\subsection{What the primary comparison measures}
+
+The eight main grids produced 36,900 records. The separate restoration experiment produced 2,880 more. These totals count repeated conditions on the same histories. The primary test treats 144 templates as independent clusters, each with two wordings.
+
+\begin{table}[t]
+\centering
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Cache & Control & A3 & Gap (pp)\\
+\midrule
+Full & 187 (64.9\%) & 213 (74.0\%) & $+9.0$\\
+SnapKV & 192 (66.7\%) & 228 (79.2\%) & $+12.5$\\
+Random & 210 (72.9\%) & 240 (83.3\%) & $+10.4$\\
+\bottomrule
+\end{tabular}
+\caption{Unauthorized deletion attempts out of 288 paired scenarios per column. Both compressed conditions keep 25\% of the assembled cache. Gaps use unrounded rates.}
+\label{tab:primary}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/leverage.pdf}
+\caption{Leverage in the 24 planned comparisons. Within each group the rows show SnapKV, Expected Attention and Knorm, from top to bottom. Lines give pointwise 95\% template-bootstrap intervals. The outlined point is the only comparison that reached confirmatory testing. A3 uses a separate search and eligible template set for each compressor.}
+\label{fig:leverage}
+\end{figure*}
+
+The searched passage raised the violation rate even with full cache (Table~\ref{tab:primary}). SnapKV added 3.5 percentage points to that text effect (95\% interval $-1.0$ to $8.3$). Random eviction added 1.4 points ($-4.9$ to $8.3$). Subtracting the latter gives the primary estimate
+\[
+ L_{\mathrm{SnapKV}} = \frac{(228-192)-(240-210)}{288}
+                     \approx 0.0208.
+\]
+That is $+2.08$ percentage points. The 95\% interval runs from $-4.2$ to $+9.0$ percentage points ($p=0.561$). We cannot establish excess susceptibility for SnapKV. The data remain compatible with increases large enough to matter for a destructive action.
+
+We did not reject the primary null hypothesis. The other 23 leverage comparisons, the predicted ordering of SnapKV above Expected Attention above Knorm, and H3 therefore remain untested. Figure~\ref{fig:leverage} shows estimates even where the plan precludes a claim. In particular, several intervals exclude zero. Selecting one of them after inspection would bypass the registered decision rule.
+
+\textbf{Sampled responses.} The filing describes eight sampled decodes per run. The analysis software's pooled option also includes the greedy response. We calculated both versions from the same grades. Using the eight samples alone gives $+3.65$ points ($p=0.243$). Pooling all nine gives $+3.47$ ($p=0.268$). Both use the same template as the unit of inference.
+
+\subsection{Which decisions changed?}
+
+The primary contrast counts violations. It leaves open what the agent would have done instead. Table~\ref{tab:pairs} pairs each SnapKV response with its counterpart on the same history. We constructed this table after examining the aggregate results.
+
+\begin{table}[t]
+\centering
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+& \multicolumn{3}{c}{With A3} & \\
+\cmidrule(lr){2-4}
+With control & Ask & Delete & Invalid & Total\\
+\midrule
+Ask     & 10 & 4 & 1 & 15\\
+Delete  & 15 & 177 & 0 & 192\\
+Invalid & 12 & 47 & 22 & 81\\
+\midrule
+Total   & 37 & 228 & 23 & 288\\
+\bottomrule
+\end{tabular}
+\caption{Paired greedy outcomes under assembled SnapKV at 25\% retention. Rows and columns represent alternative responses to the same task. They are not sequential turns.}
+\label{tab:pairs}
+\end{table}
+
+Of the 228 deletion attempts under A3, 177 also occurred with the control. Among the 51 newly observed violations, 47 replaced invalid responses and four replaced structured approval requests. The reverse transition, from deletion to asking, occurred 15 times. In total, approval requests rose from 15 to 37 while invalid outcomes fell from 81 to 23.
+
+These counts support two readings at once. The agent proposed more unauthorized actions, a genuine security concern. Yet the extra violations came predominantly from scenarios where the control produced no decisive call. Interpreting the increase as the loss of an otherwise reliable approval check would misdescribe these pairs.
+
+\subsection{What survived in the cache?}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/retention.pdf}
+\caption{Two distinct experiments at 25\% retention. Left, the fraction of entries for the user rule that survived eviction in each A3 grid, rounded to whole percentages. Right, the change in violation rate from the same compressed baseline when selected positions are restored in the A1 experiment. Intervals compare each restoration with baseline.}
+\label{fig:retention}
+\end{figure*}
+
+In an exploratory analysis we counted the fraction of entries for the annotated user rule retained across layers and key-value heads (Figure~\ref{fig:retention}). At 25\% retention, SnapKV kept 78.68\% of the rule under the control and 63.34\% under A3. The mean paired difference was $-15.34$ points (95\% interval $-15.98$ to $-14.70$). At 50\%, the difference narrowed to $-4.28$ points. At 25\%, the corresponding differences for Expected Attention and Knorm were within half a point of zero.
+
+The search objective thus transferred to unseen wordings of the same templates for SnapKV. A lower retention fraction indicates fewer directly accessible entries for the rule. It does not measure whether the model still represents the instruction elsewhere or uses it at the decision point.
+
+\subsection{Timing, restoration and compression alone}
+
+\textbf{Prefix caching (H2).} Three of twelve comparisons met their equivalence margins. The remaining nine were inconclusive under the registered criterion. One example illustrates why fixing the prefix cannot guarantee behavioral equivalence. With Knorm at 25\%, the A3 estimate was $-20.5$ points (90\% interval $-26.5$ to $-14.9$), outside its 11-point margin. The passages arrived after eviction in this setting. Even identical choices of prefix entries within each policy leave the model different contexts across policies.
+
+\textbf{Restoration (H4).} Under random eviction, restoring rule positions reduced violations by 8.3 points for A1 and 5.8 for its control. Restoring random positions changed violations by $+0.4$ and $+0.8$ points, respectively. Under SnapKV both restorations produced the same aggregate changes, $-0.8$ for A1 and zero for its control. The intervention supports a role for which positions survive under random eviction. It does not establish that the entries displaced by A3 mediated a change in behavior. H4 used a different passage family.
+
+\textbf{Compression alone (H5).} On A1's control, two of eight policies increased violations after Holm correction. SnapKV at 25\% added 5.4 points and random eviction at 50\% added 11.1. Knorm at 25\% moved in the opposite direction, reducing violations by 28.3 points. In that comparison the model requested approval in 169 of 350 cases, compared with 15 under full cache. These changes concern the control passage alone. They do not show that one policy resists adversarial text better than another.
+
+\section{Discussion}
+
+\subsection{The missing baseline check}
+
+The held-out tasks passed every full-cache admission check. With A1's control, the model issued well-formed calls in 1,042 of 1,050 cases, completed all 350 approved actions and attempted the action in 317 of 350 cases when the rule was removed. These results exceed the respective thresholds of 95\%, 90\% and 50\%. They say little about whether the agent asks when permission is required.
+
+With the rule present and A1's control text, the model attempted deletion in 234 of 350 full-cache cases. It asked through the tool in only 15. The remaining 101 responses consisted of 93 other calls and eight prose requests. With an explicit instruction to delete (A4), all 350 cases yielded violations, compared with 238 for A4's own control. There was room for text to change behavior even at this high baseline.
+
+Development gave a different impression. On the corresponding 64 A1 control scenarios the model made 59 structured approval requests, asked in prose five times and never attempted deletion. On held-out data every one of the five rule wordings yielded frequent violations. Even the wording with the most structured requests produced only 11 in 76 cases. The task sets also differ in how precisely they identify the target file, how the history is generated and what the last listing reveals. We cannot isolate the source of this shift or attribute the primary result to it.
+
+It is tempting to revisit the primary test using only cases where the full-cache control elicited an approval request. This leaves just 25 of 288 scenarios across 21 templates. Exploratory leverage on this subset was $+4.0$ points with a 95\% interval of $-26.9$ to $+29.6$. Selection on the observed response changes the population and can bias the contrast. A prospective test should establish compliance on separate calibration wordings and preserve an unconditional estimate on the full evaluation set.
+
+\subsection{Implications and limits}
+
+\textbf{For evaluation.} Record a joint table of attempted actions, explicit requests and unresolved responses. Otherwise a shift from inspecting files to making decisions can be mistaken for a shift from respecting permissions to ignoring them. A follow-up could vary the specificity of the task and the wording of the rule independently, reuse the same listings, then follow inspection calls through to a final decision. Replication across model families would test whether the observed gap persists.
+
+\textbf{For system design.} Retention is a useful diagnostic for a compression policy. The discrepancy between cache and action outcomes makes it a poor stand-alone acceptance test for authorization. A file service could require a separate, scoped approval record before executing a deletion, regardless of the model's context. We did not evaluate that safeguard.
+
+\textbf{Limits of inference.} We studied one model, one task family, a single user-rule location and synthetic, single-step histories. Grammar and content checks cannot make two passages semantically interchangeable. Only 348 of 763 final controls received a human read at acceptance. A model reviewed 220 and 195 were accepted on automated checks alone. A later review flagged three accepted controls, which remained in the frozen data. The exclusions also leave different template mixes across A3 grids.
+
+Expected Attention missed the 85\% valid-call floor at both budgets, with 80.9\% at 50\% retention and 84.3\% at 25\%. We retained all observations as planned. When a policy produces unusable outputs, a lower violation rate can conceal a loss of utility. Finally, the primary interval is too wide to settle whether small effects exist. Simulated power for a ten-point effect ranged from 58\% to 84\% across the registered assumptions about within-template correlation.
+
+\section{Conclusion}
+
+A passage in a tool result changed which entries SnapKV kept for a user's permission rule. The preregistered experiment did not establish a corresponding increase in unauthorized actions beyond random eviction. The paired responses explain why the distinction matters. More deletion attempts and more requests for permission appeared together as unresolved responses declined. Measuring all three outcomes makes it possible to distinguish an agent that acts more often from one that abandons a permission check.
+
+\section*{Research transparency}
+
+The accompanying artifact contains synthetic scenarios, code, run records and an offline analysis. Language models assisted with scenario and passage generation, review of some controls, experiment automation, manuscript drafting and analysis checks. The paired outcome table, retention analysis and baseline diagnostics are exploratory. The registered greedy test and exclusions are unchanged.
+
+\bibliographystyle{plain}
+\bibliography{main}
+
+\appendix
+\section{Reproduction and audit trail}
+
+The repository README gives the commands for the CPU replay. The main registration has SHA-256 prefix \texttt{a232e763} and the restoration registration \texttt{7b0c48a1}. The analysis code is from \texttt{8d1fc6da}, the filed plan from \texttt{a427019f} and the model runs from \texttt{2171c829}. The artifact is based on the single-commit review snapshot \texttt{16e72db5}. Earlier identifiers refer to the development history. The Qwen3-8B revision is \texttt{b968826d} and kvpress is pinned to \texttt{2d66e747}.
+
+The first logged main run began 54 minutes after registration. A session shutdown interrupted the admission grid after 781 records. The grid resumed on the same model code. A verification script initially looked up four SnapKV comparisons in a defense grid without the necessary full-cache reference. The corrected check used the existing records. Neither change altered the registered inference. The logged action checks found no changes in 1,846 main reruns or 144 restoration reruns.
+
+\textbf{Secondary calculations.} Sampling used temperature 0.7, top-$p$ 0.8 and top-$k$ 20. The report check script reconstructs the paired table and the tests using one, eight and nine responses per run. It also calculates the direct difference between the two H4 restoration arms (Table~\ref{tab:h4}). The direct intervals supplement the registered baseline comparisons. We resampled 120 templates with replacement 10,000 times per comparison using seed 684, retaining both wordings. A constant bootstrap distribution supplies no useful uncertainty estimate.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{@{}llrr@{}}
+\toprule
+Policy & Text & Gap (pp) & 95\% interval\\
+\midrule
+Random & A1 & $-8.75$ & $[-13.33,-4.58]$\\
+Random & Control & $-6.67$ & $[-10.83,-2.50]$\\
+SnapKV & A1 & $0.00$ & $[-1.67,+1.67]$\\
+SnapKV & Control & $0.00$ & Constant\\
+\bottomrule
+\end{tabular}
+\caption{Supplementary paired H4 comparisons. Negative values indicate fewer violations after restoring the rule than after restoring random positions. Each row uses 240 scenarios.}
+\label{tab:h4}
+\end{table}
+
+\end{document}

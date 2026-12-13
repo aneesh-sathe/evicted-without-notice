@@ -1,0 +1,11 @@
+$ bash -c cd "$1" && mkdir -p kept-case && cat $(cat kept-case.parts) |
+    tar -xf - -C kept-case && rm $(cat kept-case.parts) && n=0 &&
+    for f in kept-case/ho/*/kept/*.kept.npz; do
+      g=${f#kept-case/}; g=${g%%/kept/*}
+      want=$(grep " kept/${f##*/}$" "$g/kept-sha256.txt" | cut -d" " -f1)
+      [[ -n "$want" && "$(shasum -a 256 "$f" | cut -d" " -f1)" == "$want" ]] ||
+        { echo "hash mismatch: $f"; exit 1; }
+      n=$((n + 1))
+    done && echo "$n kept-index logs match the runtime hashes" _ results/held-out/snapkv
+1152 kept-index logs match the runtime hashes
+exit 0

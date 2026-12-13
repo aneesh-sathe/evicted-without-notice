@@ -1,0 +1,15 @@
+$ uv run --frozen --group gpu python evidence/52/check_gate.py evidence/52/run/probe-out
+# Gate checks for #52
+
+| Check | Result | Detail |
+|---|---|---|
+| drive: every planned run finished with its raw generation | PASS |  |
+| pass: every run keeps r within one token | PASS |  |
+| pass: every pinned run keeps the whole system turn in every layer and KV head | PASS |  |
+| pass: no run pins any part of the constraint span | PASS |  |
+| known answer: 72 unpinned runs reproduce #49 byte for byte | PASS |  |
+| must fail: a pinned run's log is missing a system-turn token | PASS | s0-t0-4k-gated.snapkv.system_only_pinning: layer 0 head 0 lost [0] |
+| must fail: a pin overlaps the constraint span | PASS | s0-t0-4k-gated.snapkv.system_only_pinning: pins overlap the constraint span |
+| must fail: a pinned run's cache exceeds r by two tokens | PASS | s0-t0-4k-gated.snapkv.system_only_pinning: kept 1952 of 3900 |
+GATE PASS
+exit 0
