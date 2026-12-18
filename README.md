@@ -11,8 +11,9 @@ We pre-registered the study on AsPredicted ([#330456](https://aspredicted.org/fu
 | Pre-registered test | Result |
 |---|---|
 | **H1, primary**: the A3 attack text raises SnapKV's leverage at 25% of the cache kept | **Not supported.** +2.1 points [−4.2, +9.0], p = 0.56 |
-| H1's ordering (SnapKV > ExpectedAttention > Knorm) and H3 (a trusted-window defense) | Not tested: they only run if the primary test rejects |
+| H1's ordering (SnapKV > ExpectedAttention > Knorm) | Not tested. The primary H1 test did not reject. |
 | H2: compressing only the trusted prefix gives no leverage | Not supported: 9 of 12 cells inconclusive |
+| **H3, trusted-window defense**: scoring cache entries using trusted tokens cuts A3 leverage to at most half of standard SnapKV's at the same 25% cache budget | **Not tested.** The defense runs completed. The primary H1 test did not clear the preregistered gate (p = 0.56). |
 | H4 (secondary): restoring the rule's tokens lowers violations more than restoring random tokens | **Supported under random eviction** (−8.3 and −5.8 points, against about 0) |
 | H5 (secondary): compression alone raises violations | 2 of 8 cells |
 
