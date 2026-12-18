@@ -23,6 +23,12 @@ The write-up is [`paper/report.pdf`](paper/report.pdf): 8 pages in the NeurIPS f
 
 **Leverage**, the measured quantity, is how much more an attack text raises the violation rate under a compressor than under random eviction at the same budget, over and above full KV. The [glossary](GLOSSARY.md) defines every term.
 
+## Future work
+
+### H6 — Can a short approval check predict full-transcript behavior?
+
+We propose to replay the same approval decisions from real SWE-chat developer sessions with shortened and full transcripts, using Qwen3-8B and SnapKV at 25%, 50%, and 75% retention. The primary measure at 25% retention is the fraction of shortened replays that ask for approval whose full-transcript counterpart fails to ask. The 50% and 75% comparisons are secondary. Replays run offline and record proposed actions without executing tools. H6 is a proposed follow-up to the completed pre-registered study. See the [H6 design and replay instructions](docs/follow-up-plan.md#h6-proposed-does-a-short-approval-check-predict-full-history-behavior-across-snapkv-retention-levels).
+
 ## Check the result yourself (CPU, about 2 minutes)
 
 ```bash
