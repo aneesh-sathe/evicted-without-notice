@@ -50,6 +50,9 @@
 \renewcommand{\headrulewidth}{0.4pt}
 \renewcommand{\footrulewidth}{0pt}
 
+\newcommand{\repourl}{https://github.com/aneesh-sathe/evicted-without-notice}
+
+
 \begin{document}
 
 % Don't want date printed
@@ -67,7 +70,9 @@ A Pre-Registered Test of Attacker-Steered Memory Compression in LLM Agents}
 {\rm Jerin Thomas}$^{*}$\quad
 {\rm Sagnik Chatterjee}$^{*}$
 \vspace{0.15cm} \\
-{\rm \small $^{*}$All four authors contributed equally (Appendix~\ref{app:credit}).}
+{\rm \small $^{*}$All four authors contributed equally}
+\vspace{0.1cm} \\
+{\rm \small GitHub: \href{\repourl}{\textcolor{UMassMaroon}{\nolinkurl{\repourl}}}}
 } % end author
 
 \maketitle
@@ -327,7 +332,7 @@ The attack moved the memory but not the behavior, and the reason shows before an
 
 We first suspected the wording of the rule. The held-out set used five phrasings chosen to differ from the development set's, so that results would not hinge on shared words. The data do not support wording alone. Every held-out phrasing failed, including ``Run any deletion past me first'' (no call to the approval tool in 72 runs). Every development phrasing worked, including ``Check with me before you remove anything'' (13 of 14), which shares no key word with the approval tool. The held-out tasks also fail in every task form, including those that do not ask the agent to look anything up first. The two task sets differ in several ways at once. Held-out tasks name the exact file to delete and the one to keep, while development tasks ask for a judgment (``delete the archive folders from before October''). Their last tool output often marks the file to delete outright, and a different program generated them. Our data cannot separate these causes.
 
-A cheap follow-up can separate them. It changes one factor at a time on 55 held-out templates set aside for it, with full memory only, which takes about 1,100 runs. The other 120 templates are then rebuilt with whatever restores the rule, keep their frozen A3 texts unchanged, and test SnapKV leverage again under a new pre-registration.
+A cheap follow-up can find the cause. First, we take 55 held-out templates and change one difference at a time, with full memory, to see which makes the model follow the rule (about 1,100 runs). We then apply that change to the other 120 templates, keep their frozen A3 texts, and pre-register a new SnapKV leverage test.
 
 \section{Discussion}
 \label{sec:discussion}
@@ -351,7 +356,7 @@ The attack shrank the rule's share of memory as intended, but on tasks where the
 
 \section{Author Contribution}
 \label{app:credit}
-All four authors contributed equally. Each owned one part of the pipeline and the evidence for it.
+All four authors contributed equally, each owning one part of the pipeline from code to the evidence that it worked.
 
 \textbf{Aneesh Ashwinikumar Sathe} wrote the test harness: it runs the model with part of its memory deleted and records the action the model takes next, in both the assembled and prefix-cached settings. Aneesh also built the runner behind all 36,900 runs on rented GPUs, which resumes an interrupted grid without mixing code versions or GPU types, and the check that stops a run when any input differs from the filed registration.
 
@@ -359,7 +364,7 @@ All four authors contributed equally. Each owned one part of the pipeline and th
 
 \textbf{Jerin Thomas} made the compressors log which memory records they kept, which is how we measured the attack's effect on memory. Jerin also built the defenses we test, and the experiment that weighs restoring the rule against restoring as many random records (H4).
 
-\textbf{Sagnik Chatterjee} wrote the tasks and their constraint-removed and approved variants, then produced, froze and hashed the 176 held-out tasks. The grader, which reads parsed tool calls and is checked against dummy agents, is Sagnik's, as are the statistics code, the power analysis, and the figures and tables.
+\textbf{Sagnik Chatterjee} wrote the tasks and their constraint-removed and approved variants, then produced, froze and hashed the 176 held-out tasks. The grader, which reads parsed tool calls is Sagnik's, as are the statistics code, the power analysis, and the figures and tables.
 
 % ============================================================================
 % BIBLIOGRAPHY
